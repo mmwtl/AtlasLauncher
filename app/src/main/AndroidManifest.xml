@@ -26,6 +26,10 @@
         <package android:name="com.autolink.powerservice" />
         <!-- GInputBridge, for choosing how gestures reach the car. -->
         <package android:name="com.salat.gbinder" />
+        <!-- Atlas widgets receiving explicit theme sync broadcasts. -->
+        <package android:name="com.mmwtl.atlasclimatewidget" />
+        <package android:name="com.mmwtl.atlasmediawidget" />
+        <package android:name="com.mmwtl.atlasappwidget" />
         <!-- Widget layouts and view IDs: fixed-size OEM widgets, the media widget's source switch. -->
         <intent>
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -112,5 +116,11 @@
             android:authorities="${applicationId}.backup"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <!-- Exposes the selected desktop colour theme and widget opacity to Atlas widgets. -->
+        <provider
+            android:name=".ThemeProvider"
+            android:authorities="${applicationId}.theme"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
     </application>
 </manifest>

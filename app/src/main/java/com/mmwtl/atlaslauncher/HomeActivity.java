@@ -397,7 +397,11 @@ public final class HomeActivity extends Activity {
         switch (BuiltInWidgets.baseKey(key)) {
             case WALLPAPER_BY_MODE: switchWallpaperMode(); break;
             // The theme is set on the resources when the activity starts.
-            case ThemeMode.KEY: recreate(); break;
+            case ThemeMode.KEY:
+            case AtlasTheme.KEY_COLOR_THEME:
+            case AtlasTheme.KEY_WIDGET_OPACITY:
+                recreate();
+                break;
             // An import replaced the desktop too; HOME starts over from the prefs, as after a reboot.
             case SettingsBackup.IMPORTED: recreate(); break;
             case VIDEO_WALLPAPER: case WALLPAPER: case VIDEO_WALLPAPER + NIGHT: case WALLPAPER + NIGHT:
@@ -948,7 +952,7 @@ public final class HomeActivity extends Activity {
             appsTile = tile(getDrawable(R.drawable.ic_apps), "Все приложения");
             GradientDrawable appsBackground = new GradientDrawable();
             appsBackground.setShape(GradientDrawable.OVAL);
-            appsBackground.setColor(getColor(R.color.neutral_raised));
+            appsBackground.setColor(AtlasTheme.palette(HomeActivity.this).raised);
             appsTile.getChildAt(0).setBackground(appsBackground);
             appsTile.setOnClickListener(v -> AllAppsActivity.open(HomeActivity.this));
             appsTile.setVisibility(prefs.getBoolean(DOCK_APPS, true) ? View.VISIBLE : View.GONE);
@@ -969,7 +973,7 @@ public final class HomeActivity extends Activity {
             if (row.getChildCount() == 0 && !apps.isEmpty()) {
                 int padding = dp(14);
                 emptyHint = label("Добавьте приложения кнопкой ⚙ дока в режиме редактирования", 14,
-                        getColor(R.color.neutral_muted), false);
+                        AtlasTheme.palette(HomeActivity.this).textMuted, false);
                 emptyHint.setGravity(Gravity.CENTER);
                 emptyHint.setPadding(padding, padding, padding, padding);
                 row.addView(emptyHint, new LinearLayout.LayoutParams(dp(DOCK_HINT_DP), -2));
@@ -978,17 +982,18 @@ public final class HomeActivity extends Activity {
         }
 
         private LinearLayout tile(Drawable drawable, String title) {
+            AtlasTheme.Palette palette = AtlasTheme.palette(HomeActivity.this);
             LinearLayout tile = new LinearLayout(HomeActivity.this);
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
-            tile.setBackground(new RippleDrawable(getColorStateList(R.color.neutral_ripple),
+            tile.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
                     null, round(Color.WHITE, Color.TRANSPARENT, 24)));
             tile.setFocusable(true);
             tile.setContentDescription(title);
             ImageView icon = new ImageView(HomeActivity.this);
             icon.setImageDrawable(drawable);
             tile.addView(icon, new LinearLayout.LayoutParams(0, 0));
-            TextView titleView = label(title, 14, getColor(R.color.neutral_text), false);
+            TextView titleView = label(title, 14, palette.text, false);
             titleView.setGravity(Gravity.CENTER);
             titleView.setIncludeFontPadding(false);
             titleView.setEllipsize(TextUtils.TruncateAt.END);
@@ -1071,11 +1076,12 @@ public final class HomeActivity extends Activity {
     }
 
     private Button neutralButton(String title) {
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
         Button button = button(title);
-        button.setTextColor(getColor(R.color.neutral_text));
+        button.setTextColor(palette.text);
         button.setMinimumHeight(0);
-        button.setBackground(new RippleDrawable(getColorStateList(R.color.neutral_ripple),
-                round(getColor(R.color.neutral_raised), Color.TRANSPARENT, 20), null));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
+                round(palette.raised, Color.TRANSPARENT, 20), null));
         return button;
     }
 
@@ -1711,7 +1717,9 @@ public final class HomeActivity extends Activity {
     private void updateDock() {
         if (favoritePanel == null) return;
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        favoritePanel.setBackground(round(BuiltInWidgets.surface(this, R.color.neutral_surface, prefs, DOCK_OPACITY, DOCK_WIDGET_ID), Color.TRANSPARENT, 32));
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
+        int surface = BuiltInWidgets.surface(this, palette.surface, prefs, DOCK_OPACITY, DOCK_WIDGET_ID);
+        favoritePanel.setBackground(AtlasTheme.cardDrawable(this, surface, 32, palette));
     }
 
     private Rect dockInset() {
@@ -1724,13 +1732,14 @@ public final class HomeActivity extends Activity {
         providers.forEach(this::fitFixedWidget);
         Collator collator = Collator.getInstance(Locale.getDefault());
         Collections.sort(providers, (a, b) -> collator.compare(String.valueOf(a.loadLabel(pm)), String.valueOf(b.loadLabel(pm))));
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(22), dp(20), dp(22), dp(20));
-        content.setBackground(round(getColor(R.color.neutral_surface), Color.TRANSPARENT, 32));
+        content.setBackground(AtlasTheme.cardDrawable(this, palette.surface, 32, palette));
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.addView(label("Добавить виджет", 24, getColor(R.color.neutral_text), true), new LinearLayout.LayoutParams(0, -2, 1));
+        titleRow.addView(label("Добавить виджет", 24, palette.text, true), new LinearLayout.LayoutParams(0, -2, 1));
         Dialog dialog = new Dialog(this);
         widgetPicker = dialog;
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -1825,15 +1834,16 @@ public final class HomeActivity extends Activity {
     /** Tint and blur of the wallpaper behind the page in view; each choice shows at once. */
     private void choosePageBackdrop() {
         int page = currentPage;
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(22), dp(20), dp(22), dp(24));
-        content.setBackground(round(getColor(R.color.neutral_surface), Color.TRANSPARENT, 32));
+        content.setBackground(AtlasTheme.cardDrawable(this, palette.surface, 32, palette));
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.addView(label("Фон этого стола", 24, getColor(R.color.neutral_text), true), new LinearLayout.LayoutParams(0, -2, 1));
+        titleRow.addView(label("Фон этого стола", 24, palette.text, true), new LinearLayout.LayoutParams(0, -2, 1));
         Button close = neutralButton("×");
         close.setContentDescription("Закрыть");
         close.setTextSize(22);
@@ -1841,13 +1851,13 @@ public final class HomeActivity extends Activity {
         titleRow.addView(close, new LinearLayout.LayoutParams(dp(64), dp(64)));
         content.addView(titleRow, new LinearLayout.LayoutParams(-1, dp(76)));
         addBackdropLevels(content, "Тонирование", page, 0);
-        TextView tintNote = label("Днём — молочное, ночью — тёмное", 15, getColor(R.color.neutral_muted), false);
+        TextView tintNote = label("Днём — молочное, ночью — тёмное", 15, palette.textMuted, false);
         LinearLayout.LayoutParams tintNoteParams = new LinearLayout.LayoutParams(-1, -2);
         tintNoteParams.topMargin = dp(6);
         content.addView(tintNote, tintNoteParams);
         addBackdropLevels(content, "Размытие", page, 1);
         if (animatedWallpaper()) {
-            TextView note = label("Видео и анимированный фон не размываются", 15, getColor(R.color.neutral_muted), false);
+            TextView note = label("Видео и анимированный фон не размываются", 15, palette.textMuted, false);
             LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(-1, -2);
             noteParams.topMargin = dp(10);
             content.addView(note, noteParams);
@@ -1868,7 +1878,7 @@ public final class HomeActivity extends Activity {
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
         titleParams.topMargin = dp(12);
         titleParams.bottomMargin = dp(8);
-        content.addView(label(title, 17, getColor(R.color.neutral_text), true), titleParams);
+        content.addView(label(title, 17, AtlasTheme.palette(this).text, true), titleParams);
         LinearLayout row = new LinearLayout(this);
         String[] names = {"Выкл", "Слабое", "Сильное"};
         Button[] segments = new Button[names.length];
@@ -1891,31 +1901,33 @@ public final class HomeActivity extends Activity {
     }
 
     private void selectSegment(Button segment, boolean selected) {
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
         segment.setSelected(selected);
-        segment.setTextColor(selected ? Color.WHITE : getColor(R.color.neutral_text));
-        segment.setBackground(new RippleDrawable(getColorStateList(R.color.neutral_ripple),
-                round(selected ? getColor(R.color.atlas_accent) : getColor(R.color.neutral_raised), Color.TRANSPARENT, 20), null));
+        segment.setTextColor(selected ? palette.onAccent : palette.text);
+        segment.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
+                round(selected ? palette.accent : palette.raised, Color.TRANSPARENT, 20), null));
     }
 
     private View widgetPreviewTile(View preview, String title, String details) {
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setPadding(dp(10), dp(10), dp(10), dp(10));
-        tile.setBackground(new RippleDrawable(getColorStateList(R.color.neutral_ripple),
-                round(getColor(R.color.neutral_raised), Color.TRANSPARENT, 20), null));
+        tile.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
+                round(palette.raised, Color.TRANSPARENT, 20), null));
         tile.setContentDescription(title);
         FrameLayout frame = new FrameLayout(this);
         frame.setPadding(dp(8), dp(8), dp(8), dp(8));
-        frame.setBackground(round(getColor(R.color.neutral_surface), Color.TRANSPARENT, 14));
+        frame.setBackground(AtlasTheme.cardDrawable(this, palette.surface, 14, palette));
         frame.addView(preview, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         tile.addView(frame, new LinearLayout.LayoutParams(-1, dp(WIDGET_PREVIEW_DP)));
-        TextView titleView = label(title, 16, getColor(R.color.neutral_text), true);
+        TextView titleView = label(title, 16, palette.text, true);
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
         titleParams.topMargin = dp(10);
         tile.addView(titleView, titleParams);
-        TextView detailsView = label(details, 13, getColor(R.color.neutral_muted), false);
+        TextView detailsView = label(details, 13, palette.textMuted, false);
         detailsView.setSingleLine(true);
         detailsView.setEllipsize(TextUtils.TruncateAt.END);
         tile.addView(detailsView, new LinearLayout.LayoutParams(-1, -2));
@@ -1936,6 +1948,7 @@ public final class HomeActivity extends Activity {
     }
 
     private View clockPreview() {
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
         LinearLayout group = new LinearLayout(this);
         group.setOrientation(LinearLayout.VERTICAL);
         group.setGravity(Gravity.CENTER);
@@ -1943,22 +1956,23 @@ public final class HomeActivity extends Activity {
         time.setFormat24Hour("HH:mm");
         time.setFormat12Hour("h:mm");
         time.setTextSize(44);
-        time.setTextColor(getColor(R.color.neutral_text));
+        time.setTextColor(palette.text);
         group.addView(time);
         TextClock date = new TextClock(this);
         date.setFormat24Hour("EEE, d MMM");
         date.setFormat12Hour("EEE, d MMM");
         date.setTextSize(14);
-        date.setTextColor(getColor(R.color.neutral_muted));
+        date.setTextColor(palette.textMuted);
         group.addView(date);
         return group;
     }
 
     private View dockPreview() {
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
         LinearLayout panel = new LinearLayout(this);
         panel.setGravity(Gravity.CENTER);
         panel.setPadding(dp(8), dp(8), dp(8), dp(8));
-        panel.setBackground(round(getColor(R.color.neutral_raised), Color.TRANSPARENT, 20));
+        panel.setBackground(round(palette.raised, Color.TRANSPARENT, 20));
         List<AppEntry> shown = new ArrayList<>();
         for (String favorite : favorites) {
             AppEntry app = findApp(favorite);

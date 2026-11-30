@@ -1,0 +1,180 @@
+package com.mmwtl.atlaslauncher;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+
+/**
+ * Shared colour themes for the desktop, built-in widgets, HUD and synced Atlas widgets.
+ * Settings screens stay in the Atlas graphite palette ({@link Ui}).
+ */
+enum AtlasTheme {
+    ATLAS("atlas", "Atlas (Графит)", "Приглушённый серо-голубой акцент на графите",
+            new Palette(0xFFEDEEF0, 0xFFFFFFFF, 0xFFD5D8DC, 0xFFD4D7DC, 0,
+                    0xFF202124, 0xFF5F6368, 0xFF5F7C89, 0xFF5F7C89,
+                    0xFFD7E1E6, 0xFF38515D, 0xFFFFFFFF, 0x1F000000, 100),
+            new Palette(0xFF232528, 0xFF404347, 0xFF232528, 0xFF363B40, 0,
+                    0xFFF1F2F4, 0xFFC4C7CA, 0xFF7893A0, 0xFF83AFC2,
+                    0xFF34414A, 0xFFB9CCD6, 0xFFFAFCFF, 0x28FFFFFF, 100)),
+    COBALT("cobalt", "Обсидиан + Кобальт", "Глубокая база и чистый синий акцент",
+            new Palette(0xFFEEF2F7, 0xFFFFFFFF, 0xFFDCE3EE, 0xFFCBD6E6, 140,
+                    0xFF141B26, 0xFF526075, 0xFF1D6FE2, 0xFF1D6FE2,
+                    0xFFD6E6FC, 0xFF134691, 0xFFFFFFFF, 0x1F000000, 100),
+            new Palette(0xFF12161F, 0xFF212938, 0xFF1B2230, 0xFF2D3A50, 110,
+                    0xFFF2F5FA, 0xFF98A6BC, 0xFF3B82F6, 0xFF569BFF,
+                    0xFF1B3154, 0xFFA6C8FF, 0xFFFFFFFF, 0x28FFFFFF, 100)),
+    AMBER("amber", "Антрацит + Янтарь", "Тёплая палитра в духе салона автомобиля",
+            new Palette(0xFFF2EEE9, 0xFFFFFFFF, 0xFFE2DBD3, 0xFFD4C9BD, 140,
+                    0xFF211C18, 0xFF665B51, 0xFFB8691E, 0xFFB8691E,
+                    0xFFF4DFC6, 0xFF733E0E, 0xFFFFFFFF, 0x1F000000, 100),
+            new Palette(0xFF1A1715, 0xFF2E2925, 0xFF24201D, 0xFF423932, 110,
+                    0xFFF5F0EB, 0xFFB5A99E, 0xFFD98A3C, 0xFFE39A4F,
+                    0xFF45301C, 0xFFFFC994, 0xFF160F08, 0x28FFFFFF, 100)),
+    TITANIUM("titanium", "Титан (Монохром)", "Строгий нейтрал без цветных акцентов",
+            new Palette(0xFFEFEFF2, 0xFFFFFFFF, 0xFFDDDDE3, 0xFFCFCFD6, 140,
+                    0xFF18181B, 0xFF5C5C66, 0xFF222226, 0xFF222226,
+                    0xFFD9D9E0, 0xFF18181B, 0xFFFFFFFF, 0x1F000000, 100),
+            new Palette(0xFF151517, 0xFF2A2A2E, 0xFF202023, 0xFF3A3A40, 110,
+                    0xFFF5F5F7, 0xFFA1A1A8, 0xFFEBEBF0, 0xFFEBEBF0,
+                    0xFF38383E, 0xFFF5F5F7, 0xFF111113, 0x28FFFFFF, 100)),
+    TEAL("teal", "Сланец + Бирюза", "Спокойный холодный оттенок для дня и ночи",
+            new Palette(0xFFEBF2F1, 0xFFFFFFFF, 0xFFD7E4E2, 0xFFC4D7D4, 140,
+                    0xFF132120, 0xFF4E6664, 0xFF14857A, 0xFF14857A,
+                    0xFFCDEBE7, 0xFF0C524B, 0xFFFFFFFF, 0x1F000000, 100),
+            new Palette(0xFF121A1A, 0xFF212F2F, 0xFF1A2525, 0xFF2D4242, 110,
+                    0xFFEFF6F5, 0xFF9AB3B1, 0xFF26A69A, 0xFF3EC4B7,
+                    0xFF183B38, 0xFF7CE3D8, 0xFF061816, 0x28FFFFFF, 100)),
+    CHAMPAGNE("champagne", "Карбон + Шампань", "Сдержанный тёплый акцент без спора с обогревом",
+            new Palette(0xFFF1EFEA, 0xFFFFFFFF, 0xFFE1DDD4, 0xFFD2CCC0, 140,
+                    0xFF1F1D1A, 0xFF625D54, 0xFF96753B, 0xFF96753B,
+                    0xFFECE2CE, 0xFF5B451F, 0xFFFFFFFF, 0x1F000000, 100),
+            new Palette(0xFF161617, 0xFF282724, 0xFF201F1D, 0xFF3D3A33, 110,
+                    0xFFF4F2EE, 0xFFAEA99F, 0xFFC9A96E, 0xFFD8B97F,
+                    0xFF3B3325, 0xFFEAD5AA, 0xFF16120B, 0x28FFFFFF, 100)),
+    GLASS("glass", "Тонированное стекло", "Полупрозрачные карточки с тонким светлым контуром",
+            new Palette(0xFFF4F7FB, 0xFFFFFFFF, 0xFFE3EAF3, 0xFFFFFFFF, 195,
+                    0xFF161B22, 0xFF4B5563, 0xFF2563EB, 0xFF2563EB,
+                    0xFFD6E4FF, 0xFF163C99, 0xFFFFFFFF, 0x1F000000, 65),
+            new Palette(0xFF12161F, 0xFF283244, 0xFF1A202D, 0xFF667C99, 150,
+                    0xFFF5F7FA, 0xFFB6C0CE, 0xFF56A8FF, 0xFF6BB5FF,
+                    0xFF1D3759, 0xFFB5D7FF, 0xFF09131F, 0x28FFFFFF, 60));
+
+    static final String KEY_COLOR_THEME = "color_theme";
+    static final String KEY_WIDGET_OPACITY = "theme_widget_opacity";
+    static final int OPACITY_BY_THEME = -1;
+
+    static final class Palette {
+        final int surface;
+        final int raised;
+        final int tileOff;
+        final int stroke;
+        final int strokeAlpha;
+        final int text;
+        final int textMuted;
+        final int accent;
+        final int mediaAccent;
+        final int softTile;
+        final int softContent;
+        final int onAccent;
+        final int ripple;
+        final int defaultOpacity;
+
+        Palette(int surface, int raised, int tileOff, int stroke, int strokeAlpha,
+                int text, int textMuted, int accent, int mediaAccent,
+                int softTile, int softContent, int onAccent, int ripple, int defaultOpacity) {
+            this.surface = surface;
+            this.raised = raised;
+            this.tileOff = tileOff;
+            this.stroke = stroke;
+            this.strokeAlpha = strokeAlpha;
+            this.text = text;
+            this.textMuted = textMuted;
+            this.accent = accent;
+            this.mediaAccent = mediaAccent;
+            this.softTile = softTile;
+            this.softContent = softContent;
+            this.onAccent = onAccent;
+            this.ripple = ripple;
+            this.defaultOpacity = defaultOpacity;
+        }
+    }
+
+    final String id;
+    final String title;
+    final String subtitle;
+    final Palette day;
+    final Palette night;
+
+    AtlasTheme(String id, String title, String subtitle, Palette day, Palette night) {
+        this.id = id;
+        this.title = title;
+        this.subtitle = subtitle;
+        this.day = day;
+        this.night = night;
+    }
+
+    Palette palette(boolean isNight) {
+        return isNight ? night : day;
+    }
+
+    static AtlasTheme fromId(String id) {
+        if (id != null) {
+            for (AtlasTheme theme : values()) {
+                if (theme.id.equals(id)) {
+                    return theme;
+                }
+            }
+        }
+        return ATLAS;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static SharedPreferences prefs(Context context) {
+        // GestureFilterService runs in :gestures and must read settings written by SettingsActivity.
+        return context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_MULTI_PROCESS);
+    }
+
+    static AtlasTheme get(Context context) {
+        return fromId(prefs(context).getString(KEY_COLOR_THEME, ATLAS.id));
+    }
+
+    static int widgetOpacity(Context context) {
+        int value = prefs(context).getInt(KEY_WIDGET_OPACITY, OPACITY_BY_THEME);
+        if (value < 0) {
+            return OPACITY_BY_THEME;
+        }
+        return Math.min(100, value);
+    }
+
+    static int effectiveOpacity(Context context, boolean isNight) {
+        int configured = widgetOpacity(context);
+        return configured >= 0 ? configured : get(context).palette(isNight).defaultOpacity;
+    }
+
+    static boolean isConfigurationNight(Context context) {
+        return (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    static Palette palette(Context context) {
+        return get(context).palette(isConfigurationNight(context));
+    }
+
+    static Palette palette(Context context, boolean isNight) {
+        return get(context).palette(isNight);
+    }
+
+    static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | (Math.max(0, Math.min(255, alpha)) << 24);
+    }
+
+    static GradientDrawable cardDrawable(Context context, int fillColor, int radiusDp, Palette palette) {
+        GradientDrawable drawable = Ui.rounded(fillColor, Ui.dp(context, radiusDp));
+        if (palette.strokeAlpha > 0) {
+            drawable.setStroke(Math.max(1, Ui.dp(context, 1)), withAlpha(palette.stroke, palette.strokeAlpha));
+        }
+        return drawable;
+    }
+}

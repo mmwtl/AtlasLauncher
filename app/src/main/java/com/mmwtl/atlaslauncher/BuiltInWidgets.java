@@ -14,6 +14,7 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.media.AudioManager;
@@ -98,11 +99,14 @@ final class BuiltInWidgets {
         return key.replaceFirst("-\\d+$", "");
     }
 
-    /** The card color of a widget with its opacity setting. */
-    static int surface(Context context, int colorRes, SharedPreferences prefs, String opacityKey, int widgetId) {
-        int opacity = Math.max(0, Math.min(100, prefs.getInt(key(opacityKey, widgetId), 100)));
-        int color = context.getColor(colorRes);
-        return Color.argb(Color.alpha(color) * opacity / 100, Color.red(color), Color.green(color), Color.blue(color));
+    /** The card color of a widget with its opacity setting, or the active theme's default opacity. */
+    static int surface(Context context, int baseColor, SharedPreferences prefs, String opacityKey, int widgetId) {
+        String prefKey = key(opacityKey, widgetId);
+        int opacity = prefs.contains(prefKey)
+                ? Math.max(0, Math.min(100, prefs.getInt(prefKey, 100)))
+                : AtlasTheme.effectiveOpacity(context, night(context));
+        return Color.argb(Color.alpha(baseColor) * opacity / 100,
+                Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor));
     }
 
     static View createClock(Context context, HomeActivity.WidgetPlacement placement) {
@@ -199,6 +203,7 @@ final class BuiltInWidgets {
     static void updateText(Context context, View hostView, HomeActivity.WidgetPlacement placement) {
         TextView view = (TextView) hostView;
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+        AtlasTheme.Palette palette = AtlasTheme.palette(context);
         view.setText(prefs.getString(key(TEXT_CONTENT, placement.id), TEXT_DEFAULT));
         view.setTypeface(typeface(prefs.getInt(key(TEXT_FONT, placement.id), 0), prefs.getInt(key(TEXT_WEIGHT, placement.id), 1)));
         // The chosen size is the largest one: text that does not fit a small widget shrinks to fit it.
@@ -206,7 +211,8 @@ final class BuiltInWidgets {
                 Math.max(TEXT_MIN_SIZE, prefs.getInt(key(TEXT_SIZE, placement.id), TEXT_DEFAULT_SIZE)), 1, TypedValue.COMPLEX_UNIT_SP);
         view.setTextColor(night(context) ? prefs.getInt(key(TEXT_COLOR_NIGHT, placement.id), Color.WHITE)
                 : prefs.getInt(key(TEXT_COLOR_DAY, placement.id), Color.BLACK));
-        view.setBackground(Ui.rounded(surface(context, R.color.tile_off, prefs, TEXT_OPACITY, placement.id), Ui.dp(context, 24)));
+        int bg = surface(context, palette.tileOff, prefs, TEXT_OPACITY, placement.id);
+        view.setBackground(AtlasTheme.cardDrawable(context, bg, 24, palette));
         // Text shrinks to the space inside the padding; the font's own extra spacing would leave even less.
         view.setIncludeFontPadding(false);
         view.setPadding(Ui.dp(context, 12), Ui.dp(context, 2), Ui.dp(context, 12), Ui.dp(context, 2));
@@ -250,8 +256,9 @@ final class BuiltInWidgets {
         int[] icons = VOLUME_ICON_STYLES[Math.max(0, Math.min(VOLUME_ICON_STYLES.length - 1, prefs.getInt(key(VOLUME_ICONS, placement.id), 0)))];
         panel.setOrientation(horizontal ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         // A joined block draws one card behind the buttons; separate buttons have a card each.
-        int surface = surface(context, R.color.tile_off, prefs, VOLUME_OPACITY, placement.id);
-        panel.setBackground(joined ? Ui.rounded(surface, Ui.dp(context, 24)) : null);
+        AtlasTheme.Palette palette = AtlasTheme.palette(context);
+        int surface = surface(context, palette.tileOff, prefs, VOLUME_OPACITY, placement.id);
+        panel.setBackground(joined ? AtlasTheme.cardDrawable(context, surface, 24, palette) : null);
         panel.setPadding(joined ? Ui.dp(context, 4) : 0, joined ? Ui.dp(context, 4) : 0, joined ? Ui.dp(context, 4) : 0, joined ? Ui.dp(context, 4) : 0);
         int buttonLength = (horizontal ? placement.width : placement.height) / (showMute ? 3 : 2);
         int iconSize = Math.max(16, Math.min(64, Math.min(buttonLength, horizontal ? placement.height : placement.width) / 2));
@@ -259,6 +266,14 @@ final class BuiltInWidgets {
         int[] directions = horizontal
                 ? new int[]{AudioManager.ADJUST_LOWER, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.ADJUST_RAISE}
                 : new int[]{AudioManager.ADJUST_RAISE, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.ADJUST_LOWER};
+        ColorStateList iconTint = new ColorStateList(
+                new int[][]{
+                        new int[]{android.R.attr.state_selected},
+                        new int[]{android.R.attr.state_pressed},
+                        new int[0]
+                },
+                new int[]{palette.onAccent, palette.onAccent, palette.text}
+        );
         for (int direction : directions) {
             boolean mute = direction == AudioManager.ADJUST_TOGGLE_MUTE;
             if (mute && !showMute) continue;
@@ -266,12 +281,12 @@ final class BuiltInWidgets {
             int radius = joined ? 20 : 24;
             // Volume buttons hold no state, so they light up only while pressed; the mute button stays lit while muted.
             StateListDrawable tile = new StateListDrawable();
-            tile.addState(new int[]{android.R.attr.state_pressed}, Ui.rounded(context.getColor(R.color.tile_active), Ui.dp(context, radius)));
-            tile.addState(new int[]{android.R.attr.state_selected}, Ui.rounded(context.getColor(R.color.tile_active), Ui.dp(context, radius)));
-            if (!joined) tile.addState(new int[0], Ui.rounded(surface, Ui.dp(context, radius)));
+            tile.addState(new int[]{android.R.attr.state_pressed}, Ui.rounded(palette.accent, Ui.dp(context, radius)));
+            tile.addState(new int[]{android.R.attr.state_selected}, Ui.rounded(palette.accent, Ui.dp(context, radius)));
+            if (!joined) tile.addState(new int[0], AtlasTheme.cardDrawable(context, surface, radius, palette));
             tile.setEnterFadeDuration(PRESS_FADE_IN_MS);
             tile.setExitFadeDuration(PRESS_FADE_OUT_MS);
-            button.setBackground(new RippleDrawable(context.getColorStateList(R.color.neutral_ripple), tile,
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple), tile,
                     Ui.rounded(Color.WHITE, Ui.dp(context, radius))));
             if (mute) button.setTag(MUTE_TAG);
             else button.setContentDescription(direction == AudioManager.ADJUST_RAISE ? "Прибавить громкость" : "Убавить громкость");
@@ -283,7 +298,8 @@ final class BuiltInWidgets {
             ImageView image = new ImageView(context);
             image.setImageResource(direction == AudioManager.ADJUST_RAISE ? icons[0]
                     : direction == AudioManager.ADJUST_LOWER ? icons[1] : R.drawable.ic_volume_off);
-            image.setImageTintList(context.getColorStateList(R.color.neutral_text));
+            image.setDuplicateParentStateEnabled(true);
+            image.setImageTintList(iconTint);
             button.addView(image, new FrameLayout.LayoutParams(Ui.dp(context, iconSize), Ui.dp(context, iconSize), Gravity.CENTER));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(horizontal ? 0 : -1, horizontal ? -1 : 0, 1);
             // Separate cards keep a gap between them but reach the widget edges, level with the neighbours.
@@ -351,7 +367,8 @@ final class BuiltInWidgets {
         boolean beside = style != STYLE_ICONS && tileWidth * 2 >= tileHeight * 3
                 && tileWidth - start - besideIcon - 12 - 10 >= 80;
         boolean below = style != STYLE_ICONS && !beside;
-        int offSurface = surface(context, R.color.tile_off, prefs, CONNECTIVITY_OPACITY, placement.id);
+        AtlasTheme.Palette palette = AtlasTheme.palette(context);
+        int offSurface = surface(context, palette.tileOff, prefs, CONNECTIVITY_OPACITY, placement.id);
         int iconSize = beside ? besideIcon : Math.max(16, Math.min(48, below ? tileSize / 3 : tileSize * 2 / 5));
         for (int i = 0; i < 3; i++) {
             boolean isWifi = i == 0;
@@ -386,11 +403,13 @@ final class BuiltInWidgets {
             button.setGravity(beside ? Gravity.START | Gravity.CENTER_VERTICAL : Gravity.CENTER);
             button.setPadding(Ui.dp(context, beside ? start : 10), 0, Ui.dp(context, 10), 0);
             int radius = Ui.dp(context, 24);
-            int surface = on ? context.getColor(R.color.tile_active) : offSurface;
-            int textColor = context.getColor(on ? R.color.tile_active_content : R.color.neutral_text);
-            int statusColor = context.getColor(on ? R.color.tile_active_content : R.color.neutral_muted);
-            button.setBackground(new RippleDrawable(context.getColorStateList(R.color.neutral_ripple),
-                    Ui.rounded(surface, radius), Ui.rounded(Color.WHITE, radius)));
+            int surface = on ? palette.accent : offSurface;
+            int textColor = on ? palette.onAccent : palette.text;
+            int statusColor = on ? palette.onAccent : palette.textMuted;
+            Drawable shape = on ? Ui.rounded(surface, radius)
+                    : AtlasTheme.cardDrawable(context, surface, 24, palette);
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
+                    shape, Ui.rounded(Color.WHITE, radius)));
             button.setContentDescription(name + ": " + status);
             button.setOnClickListener(v -> {
                 if (!on && !off) return;

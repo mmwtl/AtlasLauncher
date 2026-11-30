@@ -44,6 +44,7 @@ public final class AllAppsActivity extends Activity {
     static boolean shown;
     private final List<HomeActivity.AppEntry> visible = new ArrayList<>();
     private List<HomeActivity.AppEntry> apps = new ArrayList<>();
+    private AtlasTheme.Palette palette;
     private BaseAdapter adapter;
     private EditText search;
 
@@ -77,10 +78,11 @@ public final class AllAppsActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         shown = true;
+        palette = AtlasTheme.palette(this);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(22), dp(20), dp(22), dp(20));
-        content.setBackground(round(getColor(R.color.neutral_surface), 32));
+        content.setBackground(AtlasTheme.cardDrawable(this, palette.surface, 32, palette));
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         content.addView(titleRow, new LinearLayout.LayoutParams(-1, dp(76)));
@@ -90,12 +92,12 @@ public final class AllAppsActivity extends Activity {
         Button close = new Button(this);
         close.setText("×");
         close.setContentDescription("Закрыть список приложений");
-        close.setTextColor(getColor(R.color.neutral_text));
+        close.setTextColor(palette.text);
         close.setTextSize(22);
         close.setTypeface(null, Typeface.BOLD);
         close.setMinimumHeight(0);
-        close.setBackground(new RippleDrawable(getColorStateList(R.color.neutral_ripple),
-                round(getColor(R.color.neutral_raised), 20), null));
+        close.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
+                AtlasTheme.cardDrawable(this, palette.raised, 20, palette), null));
         close.setOnClickListener(v -> finish());
         titleRow.addView(close, new LinearLayout.LayoutParams(dp(64), dp(64)));
         search = new EditText(this);
@@ -103,11 +105,11 @@ public final class AllAppsActivity extends Activity {
         search.setId(android.R.id.edit);
         search.setSingleLine(true);
         search.setHint("Поиск приложений");
-        search.setTextColor(getColor(R.color.neutral_text));
-        search.setHintTextColor(getColor(R.color.neutral_muted));
+        search.setTextColor(palette.text);
+        search.setHintTextColor(palette.textMuted);
         search.setTextSize(16);
         search.setPadding(dp(18), 0, dp(18), 0);
-        search.setBackground(round(getColor(R.color.neutral_raised), 20));
+        search.setBackground(round(palette.raised, 20));
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, dp(76));
         searchParams.setMargins(0, dp(8), 0, dp(18));
         content.addView(search, searchParams);
@@ -196,7 +198,7 @@ public final class AllAppsActivity extends Activity {
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
         tile.setPadding(dp(6), dp(6), dp(6), dp(6));
-        tile.setBackground(new RippleDrawable(getColorStateList(R.color.neutral_ripple),
+        tile.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
                 null, round(Color.WHITE, 20)));
         ImageView icon = new ImageView(this);
         icon.setImageDrawable(app.icon);
@@ -215,7 +217,7 @@ public final class AllAppsActivity extends Activity {
     private TextView label(String value, int size) {
         TextView view = new TextView(this);
         view.setText(value);
-        view.setTextColor(getColor(R.color.neutral_text));
+        view.setTextColor(palette.text);
         view.setTextSize(size);
         return view;
     }
