@@ -467,9 +467,9 @@ final class BuiltInWidgets {
                 shape = Ui.rounded(palette.accent, radius);
             } else if (soft) {
                 GradientDrawable card = new GradientDrawable();
-                card.setColor(palette.softTile);
+                card.setColor(blendColor(offSurface, palette.accent, 0.30f));
                 card.setCornerRadius(radius);
-                card.setStroke(Ui.dp(context, 2), palette.accent);
+                card.setStroke(Ui.dp(context, 2), palette.accent, Ui.dp(context, 8), Ui.dp(context, 6));
                 shape = card;
             } else if (outlined) {
                 GradientDrawable card = new GradientDrawable();
@@ -559,6 +559,13 @@ final class BuiltInWidgets {
         } catch (ReflectiveOperationException | RuntimeException e) {
             Toast.makeText(context, "Не удалось переключить точку доступа", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private static int blendColor(int base, int accent, float ratio) {
+        int r = Math.round(Color.red(base) + (Color.red(accent) - Color.red(base)) * ratio);
+        int g = Math.round(Color.green(base) + (Color.green(accent) - Color.green(base)) * ratio);
+        int b = Math.round(Color.blue(base) + (Color.blue(accent) - Color.blue(base)) * ratio);
+        return Color.argb(Color.alpha(base), r, g, b);
     }
 
     private static TextView tileText(Context context, String value, float sizeSp, int color) {

@@ -876,7 +876,7 @@ public final class SettingsActivity extends ScaledActivity {
                         requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
                 });
         preview.addView(Ui.text(this, "Обводка карточки — модуль включён без интернета, устройства или сигнала GPS; "
-                + "мягкая заливка с обводкой на Wi-Fi — активны белые списки (ya.ru отвечает); полная заливка — соединение активно. "
+                + "пунктирная обводка с мягкой заливкой на Wi-Fi — активны белые списки (ya.ru отвечает); полная заливка — соединение активно. "
                 + "Название сети Wi-Fi и сигнал GPS требуют доступ к местоположению. "
                 + "Прямое переключение GPS работает с разрешением WRITE_SECURE_SETTINGS (через ADB); "
                 + "без него нажатие открывает системные настройки геолокации.", 13, Ui.TEXT_SECONDARY), margin(10, -2));
