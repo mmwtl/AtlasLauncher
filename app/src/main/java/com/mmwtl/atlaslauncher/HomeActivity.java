@@ -1,8 +1,10 @@
 package com.mmwtl.atlaslauncher;
 
+import android.Manifest;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.ActivityOptions;
 import android.app.Dialog;
@@ -43,6 +45,9 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.TransitionDrawable;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
@@ -451,7 +456,8 @@ public final class HomeActivity extends Activity {
             case BuiltInWidgets.VOLUME_MUTE: case BuiltInWidgets.VOLUME_ICONS: case BuiltInWidgets.VOLUME_JOINED:
             case BuiltInWidgets.VOLUME_OPACITY:
                 updateDesktopVolume(); break;
-            case BuiltInWidgets.CONNECTIVITY_WIFI: case BuiltInWidgets.CONNECTIVITY_BLUETOOTH: case BuiltInWidgets.CONNECTIVITY_HOTSPOT:
+            case BuiltInWidgets.CONNECTIVITY_WIFI: case BuiltInWidgets.CONNECTIVITY_BLUETOOTH:
+            case BuiltInWidgets.CONNECTIVITY_HOTSPOT: case BuiltInWidgets.CONNECTIVITY_GPS:
             case BuiltInWidgets.CONNECTIVITY_STYLE: case BuiltInWidgets.CONNECTIVITY_OPACITY:
                 updateDesktopConnectivity(); break;
             case BuiltInWidgets.TEXT_CONTENT: case BuiltInWidgets.TEXT_FONT: case BuiltInWidgets.TEXT_WEIGHT:
@@ -476,6 +482,27 @@ public final class HomeActivity extends Activity {
             for (WidgetPlacement placement : widgets) {
                 View view = isBuiltIn(placement.id, VOLUME_WIDGET_ID) ? widgetRow.findViewWithTag(placement.id) : null;
                 if (view != null) BuiltInWidgets.updateVolumeMute(HomeActivity.this, view);
+            }
+        }
+    };
+
+    private boolean passiveLocationListening;
+    private final Runnable gpsFixTimeout = this::updateDesktopConnectivity;
+    private final LocationListener passiveLocationListener = new LocationListener() {
+        @Override public void onLocationChanged(Location location) {
+            boolean changed = BuiltInWidgets.recordLocation(location);
+            if (BuiltInWidgets.isGpsFixFresh()) {
+                wallpaperView.removeCallbacks(gpsFixTimeout);
+                wallpaperView.postDelayed(gpsFixTimeout, BuiltInWidgets.GPS_FIX_STALE_MS);
+            }
+            if (changed) updateDesktopConnectivity();
+        }
+        @Override public void onStatusChanged(String provider, int status, Bundle extras) { }
+        @Override public void onProviderEnabled(String provider) { }
+        @Override public void onProviderDisabled(String provider) {
+            if (LocationManager.GPS_PROVIDER.equals(provider)) {
+                BuiltInWidgets.clearGpsFix();
+                updateDesktopConnectivity();
             }
         }
     };
@@ -535,6 +562,8 @@ public final class HomeActivity extends Activity {
         connectivity.addAction(BuiltInWidgets.WIFI_AP_STATE_CHANGED);
         connectivity.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
         connectivity.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+        connectivity.addAction(LocationManager.PROVIDERS_CHANGED_ACTION);
+        connectivity.addAction(LocationManager.MODE_CHANGED_ACTION);
         registerReceiver(connectivityReceiver, connectivity);
         buildHome();
         getSharedPreferences(PREFS, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener);
@@ -672,6 +701,7 @@ public final class HomeActivity extends Activity {
     }
 
     @Override public void onPause() {
+        stopPassiveLocation();
         wallpaperView.post(markPaused);
         super.onPause();
     }
@@ -692,6 +722,7 @@ public final class HomeActivity extends Activity {
         wallpaperLoader.shutdownNow();
         if (dimKeyBound) unbindService(dimKeyConnection);
         if (powerBound) releasePowerService();
+        stopPassiveLocation();
         unregisterReceiver(packageReceiver);
         unregisterReceiver(volumeReceiver);
         unregisterReceiver(connectivityReceiver);
@@ -2679,6 +2710,48 @@ public final class HomeActivity extends Activity {
 
     private void updateDesktopConnectivity() {
         updateDesktopBuiltIns(CONNECTIVITY_WIDGET_ID);
+        syncPassiveLocation();
+    }
+
+    /** Listens passively for GPS/mock fixes while HOME is resumed and a GPS tile shows detailed captions. */
+    @SuppressLint("MissingPermission")
+    private void syncPassiveLocation() {
+        boolean needed = homeVisible && !pausedSinceResume
+                && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                && hasActiveGpsStatusTile();
+        if (!needed) {
+            stopPassiveLocation();
+            return;
+        }
+        if (passiveLocationListening) return;
+        LocationManager location = getSystemService(LocationManager.class);
+        if (location == null) return;
+        try {
+            location.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 2000L, 0f, passiveLocationListener);
+            passiveLocationListening = true;
+        } catch (SecurityException | IllegalArgumentException ignored) {
+        }
+    }
+
+    private void stopPassiveLocation() {
+        if (wallpaperView != null) wallpaperView.removeCallbacks(gpsFixTimeout);
+        if (!passiveLocationListening) return;
+        passiveLocationListening = false;
+        LocationManager location = getSystemService(LocationManager.class);
+        if (location != null) location.removeUpdates(passiveLocationListener);
+    }
+
+    private boolean hasActiveGpsStatusTile() {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        for (WidgetPlacement placement : widgets) {
+            if (!isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID)) continue;
+            if (prefs.getBoolean(BuiltInWidgets.key(BuiltInWidgets.CONNECTIVITY_GPS, placement.id), false)
+                    && prefs.getInt(BuiltInWidgets.key(BuiltInWidgets.CONNECTIVITY_STYLE, placement.id),
+                            BuiltInWidgets.STYLE_STATE) == BuiltInWidgets.STYLE_NETWORK) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void updateDesktopBuiltIns(int kind) {

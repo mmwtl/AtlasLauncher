@@ -12,6 +12,9 @@
     <!-- Hotspot tile: tethering is allowed with "modify system settings"; granted by the user in Android settings. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- GPS tile: direct toggle works when granted via ADB; otherwise tapping opens system location settings. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <!-- Gesture value card over other apps; granted by the user in Android settings. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <queries>

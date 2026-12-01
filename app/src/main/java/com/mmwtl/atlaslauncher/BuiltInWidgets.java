@@ -1,5 +1,6 @@
 package com.mmwtl.atlaslauncher;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
@@ -9,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -17,6 +19,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.location.Location;
+import android.location.LocationManager;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.net.wifi.SupplicantState;
@@ -25,6 +29,7 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -67,7 +72,11 @@ final class BuiltInWidgets {
     static final String CONNECTIVITY_WIFI = "connectivity_wifi";
     static final String CONNECTIVITY_BLUETOOTH = "connectivity_bluetooth";
     static final String CONNECTIVITY_HOTSPOT = "connectivity_hotspot";
+    static final String CONNECTIVITY_GPS = "connectivity_gps";
     static final String CONNECTIVITY_STYLE = "connectivity_style";
+    static final long GPS_FIX_STALE_MS = 20_000L;
+    private static long lastGpsFixAt;
+    private static boolean lastGpsFixMock;
     // Opacity of the volume and Wi-Fi/Bluetooth cards in percent; switched-on tiles stay opaque. Each kind has its own
     // key: the first widget of every kind keeps the plain one.
     static final String VOLUME_OPACITY = "volume_opacity";
@@ -328,8 +337,8 @@ final class BuiltInWidgets {
     }
 
     /**
-     * Rebuilds the Wi-Fi, Bluetooth and hotspot tiles: in a row for a wide widget, in a column for a tall one. A wide tile
-     * puts its text beside the icon, a narrow one under it.
+     * Rebuilds the Wi-Fi, Bluetooth, hotspot and GPS tiles: in a row for a wide widget, in a column for a tall one.
+     * A wide tile puts its text beside the icon, a narrow one under it.
      */
     // BLUETOOTH_CONNECT exists from API 31; with targetSdk 28 the BLUETOOTH and BLUETOOTH_ADMIN grants apply.
     @SuppressLint("MissingPermission")
@@ -342,8 +351,10 @@ final class BuiltInWidgets {
                 ? context.getApplicationContext().getSystemService(WifiManager.class) : null;
         BluetoothAdapter bluetooth = prefs.getBoolean(key(CONNECTIVITY_BLUETOOTH, placement.id), true) ? BluetoothAdapter.getDefaultAdapter() : null;
         boolean hotspot = prefs.getBoolean(key(CONNECTIVITY_HOTSPOT, placement.id), false);
+        LocationManager location = prefs.getBoolean(key(CONNECTIVITY_GPS, placement.id), false)
+                ? context.getSystemService(LocationManager.class) : null;
         int style = prefs.getInt(key(CONNECTIVITY_STYLE, placement.id), STYLE_STATE);
-        int tiles = (wifi == null ? 0 : 1) + (bluetooth == null ? 0 : 1) + (hotspot ? 1 : 0);
+        int tiles = (wifi == null ? 0 : 1) + (bluetooth == null ? 0 : 1) + (hotspot ? 1 : 0) + (location == null ? 0 : 1);
         if (tiles == 0) return;
         int width = placement.width;
         int height = placement.height;
@@ -370,10 +381,11 @@ final class BuiltInWidgets {
         AtlasTheme.Palette palette = AtlasTheme.palette(context);
         int offSurface = surface(context, palette.tileOff, prefs, CONNECTIVITY_OPACITY, placement.id);
         int iconSize = beside ? besideIcon : Math.max(16, Math.min(48, below ? tileSize / 3 : tileSize * 2 / 5));
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             boolean isWifi = i == 0;
             boolean isHotspot = i == 2;
-            if (isWifi ? wifi == null : isHotspot ? !hotspot : bluetooth == null) continue;
+            boolean isGps = i == 3;
+            if (isWifi ? wifi == null : isHotspot ? !hotspot : isGps ? location == null : bluetooth == null) continue;
             boolean on, off, turningOn;
             if (isWifi) {
                 int state = wifi.getWifiState();
@@ -387,17 +399,24 @@ final class BuiltInWidgets {
                 on = state == WIFI_AP_STATE_ENABLED;
                 turningOn = state == WIFI_AP_STATE_ENABLING;
                 off = !on && !turningOn && state != WIFI_AP_STATE_DISABLING;
+            } else if (isGps) {
+                on = isGpsEnabled(location);
+                if (!on) clearGpsFix();
+                off = !on;
+                turningOn = false;
             } else {
                 int state = bluetooth.getState();
                 on = state == BluetoothAdapter.STATE_ON;
                 off = state == BluetoothAdapter.STATE_OFF;
                 turningOn = state == BluetoothAdapter.STATE_TURNING_ON;
             }
-            String name = isWifi ? "Wi-Fi" : isHotspot ? "Точка доступа" : "Bluetooth";
+            String name = isWifi ? "Wi-Fi" : isHotspot ? "Точка доступа" : isGps ? "GPS" : "Bluetooth";
             String status = off ? "Выкл"
                     : !on ? turningOn ? "Включается…" : "Выключается…"
                     : style != STYLE_NETWORK || isHotspot ? "Вкл"
-                    : isWifi ? wifiNetwork(wifi) : bluetoothDevice(bluetooth);
+                    : isWifi ? wifiNetwork(wifi)
+                    : isGps ? gpsStatus(context, location)
+                    : bluetoothDevice(bluetooth);
             LinearLayout button = new LinearLayout(context);
             button.setOrientation(below ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
             button.setGravity(beside ? Gravity.START | Gravity.CENTER_VERTICAL : Gravity.CENTER);
@@ -417,13 +436,18 @@ final class BuiltInWidgets {
                     setHotspotEnabled(context, !on);
                     return;
                 }
+                if (isGps) {
+                    toggleGps(context, !on);
+                    return;
+                }
                 // Android 10+ lets only apps targeting API 28 or lower switch Wi-Fi.
                 if (!(isWifi ? wifi.setWifiEnabled(!on) : on ? bluetooth.disable() : bluetooth.enable()))
                     Toast.makeText(context, isWifi ? "Не удалось переключить Wi-Fi"
                             : "Не удалось переключить Bluetooth", Toast.LENGTH_SHORT).show();
             });
             ImageView image = new ImageView(context);
-            image.setImageResource(isWifi ? R.drawable.ic_wifi : isHotspot ? R.drawable.ic_hotspot : R.drawable.ic_bluetooth);
+            image.setImageResource(isWifi ? R.drawable.ic_wifi : isHotspot ? R.drawable.ic_hotspot
+                    : isGps ? R.drawable.ic_gps : R.drawable.ic_bluetooth);
             image.setAlpha(on || off ? 1f : 0.5f);
             image.setImageTintList(ColorStateList.valueOf(textColor));
             button.addView(image, new LinearLayout.LayoutParams(Ui.dp(context, iconSize), Ui.dp(context, iconSize)));
@@ -501,6 +525,79 @@ final class BuiltInWidgets {
         String ssid = info.getSSID();
         if (ssid == null || "<unknown ssid>".equals(ssid)) return "Подключено";
         return ssid.length() > 1 && ssid.startsWith("\"") && ssid.endsWith("\"") ? ssid.substring(1, ssid.length() - 1) : ssid;
+    }
+
+    /** Records a passively received GPS or mock fix; returns true when the tile caption should refresh. */
+    @SuppressWarnings("deprecation")
+    static boolean recordLocation(Location location) {
+        if (location == null) return false;
+        boolean mock = location.isFromMockProvider();
+        if (!mock && !LocationManager.GPS_PROVIDER.equals(location.getProvider())) return false;
+        boolean wasFresh = isGpsFixFresh();
+        boolean wasMock = lastGpsFixMock;
+        lastGpsFixAt = SystemClock.elapsedRealtime();
+        lastGpsFixMock = mock;
+        return !wasFresh || wasMock != mock;
+    }
+
+    static boolean isGpsFixFresh() {
+        return lastGpsFixAt != 0 && SystemClock.elapsedRealtime() - lastGpsFixAt < GPS_FIX_STALE_MS;
+    }
+
+    static void clearGpsFix() {
+        lastGpsFixAt = 0;
+        lastGpsFixMock = false;
+    }
+
+    private static boolean isGpsEnabled(LocationManager location) {
+        if (location == null) return false;
+        boolean enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? location.isLocationEnabled()
+                : location.isProviderEnabled(LocationManager.GPS_PROVIDER);
+        return enabled && location.isProviderEnabled(LocationManager.GPS_PROVIDER);
+    }
+
+    /** Shows whether fresh GPS or mock coordinates are arriving right now. */
+    @SuppressLint("MissingPermission")
+    @SuppressWarnings("deprecation")
+    private static String gpsStatus(Context context, LocationManager location) {
+        if (isGpsFixFresh()) return lastGpsFixMock ? "Внешний" : "Активен";
+        if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                Location last = location.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                if (last != null) {
+                    long ageMs = (SystemClock.elapsedRealtimeNanos() - last.getElapsedRealtimeNanos()) / 1_000_000L;
+                    if (ageMs >= 0 && ageMs < GPS_FIX_STALE_MS)
+                        return last.isFromMockProvider() ? "Внешний" : "Активен";
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return "Вкл";
+    }
+
+    /**
+     * Switches location directly when WRITE_SECURE_SETTINGS was granted via ADB; otherwise opens the system location
+     * settings screen.
+     */
+    @SuppressWarnings("deprecation")
+    private static void toggleGps(Context context, boolean enable) {
+        if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                int mode = enable ? Settings.Secure.LOCATION_MODE_HIGH_ACCURACY : Settings.Secure.LOCATION_MODE_OFF;
+                if (Settings.Secure.putInt(context.getContentResolver(), Settings.Secure.LOCATION_MODE, mode)) {
+                    if (!enable) clearGpsFix();
+                    return;
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
+        try {
+            context.startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            Toast.makeText(context, "Не удалось открыть настройки геолокации", Toast.LENGTH_SHORT).show();
+        }
     }
 
     @SuppressLint("MissingPermission")

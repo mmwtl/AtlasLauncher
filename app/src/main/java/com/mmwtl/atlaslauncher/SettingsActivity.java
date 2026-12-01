@@ -848,11 +848,11 @@ public final class SettingsActivity extends ScaledActivity {
         preview.addView(frame, margin(12, dp(96)));
         Runnable changed = () -> BuiltInWidgets.updateConnectivity(this, connectivity, previewPlacement);
         connectivityChanged = changed;
-        Switch[] shown = new Switch[3];
+        Switch[] shown = new Switch[4];
         String[] keys = {key(BuiltInWidgets.CONNECTIVITY_WIFI), key(BuiltInWidgets.CONNECTIVITY_BLUETOOTH),
-                key(BuiltInWidgets.CONNECTIVITY_HOTSPOT)};
-        String[] names = {"Wi-Fi", "Bluetooth", "Точка доступа"};
-        for (int i = 0; i < 3; i++) {
+                key(BuiltInWidgets.CONNECTIVITY_HOTSPOT), key(BuiltInWidgets.CONNECTIVITY_GPS)};
+        String[] names = {"Wi-Fi", "Bluetooth", "Точка доступа", "GPS"};
+        for (int i = 0; i < 4; i++) {
             int index = i;
             shown[i] = toggle(preview, names[i], prefs.getBoolean(keys[i], i < 2), checked -> {
                 // At least one tile stays: an empty widget could not be found to remove.
@@ -862,6 +862,10 @@ public final class SettingsActivity extends ScaledActivity {
                 }
                 prefs.edit().putBoolean(keys[index], checked).apply();
                 changed.run();
+                if (index == 3 && checked
+                        && prefs.getInt(key(BuiltInWidgets.CONNECTIVITY_STYLE), BuiltInWidgets.STYLE_STATE) == BuiltInWidgets.STYLE_NETWORK
+                        && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
             });
         }
         preview.addView(label("Подпись"));
@@ -872,9 +876,10 @@ public final class SettingsActivity extends ScaledActivity {
                             && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
                         requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
                 });
-        preview.addView(Ui.text(this, "Название сети Wi-Fi Android показывает только с доступом к местоположению "
-                + "и при включённой геолокации; без них плитка пишет «Подключено». Точке доступа нужно разрешение "
-                + "на изменение системных настроек: его попросят при первом нажатии.", 13, Ui.TEXT_SECONDARY), margin(10, -2));
+        preview.addView(Ui.text(this, "Название сети Wi-Fi и активность GPS («Активен» / «Внешний») требуют доступ "
+                + "к местоположению. Точке доступа нужно разрешение на изменение системных настроек. "
+                + "Прямое переключение GPS работает при выданном через ADB разрешении WRITE_SECURE_SETTINGS; "
+                + "без него нажатие открывает системные настройки геолокации.", 13, Ui.TEXT_SECONDARY), margin(10, -2));
         opacitySlider(preview, key(BuiltInWidgets.CONNECTIVITY_OPACITY), changed);
     }
 
