@@ -46,7 +46,10 @@ import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.concurrent.Executor;
 
 /** The clock, volume, Wi-Fi/Bluetooth/hotspot and text widgets built into HOME; settings show them as previews. */
@@ -79,8 +82,13 @@ final class BuiltInWidgets {
     static final String CONNECTIVITY_GPS = "connectivity_gps";
     static final String CONNECTIVITY_STYLE = "connectivity_style";
     static final long GPS_FIX_STALE_MS = 20_000L;
+    private static final long WHITELIST_PROBE_COOLDOWN_MS = 15_000L;
+    private static final String WHITELIST_PROBE_URL = "https://ya.ru/";
     private static long lastGpsFixAt;
     private static boolean lastGpsFixMock;
+    private static volatile boolean wifiWhitelist;
+    private static volatile long wifiWhitelistCheckedAt;
+    private static volatile boolean wifiWhitelistProbing;
     // Opacity of the volume and Wi-Fi/Bluetooth cards in percent; switched-on tiles stay opaque. Each kind has its own
     // key: the first widget of every kind keeps the plain one.
     static final String VOLUME_OPACITY = "volume_opacity";
@@ -390,7 +398,7 @@ final class BuiltInWidgets {
             boolean isHotspot = i == 2;
             boolean isGps = i == 3;
             if (isWifi ? wifi == null : isHotspot ? !hotspot : isGps ? location == null : bluetooth == null) continue;
-            boolean on, off, turningOn, active;
+            boolean on, off, turningOn, active, soft = false;
             String name = isWifi ? "Wi-Fi" : isHotspot ? "Точка доступа" : isGps ? "GPS" : "Bluetooth";
             String status;
             if (isWifi) {
@@ -400,10 +408,14 @@ final class BuiltInWidgets {
                 turningOn = state == WifiManager.WIFI_STATE_ENABLING;
                 boolean connected = on && isWifiConnected(wifi);
                 boolean internet = connected && wifiHasInternet(context);
+                if (!connected || internet) clearWifiWhitelist();
+                boolean whitelist = connected && !internet && wifiWhitelist;
                 active = internet;
+                soft = whitelist;
                 status = off ? "Выкл"
                         : !on ? turningOn ? "Включается…" : "Выключается…"
                         : !connected ? "Нет сети"
+                        : whitelist ? "Белые списки"
                         : !internet ? "Без интернета"
                         : style == STYLE_NETWORK ? wifiNetwork(wifi) : "Вкл";
             } else if (isHotspot) {
@@ -446,13 +458,19 @@ final class BuiltInWidgets {
             button.setPadding(Ui.dp(context, beside ? start : 10), 0, Ui.dp(context, 10), 0);
             int radius = Ui.dp(context, 24);
             boolean filled = active;
-            boolean outlined = on && !active;
-            int iconColor = filled ? palette.onAccent : outlined ? palette.accent : palette.text;
-            int textColor = filled ? palette.onAccent : palette.text;
-            int statusColor = filled ? palette.onAccent : palette.textMuted;
+            boolean outlined = on && !active && !soft;
+            int iconColor = filled ? palette.onAccent : soft ? palette.softContent : outlined ? palette.accent : palette.text;
+            int textColor = filled ? palette.onAccent : soft ? palette.softContent : palette.text;
+            int statusColor = filled ? palette.onAccent : soft ? palette.softContent : palette.textMuted;
             Drawable shape;
             if (filled) {
                 shape = Ui.rounded(palette.accent, radius);
+            } else if (soft) {
+                GradientDrawable card = new GradientDrawable();
+                card.setColor(palette.softTile);
+                card.setCornerRadius(radius);
+                card.setStroke(Ui.dp(context, 2), palette.accent);
+                shape = card;
             } else if (outlined) {
                 GradientDrawable card = new GradientDrawable();
                 card.setColor(offSurface);
@@ -585,6 +603,78 @@ final class BuiltInWidgets {
         } catch (RuntimeException ignored) {
         }
         return false;
+    }
+
+    static void clearWifiWhitelist() {
+        wifiWhitelist = false;
+        wifiWhitelistCheckedAt = 0;
+    }
+
+    /**
+     * Checks whether ya.ru responds over an unvalidated Wi-Fi connection (carrier/network whitelist mode).
+     * Runs at most once per cooldown interval on a short-lived background thread and notifies on state change.
+     */
+    @SuppressLint("MissingPermission")
+    @SuppressWarnings("deprecation")
+    static void probeWifiWhitelistIfNeeded(Context context, Runnable onChanged) {
+        WifiManager wifi = context.getApplicationContext().getSystemService(WifiManager.class);
+        if (wifi == null || wifi.getWifiState() != WifiManager.WIFI_STATE_ENABLED || !isWifiConnected(wifi)) {
+            if (wifiWhitelist) {
+                clearWifiWhitelist();
+                if (onChanged != null) onChanged.run();
+            }
+            return;
+        }
+        ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
+        if (cm == null) return;
+        Network wifiNet = null;
+        try {
+            for (Network network : cm.getAllNetworks()) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                            && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                        if (wifiWhitelist) {
+                            clearWifiWhitelist();
+                            if (onChanged != null) onChanged.run();
+                        }
+                        return;
+                    }
+                    wifiNet = network;
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        if (wifiNet == null || wifiWhitelistProbing) return;
+        long now = SystemClock.elapsedRealtime();
+        if (wifiWhitelistCheckedAt != 0 && now - wifiWhitelistCheckedAt < WHITELIST_PROBE_COOLDOWN_MS) return;
+        wifiWhitelistProbing = true;
+        final Network target = wifiNet;
+        final Context appContext = context.getApplicationContext();
+        new Thread(() -> {
+            boolean reachable = false;
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) target.openConnection(new URL(WHITELIST_PROBE_URL));
+                conn.setRequestMethod("HEAD");
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(3000);
+                conn.setReadTimeout(3000);
+                int code = conn.getResponseCode();
+                reachable = code >= 200 && code < 500;
+            } catch (IOException | RuntimeException ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+                if (wifiHasInternet(appContext)) reachable = false;
+                boolean prev = wifiWhitelist;
+                wifiWhitelist = reachable;
+                wifiWhitelistCheckedAt = SystemClock.elapsedRealtime();
+                wifiWhitelistProbing = false;
+                if (prev != reachable && onChanged != null) {
+                    new Handler(Looper.getMainLooper()).post(onChanged);
+                }
+            }
+        }, "atlas-whitelist-probe").start();
     }
 
     /** Records a received GPS or mock fix; returns true when the tile state should refresh. */

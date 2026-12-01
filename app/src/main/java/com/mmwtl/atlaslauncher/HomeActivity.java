@@ -499,9 +499,13 @@ public final class HomeActivity extends Activity {
         private void refresh() {
             if (wallpaperView != null) wallpaperView.post(HomeActivity.this::updateDesktopConnectivity);
         }
-        @Override public void onAvailable(Network network) { refresh(); }
+        @Override public void onAvailable(Network network) {
+            BuiltInWidgets.clearWifiWhitelist();
+            refresh();
+        }
         @Override public void onLost(Network network) {
             lastWifiValidated = false;
+            BuiltInWidgets.clearWifiWhitelist();
             refresh();
         }
         @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
@@ -509,6 +513,7 @@ public final class HomeActivity extends Activity {
                     && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
             if (validated != lastWifiValidated) {
                 lastWifiValidated = validated;
+                BuiltInWidgets.clearWifiWhitelist();
                 refresh();
             }
         }
@@ -2738,6 +2743,20 @@ public final class HomeActivity extends Activity {
     private void updateDesktopConnectivity() {
         updateDesktopBuiltIns(CONNECTIVITY_WIDGET_ID);
         syncLocationTracking();
+        if (homeVisible && !pausedSinceResume && hasWifiTile()) {
+            BuiltInWidgets.probeWifiWhitelistIfNeeded(this, this::updateDesktopConnectivity);
+        }
+    }
+
+    private boolean hasWifiTile() {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        for (WidgetPlacement placement : widgets) {
+            if (!isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID)) continue;
+            if (prefs.getBoolean(BuiltInWidgets.key(BuiltInWidgets.CONNECTIVITY_WIFI, placement.id), true)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @SuppressLint("MissingPermission")

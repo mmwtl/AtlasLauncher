@@ -875,9 +875,9 @@ public final class SettingsActivity extends ScaledActivity {
                             && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
                         requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
                 });
-        preview.addView(Ui.text(this, "Обводка карточки означает, что модуль включён, но нет интернета, "
-                + "подключённого устройства или сигнала GPS; заливка — соединение активно. "
-                + "Название сети Wi-Fi и статус сигнала GPS требуют доступ к местоположению. "
+        preview.addView(Ui.text(this, "Обводка карточки — модуль включён без интернета, устройства или сигнала GPS; "
+                + "мягкая заливка с обводкой на Wi-Fi — активны белые списки (ya.ru отвечает); полная заливка — соединение активно. "
+                + "Название сети Wi-Fi и сигнал GPS требуют доступ к местоположению. "
                 + "Прямое переключение GPS работает с разрешением WRITE_SECURE_SETTINGS (через ADB); "
                 + "без него нажатие открывает системные настройки геолокации.", 13, Ui.TEXT_SECONDARY), margin(10, -2));
         opacitySlider(preview, key(BuiltInWidgets.CONNECTIVITY_OPACITY), changed);
