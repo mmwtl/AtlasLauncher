@@ -17,11 +17,15 @@ import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.location.Location;
 import android.location.LocationManager;
 import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.net.wifi.SupplicantState;
 import android.net.wifi.WifiInfo;
@@ -386,12 +390,22 @@ final class BuiltInWidgets {
             boolean isHotspot = i == 2;
             boolean isGps = i == 3;
             if (isWifi ? wifi == null : isHotspot ? !hotspot : isGps ? location == null : bluetooth == null) continue;
-            boolean on, off, turningOn;
+            boolean on, off, turningOn, active;
+            String name = isWifi ? "Wi-Fi" : isHotspot ? "Точка доступа" : isGps ? "GPS" : "Bluetooth";
+            String status;
             if (isWifi) {
                 int state = wifi.getWifiState();
                 on = state == WifiManager.WIFI_STATE_ENABLED;
                 off = state == WifiManager.WIFI_STATE_DISABLED;
                 turningOn = state == WifiManager.WIFI_STATE_ENABLING;
+                boolean connected = on && isWifiConnected(wifi);
+                boolean internet = connected && wifiHasInternet(context);
+                active = internet;
+                status = off ? "Выкл"
+                        : !on ? turningOn ? "Включается…" : "Выключается…"
+                        : !connected ? "Нет сети"
+                        : !internet ? "Без интернета"
+                        : style == STYLE_NETWORK ? wifiNetwork(wifi) : "Вкл";
             } else if (isHotspot) {
                 // The sticky broadcast keeps the current state; a failed start counts as off.
                 Intent ap = context.registerReceiver(null, new IntentFilter(WIFI_AP_STATE_CHANGED));
@@ -399,34 +413,55 @@ final class BuiltInWidgets {
                 on = state == WIFI_AP_STATE_ENABLED;
                 turningOn = state == WIFI_AP_STATE_ENABLING;
                 off = !on && !turningOn && state != WIFI_AP_STATE_DISABLING;
+                active = on;
+                status = off ? "Выкл"
+                        : !on ? turningOn ? "Включается…" : "Выключается…"
+                        : "Вкл";
             } else if (isGps) {
                 on = isGpsEnabled(location);
                 if (!on) clearGpsFix();
                 off = !on;
                 turningOn = false;
+                int fixKind = on ? gpsFixKind(context, location) : 0;
+                active = fixKind != 0;
+                status = off ? "Выкл"
+                        : fixKind == 0 ? "Поиск…"
+                        : style != STYLE_NETWORK ? "Вкл"
+                        : fixKind == 2 ? "Внешний" : "Активен";
             } else {
                 int state = bluetooth.getState();
                 on = state == BluetoothAdapter.STATE_ON;
                 off = state == BluetoothAdapter.STATE_OFF;
                 turningOn = state == BluetoothAdapter.STATE_TURNING_ON;
+                String device = on ? bluetoothConnectedDevice(bluetooth) : null;
+                active = device != null;
+                status = off ? "Выкл"
+                        : !on ? turningOn ? "Включается…" : "Выключается…"
+                        : device == null ? "Не подключено"
+                        : style == STYLE_NETWORK ? device : "Вкл";
             }
-            String name = isWifi ? "Wi-Fi" : isHotspot ? "Точка доступа" : isGps ? "GPS" : "Bluetooth";
-            String status = off ? "Выкл"
-                    : !on ? turningOn ? "Включается…" : "Выключается…"
-                    : style != STYLE_NETWORK || isHotspot ? "Вкл"
-                    : isWifi ? wifiNetwork(wifi)
-                    : isGps ? gpsStatus(context, location)
-                    : bluetoothDevice(bluetooth);
             LinearLayout button = new LinearLayout(context);
             button.setOrientation(below ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
             button.setGravity(beside ? Gravity.START | Gravity.CENTER_VERTICAL : Gravity.CENTER);
             button.setPadding(Ui.dp(context, beside ? start : 10), 0, Ui.dp(context, 10), 0);
             int radius = Ui.dp(context, 24);
-            int surface = on ? palette.accent : offSurface;
-            int textColor = on ? palette.onAccent : palette.text;
-            int statusColor = on ? palette.onAccent : palette.textMuted;
-            Drawable shape = on ? Ui.rounded(surface, radius)
-                    : AtlasTheme.cardDrawable(context, surface, 24, palette);
+            boolean filled = active;
+            boolean outlined = on && !active;
+            int iconColor = filled ? palette.onAccent : outlined ? palette.accent : palette.text;
+            int textColor = filled ? palette.onAccent : palette.text;
+            int statusColor = filled ? palette.onAccent : palette.textMuted;
+            Drawable shape;
+            if (filled) {
+                shape = Ui.rounded(palette.accent, radius);
+            } else if (outlined) {
+                GradientDrawable card = new GradientDrawable();
+                card.setColor(offSurface);
+                card.setCornerRadius(radius);
+                card.setStroke(Ui.dp(context, 2), palette.accent);
+                shape = card;
+            } else {
+                shape = AtlasTheme.cardDrawable(context, offSurface, 24, palette);
+            }
             button.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
                     shape, Ui.rounded(Color.WHITE, radius)));
             button.setContentDescription(name + ": " + status);
@@ -449,7 +484,7 @@ final class BuiltInWidgets {
             image.setImageResource(isWifi ? R.drawable.ic_wifi : isHotspot ? R.drawable.ic_hotspot
                     : isGps ? R.drawable.ic_gps : R.drawable.ic_bluetooth);
             image.setAlpha(on || off ? 1f : 0.5f);
-            image.setImageTintList(ColorStateList.valueOf(textColor));
+            image.setImageTintList(ColorStateList.valueOf(iconColor));
             button.addView(image, new LinearLayout.LayoutParams(Ui.dp(context, iconSize), Ui.dp(context, iconSize)));
             if (beside) {
                 LinearLayout texts = new LinearLayout(context);
@@ -521,13 +556,38 @@ final class BuiltInWidgets {
     /** The connected network; Android hides its name without location access or with location off. */
     private static String wifiNetwork(WifiManager wifi) {
         WifiInfo info = wifi.getConnectionInfo();
-        if (info == null || info.getSupplicantState() != SupplicantState.COMPLETED) return "Не подключено";
+        if (info == null || info.getSupplicantState() != SupplicantState.COMPLETED) return "Нет сети";
         String ssid = info.getSSID();
         if (ssid == null || "<unknown ssid>".equals(ssid)) return "Подключено";
         return ssid.length() > 1 && ssid.startsWith("\"") && ssid.endsWith("\"") ? ssid.substring(1, ssid.length() - 1) : ssid;
     }
 
-    /** Records a passively received GPS or mock fix; returns true when the tile caption should refresh. */
+    private static boolean isWifiConnected(WifiManager wifi) {
+        WifiInfo info = wifi.getConnectionInfo();
+        return info != null && info.getSupplicantState() == SupplicantState.COMPLETED;
+    }
+
+    /** True when the active Wi-Fi network has validated internet connectivity. */
+    @SuppressLint("MissingPermission")
+    @SuppressWarnings("deprecation")
+    private static boolean wifiHasInternet(Context context) {
+        ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
+        if (cm == null) return false;
+        try {
+            for (Network network : cm.getAllNetworks()) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return false;
+    }
+
+    /** Records a received GPS or mock fix; returns true when the tile state should refresh. */
     @SuppressWarnings("deprecation")
     static boolean recordLocation(Location location) {
         if (location == null) return false;
@@ -557,23 +617,23 @@ final class BuiltInWidgets {
         return enabled && location.isProviderEnabled(LocationManager.GPS_PROVIDER);
     }
 
-    /** Shows whether fresh GPS or mock coordinates are arriving right now. */
+    /** 0 = no fresh fix, 1 = hardware GPS fix, 2 = external/mock fix. */
     @SuppressLint("MissingPermission")
     @SuppressWarnings("deprecation")
-    private static String gpsStatus(Context context, LocationManager location) {
-        if (isGpsFixFresh()) return lastGpsFixMock ? "Внешний" : "Активен";
+    private static int gpsFixKind(Context context, LocationManager location) {
+        if (isGpsFixFresh()) return lastGpsFixMock ? 2 : 1;
         if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             try {
                 Location last = location.getLastKnownLocation(LocationManager.GPS_PROVIDER);
                 if (last != null) {
                     long ageMs = (SystemClock.elapsedRealtimeNanos() - last.getElapsedRealtimeNanos()) / 1_000_000L;
                     if (ageMs >= 0 && ageMs < GPS_FIX_STALE_MS)
-                        return last.isFromMockProvider() ? "Внешний" : "Активен";
+                        return last.isFromMockProvider() ? 2 : 1;
                 }
             } catch (RuntimeException ignored) {
             }
         }
-        return "Вкл";
+        return 0;
     }
 
     /**
@@ -601,7 +661,7 @@ final class BuiltInWidgets {
     }
 
     @SuppressLint("MissingPermission")
-    private static String bluetoothDevice(BluetoothAdapter bluetooth) {
+    private static String bluetoothConnectedDevice(BluetoothAdapter bluetooth) {
         for (BluetoothDevice device : bluetooth.getBondedDevices()) {
             try {
                 // isConnected is hidden on API 30 but open to apps; the public API reports only per profile.
@@ -612,6 +672,6 @@ final class BuiltInWidgets {
                 return "Вкл";
             }
         }
-        return "Не подключено";
+        return null;
     }
 }

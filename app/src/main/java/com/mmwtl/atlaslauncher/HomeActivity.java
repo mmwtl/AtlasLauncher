@@ -56,6 +56,10 @@ import android.os.Parcel;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.text.TextUtils;
@@ -486,9 +490,30 @@ public final class HomeActivity extends Activity {
         }
     };
 
-    private boolean passiveLocationListening;
+    private boolean locationTracking;
+    private boolean gpsProviderTracking;
+    private boolean networkCallbackRegistered;
+    private boolean lastWifiValidated;
     private final Runnable gpsFixTimeout = this::updateDesktopConnectivity;
-    private final LocationListener passiveLocationListener = new LocationListener() {
+    private final ConnectivityManager.NetworkCallback wifiNetworkCallback = new ConnectivityManager.NetworkCallback() {
+        private void refresh() {
+            if (wallpaperView != null) wallpaperView.post(HomeActivity.this::updateDesktopConnectivity);
+        }
+        @Override public void onAvailable(Network network) { refresh(); }
+        @Override public void onLost(Network network) {
+            lastWifiValidated = false;
+            refresh();
+        }
+        @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+            boolean validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            if (validated != lastWifiValidated) {
+                lastWifiValidated = validated;
+                refresh();
+            }
+        }
+    };
+    private final LocationListener gpsLocationListener = new LocationListener() {
         @Override public void onLocationChanged(Location location) {
             boolean changed = BuiltInWidgets.recordLocation(location);
             if (BuiltInWidgets.isGpsFixFresh()) {
@@ -565,6 +590,7 @@ public final class HomeActivity extends Activity {
         connectivity.addAction(LocationManager.PROVIDERS_CHANGED_ACTION);
         connectivity.addAction(LocationManager.MODE_CHANGED_ACTION);
         registerReceiver(connectivityReceiver, connectivity);
+        registerWifiNetworkCallback();
         buildHome();
         getSharedPreferences(PREFS, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener);
         if (state == null && getIntent().getBooleanExtra(StockHomeRedirectService.EXTRA_OPEN_ALL_APPS, false))
@@ -701,7 +727,7 @@ public final class HomeActivity extends Activity {
     }
 
     @Override public void onPause() {
-        stopPassiveLocation();
+        stopLocationTracking();
         wallpaperView.post(markPaused);
         super.onPause();
     }
@@ -722,7 +748,8 @@ public final class HomeActivity extends Activity {
         wallpaperLoader.shutdownNow();
         if (dimKeyBound) unbindService(dimKeyConnection);
         if (powerBound) releasePowerService();
-        stopPassiveLocation();
+        stopLocationTracking();
+        unregisterWifiNetworkCallback();
         unregisterReceiver(packageReceiver);
         unregisterReceiver(volumeReceiver);
         unregisterReceiver(connectivityReceiver);
@@ -2710,44 +2737,81 @@ public final class HomeActivity extends Activity {
 
     private void updateDesktopConnectivity() {
         updateDesktopBuiltIns(CONNECTIVITY_WIDGET_ID);
-        syncPassiveLocation();
+        syncLocationTracking();
     }
 
-    /** Listens passively for GPS/mock fixes while HOME is resumed and a GPS tile shows detailed captions. */
     @SuppressLint("MissingPermission")
-    private void syncPassiveLocation() {
+    private void registerWifiNetworkCallback() {
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm == null || networkCallbackRegistered) return;
+        try {
+            NetworkRequest request = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .build();
+            cm.registerNetworkCallback(request, wifiNetworkCallback);
+            networkCallbackRegistered = true;
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void unregisterWifiNetworkCallback() {
+        if (!networkCallbackRegistered) return;
+        networkCallbackRegistered = false;
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm != null) {
+            try {
+                cm.unregisterNetworkCallback(wifiNetworkCallback);
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    /** Tracks hardware GPS and mock fixes while HOME is resumed and a GPS tile is on the desktop. */
+    @SuppressLint("MissingPermission")
+    private void syncLocationTracking() {
         boolean needed = homeVisible && !pausedSinceResume
                 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                && hasActiveGpsStatusTile();
+                && hasGpsTile();
         if (!needed) {
-            stopPassiveLocation();
+            stopLocationTracking();
             return;
         }
-        if (passiveLocationListening) return;
         LocationManager location = getSystemService(LocationManager.class);
         if (location == null) return;
-        try {
-            location.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 2000L, 0f, passiveLocationListener);
-            passiveLocationListening = true;
-        } catch (SecurityException | IllegalArgumentException ignored) {
+        boolean gpsEnabled = location.isProviderEnabled(LocationManager.GPS_PROVIDER);
+        if (gpsEnabled && !gpsProviderTracking) {
+            try {
+                location.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000L, 0f, gpsLocationListener);
+                gpsProviderTracking = true;
+            } catch (SecurityException | IllegalArgumentException ignored) {
+            }
+        } else if (!gpsEnabled && gpsProviderTracking) {
+            // Re-register cleanly if the provider was turned off while HOME stayed open.
+            stopLocationTracking();
+        }
+        if (!locationTracking) {
+            try {
+                location.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 2000L, 0f, gpsLocationListener);
+                locationTracking = true;
+            } catch (SecurityException | IllegalArgumentException ignored) {
+            }
         }
     }
 
-    private void stopPassiveLocation() {
+    private void stopLocationTracking() {
         if (wallpaperView != null) wallpaperView.removeCallbacks(gpsFixTimeout);
-        if (!passiveLocationListening) return;
-        passiveLocationListening = false;
+        if (!locationTracking && !gpsProviderTracking) return;
+        locationTracking = false;
+        gpsProviderTracking = false;
         LocationManager location = getSystemService(LocationManager.class);
-        if (location != null) location.removeUpdates(passiveLocationListener);
+        if (location != null) location.removeUpdates(gpsLocationListener);
     }
 
-    private boolean hasActiveGpsStatusTile() {
+    private boolean hasGpsTile() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         for (WidgetPlacement placement : widgets) {
             if (!isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID)) continue;
-            if (prefs.getBoolean(BuiltInWidgets.key(BuiltInWidgets.CONNECTIVITY_GPS, placement.id), false)
-                    && prefs.getInt(BuiltInWidgets.key(BuiltInWidgets.CONNECTIVITY_STYLE, placement.id),
-                            BuiltInWidgets.STYLE_STATE) == BuiltInWidgets.STYLE_NETWORK) {
+            if (prefs.getBoolean(BuiltInWidgets.key(BuiltInWidgets.CONNECTIVITY_GPS, placement.id), false)) {
                 return true;
             }
         }

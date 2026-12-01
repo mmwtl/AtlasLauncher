@@ -863,7 +863,6 @@ public final class SettingsActivity extends ScaledActivity {
                 prefs.edit().putBoolean(keys[index], checked).apply();
                 changed.run();
                 if (index == 3 && checked
-                        && prefs.getInt(key(BuiltInWidgets.CONNECTIVITY_STYLE), BuiltInWidgets.STYLE_STATE) == BuiltInWidgets.STYLE_NETWORK
                         && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
                     requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
             });
@@ -876,9 +875,10 @@ public final class SettingsActivity extends ScaledActivity {
                             && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
                         requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
                 });
-        preview.addView(Ui.text(this, "Название сети Wi-Fi и активность GPS («Активен» / «Внешний») требуют доступ "
-                + "к местоположению. Точке доступа нужно разрешение на изменение системных настроек. "
-                + "Прямое переключение GPS работает при выданном через ADB разрешении WRITE_SECURE_SETTINGS; "
+        preview.addView(Ui.text(this, "Обводка карточки означает, что модуль включён, но нет интернета, "
+                + "подключённого устройства или сигнала GPS; заливка — соединение активно. "
+                + "Название сети Wi-Fi и статус сигнала GPS требуют доступ к местоположению. "
+                + "Прямое переключение GPS работает с разрешением WRITE_SECURE_SETTINGS (через ADB); "
                 + "без него нажатие открывает системные настройки геолокации.", 13, Ui.TEXT_SECONDARY), margin(10, -2));
         opacitySlider(preview, key(BuiltInWidgets.CONNECTIVITY_OPACITY), changed);
     }
