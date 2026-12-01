@@ -9,7 +9,7 @@ public class AtlasThemeTest {
 
     @Test
     public void fromIdResolvesAllThemesAndFallsBackToAtlas() {
-        assertEquals(7, AtlasTheme.values().length);
+        assertEquals(12, AtlasTheme.values().length);
         for (AtlasTheme theme : AtlasTheme.values()) {
             assertEquals(theme, AtlasTheme.fromId(theme.id));
         }

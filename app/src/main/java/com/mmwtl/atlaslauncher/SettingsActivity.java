@@ -1035,6 +1035,7 @@ public final class SettingsActivity extends ScaledActivity {
     private void colorThemeSection(LinearLayout parent) {
         final boolean[] editThemeNight = {ThemeMode.isNight(this)};
         final boolean[] separate = {AtlasTheme.isSeparateDayNight(this)};
+        final boolean[] listExpanded = {false};
 
         LinearLayout modeRow = new LinearLayout(this);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1043,6 +1044,31 @@ public final class SettingsActivity extends ScaledActivity {
         Ui.addSegment(modeRow, daySegment);
         Ui.addSegment(modeRow, nightSegment);
 
+        LinearLayout selectedHeader = new LinearLayout(this);
+        selectedHeader.setOrientation(LinearLayout.HORIZONTAL);
+        selectedHeader.setGravity(Gravity.CENTER_VERTICAL);
+        selectedHeader.setPadding(dp(12), dp(10), dp(12), dp(10));
+        selectedHeader.setClickable(true);
+        View[] headerDots = new View[3];
+        for (int d = 0; d < 3; d++) {
+            View dot = new View(this);
+            LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(18), dp(18));
+            dotParams.rightMargin = dp(d == 2 ? 10 : 5);
+            selectedHeader.addView(dot, dotParams);
+            headerDots[d] = dot;
+        }
+        LinearLayout headerTexts = column();
+        TextView headerTitle = Ui.text(this, "", 15, Ui.TEXT);
+        TextView headerSubtitle = Ui.text(this, "", 12, Ui.TEXT_SECONDARY);
+        headerTexts.addView(headerTitle);
+        headerTexts.addView(headerSubtitle);
+        selectedHeader.addView(headerTexts, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView headerChevron = Ui.text(this, "▾", 18, Ui.ACCENT);
+        LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(-2, -2);
+        chevronParams.leftMargin = dp(8);
+        selectedHeader.addView(headerChevron, chevronParams);
+
+        LinearLayout listHost = column();
         AtlasTheme[] themes = AtlasTheme.values();
         LinearLayout[] rows = new LinearLayout[themes.length];
         View[][] dotViews = new View[themes.length][3];
@@ -1072,6 +1098,25 @@ public final class SettingsActivity extends ScaledActivity {
             Ui.setSegmentSelected(this, nightSegment, editThemeNight[0]);
 
             AtlasTheme active = AtlasTheme.get(this, targetNight);
+            int strokeCol = targetNight ? 0x44FFFFFF : 0x33000000;
+
+            GradientDrawable headerBg = Ui.rounded(Ui.SURFACE_RAISED, dp(8));
+            headerBg.setStroke(dp(1), Ui.ACCENT);
+            selectedHeader.setBackground(headerBg);
+            headerTitle.setText(active.title);
+            headerSubtitle.setText(active.subtitle);
+            headerChevron.setText(listExpanded[0] ? "▴" : "▾");
+            AtlasTheme.Palette activePreview = active.palette(targetNight);
+            int[] activeDots = {activePreview.surface, activePreview.raised, activePreview.accent};
+            for (int d = 0; d < 3; d++) {
+                GradientDrawable circle = new GradientDrawable();
+                circle.setShape(GradientDrawable.OVAL);
+                circle.setColor(activeDots[d]);
+                circle.setStroke(dp(1), strokeCol);
+                headerDots[d].setBackground(circle);
+            }
+            listHost.setVisibility(listExpanded[0] ? View.VISIBLE : View.GONE);
+
             for (int i = 0; i < themes.length; i++) {
                 boolean selected = themes[i] == active;
                 GradientDrawable bg = Ui.rounded(Ui.SURFACE_RAISED, dp(8));
@@ -1082,7 +1127,6 @@ public final class SettingsActivity extends ScaledActivity {
 
                 AtlasTheme.Palette preview = themes[i].palette(targetNight);
                 int[] dots = {preview.surface, preview.raised, preview.accent};
-                int strokeCol = targetNight ? 0x44FFFFFF : 0x33000000;
                 for (int d = 0; d < dots.length; d++) {
                     GradientDrawable circle = new GradientDrawable();
                     circle.setShape(GradientDrawable.OVAL);
@@ -1149,6 +1193,12 @@ public final class SettingsActivity extends ScaledActivity {
         });
         parent.addView(modeRow, margin(10, -2));
 
+        selectedHeader.setOnClickListener(v -> {
+            listExpanded[0] = !listExpanded[0];
+            syncUi.run();
+        });
+        parent.addView(selectedHeader, margin(8, -2));
+
         for (int i = 0; i < themes.length; i++) {
             AtlasTheme item = themes[i];
             LinearLayout row = new LinearLayout(this);
@@ -1176,8 +1226,9 @@ public final class SettingsActivity extends ScaledActivity {
                 ThemeProvider.notifyChanged(this);
             });
             rows[i] = row;
-            parent.addView(row, margin(8, -2));
+            listHost.addView(row, margin(8, -2));
         }
+        parent.addView(listHost);
 
         parent.addView(opacityHead, margin(14, -2));
         opacitySlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
