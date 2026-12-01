@@ -399,7 +399,12 @@ public final class HomeActivity extends Activity {
             // The theme is set on the resources when the activity starts.
             case ThemeMode.KEY:
             case AtlasTheme.KEY_COLOR_THEME:
+            case AtlasTheme.KEY_SEPARATE_DAY_NIGHT:
+            case AtlasTheme.KEY_COLOR_THEME_DAY:
+            case AtlasTheme.KEY_COLOR_THEME_NIGHT:
             case AtlasTheme.KEY_WIDGET_OPACITY:
+            case AtlasTheme.KEY_WIDGET_OPACITY_DAY:
+            case AtlasTheme.KEY_WIDGET_OPACITY_NIGHT:
                 recreate();
                 break;
             // An import replaced the desktop too; HOME starts over from the prefs, as after a reboot.

@@ -361,8 +361,7 @@ public final class SettingsActivity extends ScaledActivity {
             recreate();
         });
         theme.addView(label("Цветовая схема"));
-        colorThemePicker(theme);
-        themeOpacitySlider(theme);
+        colorThemeSection(theme);
 
         LinearLayout desktops = card(page, "Рабочие столы",
                 "Листайте столы свайпом и переносите виджеты к краю экрана. При выключении останется только "
@@ -1033,11 +1032,46 @@ public final class SettingsActivity extends ScaledActivity {
         sized(dialog);
     }
 
-    private void colorThemePicker(LinearLayout parent) {
+    private void colorThemeSection(LinearLayout parent) {
+        final boolean[] editThemeNight = {ThemeMode.isNight(this)};
+        final boolean[] separate = {AtlasTheme.isSeparateDayNight(this)};
+
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView daySegment = Ui.segment(this, "День");
+        TextView nightSegment = Ui.segment(this, "Ночь");
+        Ui.addSegment(modeRow, daySegment);
+        Ui.addSegment(modeRow, nightSegment);
+
         AtlasTheme[] themes = AtlasTheme.values();
         LinearLayout[] rows = new LinearLayout[themes.length];
-        Runnable refreshSelection = () -> {
-            AtlasTheme active = AtlasTheme.get(this);
+        View[][] dotViews = new View[themes.length][3];
+
+        LinearLayout opacityHead = new LinearLayout(this);
+        opacityHead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView opacityLabel = Ui.text(this, "Непрозрачность фона виджетов", 14, Ui.TEXT);
+        opacityHead.addView(opacityLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView opacityValue = Ui.text(this, "", 14, Ui.TEXT_SECONDARY);
+        opacityHead.addView(opacityValue);
+        Button opacityReset = Ui.button(this, "По теме");
+        opacityReset.setTextSize(12);
+        opacityReset.setPadding(dp(10), dp(4), dp(10), dp(4));
+        LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(-2, -2);
+        resetParams.leftMargin = dp(8);
+        opacityHead.addView(opacityReset, resetParams);
+
+        SeekBar opacitySlider = new SeekBar(this);
+        opacitySlider.setMax(20);
+        opacitySlider.setContentDescription("Непрозрачность фона виджетов");
+
+        Runnable syncUi = () -> {
+            boolean isSep = separate[0];
+            boolean targetNight = isSep ? editThemeNight[0] : ThemeMode.isNight(this);
+            modeRow.setVisibility(isSep ? View.VISIBLE : View.GONE);
+            Ui.setSegmentSelected(this, daySegment, !editThemeNight[0]);
+            Ui.setSegmentSelected(this, nightSegment, editThemeNight[0]);
+
+            AtlasTheme active = AtlasTheme.get(this, targetNight);
             for (int i = 0; i < themes.length; i++) {
                 boolean selected = themes[i] == active;
                 GradientDrawable bg = Ui.rounded(Ui.SURFACE_RAISED, dp(8));
@@ -1045,8 +1079,76 @@ public final class SettingsActivity extends ScaledActivity {
                     bg.setStroke(dp(2), Ui.ACCENT);
                 }
                 rows[i].setBackground(bg);
+
+                AtlasTheme.Palette preview = themes[i].palette(targetNight);
+                int[] dots = {preview.surface, preview.raised, preview.accent};
+                int strokeCol = targetNight ? 0x44FFFFFF : 0x33000000;
+                for (int d = 0; d < dots.length; d++) {
+                    GradientDrawable circle = new GradientDrawable();
+                    circle.setShape(GradientDrawable.OVAL);
+                    circle.setColor(dots[d]);
+                    circle.setStroke(dp(1), strokeCol);
+                    dotViews[i][d].setBackground(circle);
+                }
             }
+
+            opacityLabel.setText(isSep
+                    ? (editThemeNight[0]
+                            ? "Непрозрачность фона виджетов (ночь)"
+                            : "Непрозрачность фона виджетов (день)")
+                    : "Непрозрачность фона виджетов");
+            int configured = AtlasTheme.widgetOpacity(this, targetNight);
+            int effective = AtlasTheme.effectiveOpacity(this, targetNight);
+            opacitySlider.setProgress(effective / 5);
+            opacityValue.setText(configured < 0 ? "По теме (" + effective + "%)" : configured + "%");
+            opacityReset.setVisibility(configured >= 0 ? View.VISIBLE : View.GONE);
         };
+
+        toggle(parent, "Разные темы для дня и ночи", separate[0], on -> {
+            separate[0] = on;
+            SharedPreferences.Editor edit = prefs.edit().putBoolean(AtlasTheme.KEY_SEPARATE_DAY_NIGHT, on);
+            if (on) {
+                String current = prefs.getString(AtlasTheme.KEY_COLOR_THEME, AtlasTheme.ATLAS.id);
+                if (!prefs.contains(AtlasTheme.KEY_COLOR_THEME_DAY)) {
+                    edit.putString(AtlasTheme.KEY_COLOR_THEME_DAY, current);
+                }
+                if (!prefs.contains(AtlasTheme.KEY_COLOR_THEME_NIGHT)) {
+                    edit.putString(AtlasTheme.KEY_COLOR_THEME_NIGHT, current);
+                }
+                int currentOpacity = prefs.getInt(AtlasTheme.KEY_WIDGET_OPACITY, AtlasTheme.OPACITY_BY_THEME);
+                if (!prefs.contains(AtlasTheme.KEY_WIDGET_OPACITY_DAY)) {
+                    edit.putInt(AtlasTheme.KEY_WIDGET_OPACITY_DAY, currentOpacity);
+                }
+                if (!prefs.contains(AtlasTheme.KEY_WIDGET_OPACITY_NIGHT)) {
+                    edit.putInt(AtlasTheme.KEY_WIDGET_OPACITY_NIGHT, currentOpacity);
+                }
+                editThemeNight[0] = ThemeMode.isNight(this);
+            } else {
+                boolean sourceNight = editThemeNight[0];
+                AtlasTheme kept = AtlasTheme.get(this, sourceNight);
+                edit.putString(AtlasTheme.KEY_COLOR_THEME, kept.id);
+                int keptOpacity = AtlasTheme.widgetOpacity(this, sourceNight);
+                if (keptOpacity >= 0) {
+                    edit.putInt(AtlasTheme.KEY_WIDGET_OPACITY, keptOpacity);
+                } else {
+                    edit.remove(AtlasTheme.KEY_WIDGET_OPACITY);
+                }
+            }
+            edit.apply();
+            syncUi.run();
+            ThemeProvider.notifyChanged(this);
+        });
+
+        daySegment.setOnClickListener(v -> {
+            editThemeNight[0] = false;
+            syncUi.run();
+        });
+        nightSegment.setOnClickListener(v -> {
+            editThemeNight[0] = true;
+            syncUi.run();
+        });
+        parent.addView(modeRow, margin(10, -2));
+
         for (int i = 0; i < themes.length; i++) {
             AtlasTheme item = themes[i];
             LinearLayout row = new LinearLayout(this);
@@ -1054,67 +1156,40 @@ public final class SettingsActivity extends ScaledActivity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(12), dp(10), dp(12), dp(10));
             row.setClickable(true);
-            AtlasTheme.Palette preview = item.night;
-            int[] dots = {preview.surface, preview.raised, preview.accent};
-            for (int d = 0; d < dots.length; d++) {
+            for (int d = 0; d < 3; d++) {
                 View dot = new View(this);
-                GradientDrawable circle = new GradientDrawable();
-                circle.setShape(GradientDrawable.OVAL);
-                circle.setColor(dots[d]);
-                circle.setStroke(dp(1), 0x44FFFFFF);
-                dot.setBackground(circle);
                 LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(18), dp(18));
-                dotParams.rightMargin = dp(d == dots.length - 1 ? 10 : 5);
+                dotParams.rightMargin = dp(d == 2 ? 10 : 5);
                 row.addView(dot, dotParams);
+                dotViews[i][d] = dot;
             }
             LinearLayout texts = column();
             texts.addView(Ui.text(this, item.title, 15, Ui.TEXT));
             texts.addView(Ui.text(this, item.subtitle, 12, Ui.TEXT_SECONDARY));
             row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
             row.setOnClickListener(v -> {
-                prefs.edit().putString(AtlasTheme.KEY_COLOR_THEME, item.id).apply();
-                refreshSelection.run();
+                String key = separate[0]
+                        ? (editThemeNight[0] ? AtlasTheme.KEY_COLOR_THEME_NIGHT : AtlasTheme.KEY_COLOR_THEME_DAY)
+                        : AtlasTheme.KEY_COLOR_THEME;
+                prefs.edit().putString(key, item.id).apply();
+                syncUi.run();
                 ThemeProvider.notifyChanged(this);
             });
             rows[i] = row;
             parent.addView(row, margin(8, -2));
         }
-        refreshSelection.run();
-    }
 
-    private void themeOpacitySlider(LinearLayout parent) {
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(Ui.text(this, "Непрозрачность фона виджетов", 14, Ui.TEXT),
-                new LinearLayout.LayoutParams(0, -2, 1));
-        TextView value = Ui.text(this, "", 14, Ui.TEXT_SECONDARY);
-        head.addView(value);
-        Button reset = Ui.button(this, "По теме");
-        reset.setTextSize(12);
-        reset.setPadding(dp(10), dp(4), dp(10), dp(4));
-        LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(-2, -2);
-        resetParams.leftMargin = dp(8);
-        head.addView(reset, resetParams);
-        parent.addView(head, margin(14, -2));
-
-        SeekBar slider = new SeekBar(this);
-        slider.setMax(20);
-        slider.setContentDescription("Непрозрачность фона виджетов");
-        Runnable syncUi = () -> {
-            int configured = AtlasTheme.widgetOpacity(this);
-            int effective = AtlasTheme.effectiveOpacity(this, ThemeMode.isNight(this));
-            slider.setProgress(effective / 5);
-            value.setText(configured < 0 ? "По теме (" + effective + "%)" : configured + "%");
-            reset.setVisibility(configured >= 0 ? View.VISIBLE : View.GONE);
-        };
-        syncUi.run();
-        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        parent.addView(opacityHead, margin(14, -2));
+        opacitySlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
                 if (!user) return;
                 int percent = progress * 5;
-                prefs.edit().putInt(AtlasTheme.KEY_WIDGET_OPACITY, percent).apply();
-                value.setText(percent + "%");
-                reset.setVisibility(View.VISIBLE);
+                String key = separate[0]
+                        ? (editThemeNight[0] ? AtlasTheme.KEY_WIDGET_OPACITY_NIGHT : AtlasTheme.KEY_WIDGET_OPACITY_DAY)
+                        : AtlasTheme.KEY_WIDGET_OPACITY;
+                prefs.edit().putInt(key, percent).apply();
+                opacityValue.setText(percent + "%");
+                opacityReset.setVisibility(View.VISIBLE);
             }
 
             @Override public void onStartTrackingTouch(SeekBar bar) { }
@@ -1123,12 +1198,16 @@ public final class SettingsActivity extends ScaledActivity {
                 ThemeProvider.notifyChanged(SettingsActivity.this);
             }
         });
-        reset.setOnClickListener(v -> {
-            prefs.edit().remove(AtlasTheme.KEY_WIDGET_OPACITY).apply();
+        opacityReset.setOnClickListener(v -> {
+            String key = separate[0]
+                    ? (editThemeNight[0] ? AtlasTheme.KEY_WIDGET_OPACITY_NIGHT : AtlasTheme.KEY_WIDGET_OPACITY_DAY)
+                    : AtlasTheme.KEY_WIDGET_OPACITY;
+            prefs.edit().putInt(key, AtlasTheme.OPACITY_BY_THEME).apply();
             syncUi.run();
             ThemeProvider.notifyChanged(this);
         });
-        parent.addView(slider, margin(4, -2));
+        parent.addView(opacitySlider, margin(4, -2));
+        syncUi.run();
     }
 
     /** Opacity of the widget cards in steps of 5%. */

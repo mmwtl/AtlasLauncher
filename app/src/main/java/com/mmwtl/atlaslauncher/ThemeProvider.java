@@ -16,17 +16,25 @@ public final class ThemeProvider extends ContentProvider {
     static final Uri CONTENT_URI = Uri.parse("content://" + AUTHORITY + "/current");
     static final String ACTION_THEME_CHANGED = "com.geely.atlaslauncher.action.THEME_CHANGED";
 
-    static final int PROTOCOL_VERSION = 1;
+    static final int PROTOCOL_VERSION = 2;
     static final String COL_VERSION = "version";
     static final String COL_THEME_ID = "theme_id";
+    static final String COL_THEME_ID_DAY = "theme_id_day";
+    static final String COL_THEME_ID_NIGHT = "theme_id_night";
     static final String COL_THEME_MODE = "theme_mode";
     static final String COL_WIDGET_OPACITY = "widget_opacity";
+    static final String COL_WIDGET_OPACITY_DAY = "widget_opacity_day";
+    static final String COL_WIDGET_OPACITY_NIGHT = "widget_opacity_night";
 
     private static final String[] COLUMNS = {
             COL_VERSION,
             COL_THEME_ID,
+            COL_THEME_ID_DAY,
+            COL_THEME_ID_NIGHT,
             COL_THEME_MODE,
-            COL_WIDGET_OPACITY
+            COL_WIDGET_OPACITY,
+            COL_WIDGET_OPACITY_DAY,
+            COL_WIDGET_OPACITY_NIGHT
     };
 
     private static final String[] TARGET_WIDGET_PACKAGES = {
@@ -47,12 +55,17 @@ public final class ThemeProvider extends ContentProvider {
         if (context == null) {
             return null;
         }
+        boolean nightNow = ThemeMode.isNight(context);
         MatrixCursor cursor = new MatrixCursor(COLUMNS, 1);
         cursor.addRow(new Object[]{
                 PROTOCOL_VERSION,
-                AtlasTheme.get(context).id,
+                AtlasTheme.get(context, nightNow).id,
+                AtlasTheme.get(context, false).id,
+                AtlasTheme.get(context, true).id,
                 ThemeMode.get(context),
-                AtlasTheme.widgetOpacity(context)
+                AtlasTheme.widgetOpacity(context, nightNow),
+                AtlasTheme.widgetOpacity(context, false),
+                AtlasTheme.widgetOpacity(context, true)
         });
         cursor.setNotificationUri(context.getContentResolver(), CONTENT_URI);
         return cursor;
@@ -81,16 +94,25 @@ public final class ThemeProvider extends ContentProvider {
     static void notifyChanged(Context context) {
         Context app = context.getApplicationContext();
         app.getContentResolver().notifyChange(CONTENT_URI, null);
-        String themeId = AtlasTheme.get(app).id;
+        boolean nightNow = ThemeMode.isNight(app);
+        String themeId = AtlasTheme.get(app, nightNow).id;
+        String themeIdDay = AtlasTheme.get(app, false).id;
+        String themeIdNight = AtlasTheme.get(app, true).id;
         int themeMode = ThemeMode.get(app);
-        int widgetOpacity = AtlasTheme.widgetOpacity(app);
+        int widgetOpacity = AtlasTheme.widgetOpacity(app, nightNow);
+        int widgetOpacityDay = AtlasTheme.widgetOpacity(app, false);
+        int widgetOpacityNight = AtlasTheme.widgetOpacity(app, true);
         for (String pkg : TARGET_WIDGET_PACKAGES) {
             Intent intent = new Intent(ACTION_THEME_CHANGED)
                     .setPackage(pkg)
                     .putExtra(COL_VERSION, PROTOCOL_VERSION)
                     .putExtra(COL_THEME_ID, themeId)
+                    .putExtra(COL_THEME_ID_DAY, themeIdDay)
+                    .putExtra(COL_THEME_ID_NIGHT, themeIdNight)
                     .putExtra(COL_THEME_MODE, themeMode)
-                    .putExtra(COL_WIDGET_OPACITY, widgetOpacity);
+                    .putExtra(COL_WIDGET_OPACITY, widgetOpacity)
+                    .putExtra(COL_WIDGET_OPACITY_DAY, widgetOpacityDay)
+                    .putExtra(COL_WIDGET_OPACITY_NIGHT, widgetOpacityNight);
             app.sendBroadcast(intent);
         }
     }

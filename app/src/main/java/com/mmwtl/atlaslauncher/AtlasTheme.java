@@ -62,7 +62,12 @@ enum AtlasTheme {
                     0xFF1D3759, 0xFFB5D7FF, 0xFF09131F, 0x28FFFFFF, 60));
 
     static final String KEY_COLOR_THEME = "color_theme";
+    static final String KEY_SEPARATE_DAY_NIGHT = "color_theme_separate_day_night";
+    static final String KEY_COLOR_THEME_DAY = "color_theme_day";
+    static final String KEY_COLOR_THEME_NIGHT = "color_theme_night";
     static final String KEY_WIDGET_OPACITY = "theme_widget_opacity";
+    static final String KEY_WIDGET_OPACITY_DAY = "theme_widget_opacity_day";
+    static final String KEY_WIDGET_OPACITY_NIGHT = "theme_widget_opacity_night";
     static final int OPACITY_BY_THEME = -1;
 
     static final class Palette {
@@ -136,12 +141,33 @@ enum AtlasTheme {
         return context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_MULTI_PROCESS);
     }
 
+    static boolean isSeparateDayNight(Context context) {
+        return prefs(context).getBoolean(KEY_SEPARATE_DAY_NIGHT, false);
+    }
+
     static AtlasTheme get(Context context) {
-        return fromId(prefs(context).getString(KEY_COLOR_THEME, ATLAS.id));
+        return get(context, isConfigurationNight(context));
+    }
+
+    static AtlasTheme get(Context context, boolean isNight) {
+        SharedPreferences p = prefs(context);
+        String fallback = p.getString(KEY_COLOR_THEME, ATLAS.id);
+        if (p.getBoolean(KEY_SEPARATE_DAY_NIGHT, false)) {
+            return fromId(p.getString(isNight ? KEY_COLOR_THEME_NIGHT : KEY_COLOR_THEME_DAY, fallback));
+        }
+        return fromId(fallback);
     }
 
     static int widgetOpacity(Context context) {
-        int value = prefs(context).getInt(KEY_WIDGET_OPACITY, OPACITY_BY_THEME);
+        return widgetOpacity(context, isConfigurationNight(context));
+    }
+
+    static int widgetOpacity(Context context, boolean isNight) {
+        SharedPreferences p = prefs(context);
+        int fallback = p.getInt(KEY_WIDGET_OPACITY, OPACITY_BY_THEME);
+        int value = p.getBoolean(KEY_SEPARATE_DAY_NIGHT, false)
+                ? p.getInt(isNight ? KEY_WIDGET_OPACITY_NIGHT : KEY_WIDGET_OPACITY_DAY, fallback)
+                : fallback;
         if (value < 0) {
             return OPACITY_BY_THEME;
         }
@@ -149,8 +175,8 @@ enum AtlasTheme {
     }
 
     static int effectiveOpacity(Context context, boolean isNight) {
-        int configured = widgetOpacity(context);
-        return configured >= 0 ? configured : get(context).palette(isNight).defaultOpacity;
+        int configured = widgetOpacity(context, isNight);
+        return configured >= 0 ? configured : get(context, isNight).palette(isNight).defaultOpacity;
     }
 
     static boolean isConfigurationNight(Context context) {
@@ -159,11 +185,12 @@ enum AtlasTheme {
     }
 
     static Palette palette(Context context) {
-        return get(context).palette(isConfigurationNight(context));
+        boolean night = isConfigurationNight(context);
+        return get(context, night).palette(night);
     }
 
     static Palette palette(Context context, boolean isNight) {
-        return get(context).palette(isNight);
+        return get(context, isNight).palette(isNight);
     }
 
     static int withAlpha(int color, int alpha) {

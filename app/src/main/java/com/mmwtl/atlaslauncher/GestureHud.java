@@ -144,7 +144,7 @@ final class GestureHud {
     /** Builds the card, again after the day/night mode or colour theme has changed. */
     private void prepare() {
         boolean nightNow = ThemeMode.isNight(base);
-        AtlasTheme themeNow = AtlasTheme.get(base);
+        AtlasTheme themeNow = AtlasTheme.get(base, nightNow);
         if (card != null && nightNow == night && themeNow == theme) {
             return;
         }
