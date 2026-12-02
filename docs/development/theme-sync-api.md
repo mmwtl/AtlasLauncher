@@ -28,6 +28,10 @@ This document describes the public protocol (v3) that third-party widgets and ap
 
 ### 2. Read-only `ContentProvider` (для сервисов, оверлеев и экранов настроек / for services, overlays, and settings)
 
+Провайдер открыт для чтения сторонним приложениям без специального разрешения или общей подписи APK.
+
+Third-party apps can read the provider without a special permission or a shared signing key.
+
 - Authority: `com.geely.atlaslauncher.theme`
 - URI:
   - `content://com.geely.atlaslauncher.theme/current` — текущая активная палитра / current active palette
@@ -47,8 +51,9 @@ This document describes the public protocol (v3) that third-party widgets and ap
 ### 3. Явный Broadcast / Explicit Broadcast (`ACTION_THEME_CHANGED`)
 
 - Action: `com.geely.atlaslauncher.action.THEME_CHANGED`
-- **RU:** При изменении темы `AtlasLauncher` находит установленные приложения с `<receiver>` для этого action и отправляет каждому явный broadcast со всеми полями протокола v3 в `Intent` extras.
-- **EN:** Whenever the theme changes, `AtlasLauncher` queries installed packages declaring a `<receiver>` for this action and sends each an explicit broadcast carrying all v3 fields as `Intent` extras.
+**RU:** Если приложению нужны уведомления, объявите в манифесте экспортированный `<receiver>` с этим action в `<intent-filter>`. Лаунчер находит такие приложения и отправляет сигнал каждому пакету. В `onReceive()` проверьте action и перечитайте палитру из `ContentProvider` (пример ниже). Лаунчер прикладывает поля v3 к сообщению, но такой же сигнал может отправить другое приложение. Источником цветов для отрисовки служит ответ провайдера.
+
+**EN:** To receive notifications, declare an exported receiver with this action in its manifest intent filter. The launcher discovers matching apps and sends the signal to each package. In `onReceive()`, check the action and read the palette from the content provider as shown below. The launcher includes the v3 fields in the intent extras, but another app can send the same action. Use the provider response as the source of colours.
 
 ---
 
@@ -89,6 +94,13 @@ In `AppWidgetOptions`, every key is prefixed with `atlas_theme_` (e.g. `atlas_th
 ## Пример для `AppWidgetProvider` / `AppWidgetProvider` Example
 
 ```java
+@Override
+public void onUpdate(Context context, AppWidgetManager mgr, int[] appWidgetIds) {
+    for (int id : appWidgetIds) {
+        renderWidget(context, mgr, id, mgr.getAppWidgetOptions(id));
+    }
+}
+
 @Override
 public void onAppWidgetOptionsChanged(
         Context context, AppWidgetManager mgr, int appWidgetId, Bundle options) {
