@@ -36,6 +36,10 @@
         <package android:name="com.mmwtl.atlasclimatewidget" />
         <package android:name="com.mmwtl.atlasmediawidget" />
         <package android:name="com.mmwtl.atlasappwidget" />
+        <!-- Third-party widgets subscribing to AtlasLauncher theme sync broadcasts. -->
+        <intent>
+            <action android:name="com.geely.atlaslauncher.action.THEME_CHANGED" />
+        </intent>
         <!-- Widget layouts and view IDs: fixed-size OEM widgets, the media widget's source switch. -->
         <intent>
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

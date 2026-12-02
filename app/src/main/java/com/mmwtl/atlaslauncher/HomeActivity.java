@@ -695,6 +695,7 @@ public final class HomeActivity extends Activity {
         switchWallpaperMode();
         loadApps();
         showWidgets();
+        ThemeProvider.notifyChanged(this);
         // The page tint has changed between milky and dark.
         updateStatusBarIcons();
         // The open widget list is drawn in the old mode's colors; open it again in the new ones.
@@ -2938,7 +2939,8 @@ public final class HomeActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     private void updateWidgetSize(AppWidgetHostView hostView, WidgetPlacement placement) {
-        hostView.updateAppWidgetSize(null, placement.width, placement.height, placement.width, placement.height);
+        hostView.updateAppWidgetSize(ThemeProvider.widgetOptions(this),
+                placement.width, placement.height, placement.width, placement.height);
     }
 
     private void addWidgetEditControls(FrameLayout container, View hostView,
