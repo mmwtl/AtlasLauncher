@@ -462,6 +462,7 @@ public final class HomeActivity extends Activity {
                 updateDesktopVolume(); break;
             case BuiltInWidgets.CONNECTIVITY_WIFI: case BuiltInWidgets.CONNECTIVITY_BLUETOOTH:
             case BuiltInWidgets.CONNECTIVITY_HOTSPOT: case BuiltInWidgets.CONNECTIVITY_GPS:
+            case BuiltInWidgets.CONNECTIVITY_GPS_CLICKABLE:
             case BuiltInWidgets.CONNECTIVITY_STYLE: case BuiltInWidgets.CONNECTIVITY_OPACITY:
                 updateDesktopConnectivity(); break;
             case BuiltInWidgets.TEXT_CONTENT: case BuiltInWidgets.TEXT_FONT: case BuiltInWidgets.TEXT_WEIGHT:
@@ -2801,7 +2802,7 @@ public final class HomeActivity extends Activity {
         boolean gpsEnabled = location.isProviderEnabled(LocationManager.GPS_PROVIDER);
         if (gpsEnabled && !gpsProviderTracking) {
             try {
-                location.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000L, 0f, gpsLocationListener);
+                location.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, gpsLocationListener);
                 gpsProviderTracking = true;
             } catch (SecurityException | IllegalArgumentException ignored) {
             }
@@ -2811,7 +2812,7 @@ public final class HomeActivity extends Activity {
         }
         if (!locationTracking) {
             try {
-                location.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 2000L, 0f, gpsLocationListener);
+                location.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 1000L, 0f, gpsLocationListener);
                 locationTracking = true;
             } catch (SecurityException | IllegalArgumentException ignored) {
             }

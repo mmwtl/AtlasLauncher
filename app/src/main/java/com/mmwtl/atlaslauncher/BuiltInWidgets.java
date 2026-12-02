@@ -80,12 +80,12 @@ final class BuiltInWidgets {
     static final String CONNECTIVITY_BLUETOOTH = "connectivity_bluetooth";
     static final String CONNECTIVITY_HOTSPOT = "connectivity_hotspot";
     static final String CONNECTIVITY_GPS = "connectivity_gps";
+    static final String CONNECTIVITY_GPS_CLICKABLE = "connectivity_gps_clickable";
     static final String CONNECTIVITY_STYLE = "connectivity_style";
-    static final long GPS_FIX_STALE_MS = 20_000L;
+    static final long GPS_FIX_STALE_MS = 5_000L;
     private static final long WHITELIST_PROBE_COOLDOWN_MS = 15_000L;
     private static final String WHITELIST_PROBE_URL = "https://ya.ru/";
     private static long lastGpsFixAt;
-    private static boolean lastGpsFixMock;
     private static volatile boolean wifiWhitelist;
     private static volatile long wifiWhitelistCheckedAt;
     private static volatile boolean wifiWhitelistProbing;
@@ -365,6 +365,7 @@ final class BuiltInWidgets {
         boolean hotspot = prefs.getBoolean(key(CONNECTIVITY_HOTSPOT, placement.id), false);
         LocationManager location = prefs.getBoolean(key(CONNECTIVITY_GPS, placement.id), false)
                 ? context.getSystemService(LocationManager.class) : null;
+        boolean gpsClickable = prefs.getBoolean(key(CONNECTIVITY_GPS_CLICKABLE, placement.id), false);
         int style = prefs.getInt(key(CONNECTIVITY_STYLE, placement.id), STYLE_STATE);
         int tiles = (wifi == null ? 0 : 1) + (bluetooth == null ? 0 : 1) + (hotspot ? 1 : 0) + (location == null ? 0 : 1);
         if (tiles == 0) return;
@@ -434,12 +435,10 @@ final class BuiltInWidgets {
                 if (!on) clearGpsFix();
                 off = !on;
                 turningOn = false;
-                int fixKind = on ? gpsFixKind(context, location) : 0;
-                active = fixKind != 0;
+                active = on && hasGpsFix(context, location);
                 status = off ? "Выкл"
-                        : fixKind == 0 ? "Поиск…"
-                        : style != STYLE_NETWORK ? "Вкл"
-                        : fixKind == 2 ? "Внешний" : "Активен";
+                        : !active ? "Поиск…"
+                        : style == STYLE_NETWORK ? "Активен" : "Вкл";
             } else {
                 int state = bluetooth.getState();
                 on = state == BluetoothAdapter.STATE_ON;
@@ -480,24 +479,28 @@ final class BuiltInWidgets {
             } else {
                 shape = AtlasTheme.cardDrawable(context, offSurface, 24, palette);
             }
-            button.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
-                    shape, Ui.rounded(Color.WHITE, radius)));
+            boolean clickable = !isGps || gpsClickable;
+            button.setBackground(clickable
+                    ? new RippleDrawable(ColorStateList.valueOf(palette.ripple), shape, Ui.rounded(Color.WHITE, radius))
+                    : shape);
             button.setContentDescription(name + ": " + status);
-            button.setOnClickListener(v -> {
-                if (!on && !off) return;
-                if (isHotspot) {
-                    setHotspotEnabled(context, !on);
-                    return;
-                }
-                if (isGps) {
-                    toggleGps(context, !on);
-                    return;
-                }
-                // Android 10+ lets only apps targeting API 28 or lower switch Wi-Fi.
-                if (!(isWifi ? wifi.setWifiEnabled(!on) : on ? bluetooth.disable() : bluetooth.enable()))
-                    Toast.makeText(context, isWifi ? "Не удалось переключить Wi-Fi"
-                            : "Не удалось переключить Bluetooth", Toast.LENGTH_SHORT).show();
-            });
+            if (clickable) {
+                button.setOnClickListener(v -> {
+                    if (!on && !off) return;
+                    if (isHotspot) {
+                        setHotspotEnabled(context, !on);
+                        return;
+                    }
+                    if (isGps) {
+                        toggleGps(context, !on);
+                        return;
+                    }
+                    // Android 10+ lets only apps targeting API 28 or lower switch Wi-Fi.
+                    if (!(isWifi ? wifi.setWifiEnabled(!on) : on ? bluetooth.disable() : bluetooth.enable()))
+                        Toast.makeText(context, isWifi ? "Не удалось переключить Wi-Fi"
+                                : "Не удалось переключить Bluetooth", Toast.LENGTH_SHORT).show();
+                });
+            }
             ImageView image = new ImageView(context);
             image.setImageResource(isWifi ? R.drawable.ic_wifi : isHotspot ? R.drawable.ic_hotspot
                     : isGps ? R.drawable.ic_gps : R.drawable.ic_bluetooth);
@@ -688,13 +691,10 @@ final class BuiltInWidgets {
     @SuppressWarnings("deprecation")
     static boolean recordLocation(Location location) {
         if (location == null) return false;
-        boolean mock = location.isFromMockProvider();
-        if (!mock && !LocationManager.GPS_PROVIDER.equals(location.getProvider())) return false;
+        if (!location.isFromMockProvider() && !LocationManager.GPS_PROVIDER.equals(location.getProvider())) return false;
         boolean wasFresh = isGpsFixFresh();
-        boolean wasMock = lastGpsFixMock;
         lastGpsFixAt = SystemClock.elapsedRealtime();
-        lastGpsFixMock = mock;
-        return !wasFresh || wasMock != mock;
+        return !wasFresh;
     }
 
     static boolean isGpsFixFresh() {
@@ -703,7 +703,6 @@ final class BuiltInWidgets {
 
     static void clearGpsFix() {
         lastGpsFixAt = 0;
-        lastGpsFixMock = false;
     }
 
     private static boolean isGpsEnabled(LocationManager location) {
@@ -714,23 +713,20 @@ final class BuiltInWidgets {
         return enabled && location.isProviderEnabled(LocationManager.GPS_PROVIDER);
     }
 
-    /** 0 = no fresh fix, 1 = hardware GPS fix, 2 = external/mock fix. */
     @SuppressLint("MissingPermission")
-    @SuppressWarnings("deprecation")
-    private static int gpsFixKind(Context context, LocationManager location) {
-        if (isGpsFixFresh()) return lastGpsFixMock ? 2 : 1;
+    private static boolean hasGpsFix(Context context, LocationManager location) {
+        if (isGpsFixFresh()) return true;
         if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             try {
                 Location last = location.getLastKnownLocation(LocationManager.GPS_PROVIDER);
                 if (last != null) {
                     long ageMs = (SystemClock.elapsedRealtimeNanos() - last.getElapsedRealtimeNanos()) / 1_000_000L;
-                    if (ageMs >= 0 && ageMs < GPS_FIX_STALE_MS)
-                        return last.isFromMockProvider() ? 2 : 1;
+                    if (ageMs >= 0 && ageMs < GPS_FIX_STALE_MS) return true;
                 }
             } catch (RuntimeException ignored) {
             }
         }
-        return 0;
+        return false;
     }
 
     /**
