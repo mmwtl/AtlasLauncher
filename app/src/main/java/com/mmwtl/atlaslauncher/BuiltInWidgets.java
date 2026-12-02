@@ -80,7 +80,6 @@ final class BuiltInWidgets {
     static final String CONNECTIVITY_BLUETOOTH = "connectivity_bluetooth";
     static final String CONNECTIVITY_HOTSPOT = "connectivity_hotspot";
     static final String CONNECTIVITY_GPS = "connectivity_gps";
-    static final String CONNECTIVITY_GPS_CLICKABLE = "connectivity_gps_clickable";
     static final String CONNECTIVITY_STYLE = "connectivity_style";
     static final long GPS_FIX_STALE_MS = 5_000L;
     private static final long WHITELIST_PROBE_COOLDOWN_MS = 15_000L;
@@ -365,7 +364,6 @@ final class BuiltInWidgets {
         boolean hotspot = prefs.getBoolean(key(CONNECTIVITY_HOTSPOT, placement.id), false);
         LocationManager location = prefs.getBoolean(key(CONNECTIVITY_GPS, placement.id), false)
                 ? context.getSystemService(LocationManager.class) : null;
-        boolean gpsClickable = prefs.getBoolean(key(CONNECTIVITY_GPS_CLICKABLE, placement.id), false);
         int style = prefs.getInt(key(CONNECTIVITY_STYLE, placement.id), STYLE_STATE);
         int tiles = (wifi == null ? 0 : 1) + (bluetooth == null ? 0 : 1) + (hotspot ? 1 : 0) + (location == null ? 0 : 1);
         if (tiles == 0) return;
@@ -479,28 +477,24 @@ final class BuiltInWidgets {
             } else {
                 shape = AtlasTheme.cardDrawable(context, offSurface, 24, palette);
             }
-            boolean clickable = !isGps || gpsClickable;
-            button.setBackground(clickable
-                    ? new RippleDrawable(ColorStateList.valueOf(palette.ripple), shape, Ui.rounded(Color.WHITE, radius))
-                    : shape);
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
+                    shape, Ui.rounded(Color.WHITE, radius)));
             button.setContentDescription(name + ": " + status);
-            if (clickable) {
-                button.setOnClickListener(v -> {
-                    if (!on && !off) return;
-                    if (isHotspot) {
-                        setHotspotEnabled(context, !on);
-                        return;
-                    }
-                    if (isGps) {
-                        toggleGps(context, !on);
-                        return;
-                    }
-                    // Android 10+ lets only apps targeting API 28 or lower switch Wi-Fi.
-                    if (!(isWifi ? wifi.setWifiEnabled(!on) : on ? bluetooth.disable() : bluetooth.enable()))
-                        Toast.makeText(context, isWifi ? "Не удалось переключить Wi-Fi"
-                                : "Не удалось переключить Bluetooth", Toast.LENGTH_SHORT).show();
-                });
-            }
+            button.setOnClickListener(v -> {
+                if (!on && !off) return;
+                if (isHotspot) {
+                    setHotspotEnabled(context, !on);
+                    return;
+                }
+                if (isGps) {
+                    toggleGps(context, !on);
+                    return;
+                }
+                // Android 10+ lets only apps targeting API 28 or lower switch Wi-Fi.
+                if (!(isWifi ? wifi.setWifiEnabled(!on) : on ? bluetooth.disable() : bluetooth.enable()))
+                    Toast.makeText(context, isWifi ? "Не удалось переключить Wi-Fi"
+                            : "Не удалось переключить Bluetooth", Toast.LENGTH_SHORT).show();
+            });
             ImageView image = new ImageView(context);
             image.setImageResource(isWifi ? R.drawable.ic_wifi : isHotspot ? R.drawable.ic_hotspot
                     : isGps ? R.drawable.ic_gps : R.drawable.ic_bluetooth);

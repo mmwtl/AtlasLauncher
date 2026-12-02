@@ -853,13 +853,9 @@ public final class SettingsActivity extends ScaledActivity {
         String[] keys = {key(BuiltInWidgets.CONNECTIVITY_WIFI), key(BuiltInWidgets.CONNECTIVITY_BLUETOOTH),
                 key(BuiltInWidgets.CONNECTIVITY_HOTSPOT), key(BuiltInWidgets.CONNECTIVITY_GPS)};
         String[] names = {"Wi-Fi", "Bluetooth", "Точка доступа", "GPS"};
-        LinearLayout gpsOptions = new LinearLayout(this);
-        gpsOptions.setOrientation(LinearLayout.VERTICAL);
-        gpsOptions.setPadding(dp(16), 0, 0, 0);
-        toggle(gpsOptions, "Сделать плитку GPS кликабельной", key(BuiltInWidgets.CONNECTIVITY_GPS_CLICKABLE), false, changed);
-        gpsOptions.addView(Ui.text(this, "Прямое переключение GPS работает с разрешением WRITE_SECURE_SETTINGS (через ADB); "
-                + "без него нажатие открывает системные настройки геолокации.", 13, Ui.TEXT_SECONDARY), margin(4, -2));
-        gpsOptions.setVisibility(prefs.getBoolean(keys[3], false) ? View.VISIBLE : View.GONE);
+        TextView gpsHint = Ui.text(this, "Прямое переключение GPS работает с разрешением WRITE_SECURE_SETTINGS (через ADB); "
+                + "без него нажатие открывает системные настройки геолокации.", 13, Ui.TEXT_SECONDARY);
+        gpsHint.setVisibility(prefs.getBoolean(keys[3], false) ? View.VISIBLE : View.GONE);
         for (int i = 0; i < 4; i++) {
             int index = i;
             shown[i] = toggle(preview, names[i], prefs.getBoolean(keys[i], i < 2), checked -> {
@@ -871,13 +867,13 @@ public final class SettingsActivity extends ScaledActivity {
                 prefs.edit().putBoolean(keys[index], checked).apply();
                 changed.run();
                 if (index == 3) {
-                    gpsOptions.setVisibility(checked ? View.VISIBLE : View.GONE);
+                    gpsHint.setVisibility(checked ? View.VISIBLE : View.GONE);
                     if (checked && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
                         requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
                 }
             });
         }
-        preview.addView(gpsOptions);
+        preview.addView(gpsHint, margin(4, -2));
         preview.addView(label("Подпись"));
         choice(preview, key(BuiltInWidgets.CONNECTIVITY_STYLE), new String[]{"Только значки", "Вкл и выкл", "Сеть и устройство"},
                 BuiltInWidgets.STYLE_STATE, () -> {

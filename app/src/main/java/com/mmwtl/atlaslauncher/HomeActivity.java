@@ -462,7 +462,6 @@ public final class HomeActivity extends Activity {
                 updateDesktopVolume(); break;
             case BuiltInWidgets.CONNECTIVITY_WIFI: case BuiltInWidgets.CONNECTIVITY_BLUETOOTH:
             case BuiltInWidgets.CONNECTIVITY_HOTSPOT: case BuiltInWidgets.CONNECTIVITY_GPS:
-            case BuiltInWidgets.CONNECTIVITY_GPS_CLICKABLE:
             case BuiltInWidgets.CONNECTIVITY_STYLE: case BuiltInWidgets.CONNECTIVITY_OPACITY:
                 updateDesktopConnectivity(); break;
             case BuiltInWidgets.TEXT_CONTENT: case BuiltInWidgets.TEXT_FONT: case BuiltInWidgets.TEXT_WEIGHT:
