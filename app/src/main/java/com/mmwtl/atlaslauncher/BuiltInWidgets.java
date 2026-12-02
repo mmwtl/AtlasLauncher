@@ -698,7 +698,13 @@ final class BuiltInWidgets {
     }
 
     static boolean isGpsFixFresh() {
-        return lastGpsFixAt != 0 && SystemClock.elapsedRealtime() - lastGpsFixAt < GPS_FIX_STALE_MS;
+        return gpsFixRemainingMs() > 0;
+    }
+
+    static long gpsFixRemainingMs() {
+        if (lastGpsFixAt == 0) return 0;
+        long remaining = GPS_FIX_STALE_MS - (SystemClock.elapsedRealtime() - lastGpsFixAt);
+        return Math.max(0, remaining);
     }
 
     static void clearGpsFix() {
@@ -720,8 +726,12 @@ final class BuiltInWidgets {
             try {
                 Location last = location.getLastKnownLocation(LocationManager.GPS_PROVIDER);
                 if (last != null) {
-                    long ageMs = (SystemClock.elapsedRealtimeNanos() - last.getElapsedRealtimeNanos()) / 1_000_000L;
-                    if (ageMs >= 0 && ageMs < GPS_FIX_STALE_MS) return true;
+                    long fixAtMs = last.getElapsedRealtimeNanos() / 1_000_000L;
+                    long ageMs = SystemClock.elapsedRealtime() - fixAtMs;
+                    if (ageMs >= 0 && ageMs < GPS_FIX_STALE_MS) {
+                        lastGpsFixAt = fixAtMs;
+                        return true;
+                    }
                 }
             } catch (RuntimeException ignored) {
             }

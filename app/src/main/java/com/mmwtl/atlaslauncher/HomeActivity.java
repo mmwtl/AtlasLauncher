@@ -522,10 +522,7 @@ public final class HomeActivity extends Activity {
     private final LocationListener gpsLocationListener = new LocationListener() {
         @Override public void onLocationChanged(Location location) {
             boolean changed = BuiltInWidgets.recordLocation(location);
-            if (BuiltInWidgets.isGpsFixFresh()) {
-                wallpaperView.removeCallbacks(gpsFixTimeout);
-                wallpaperView.postDelayed(gpsFixTimeout, BuiltInWidgets.GPS_FIX_STALE_MS);
-            }
+            scheduleGpsFixTimeout();
             if (changed) updateDesktopConnectivity();
         }
         @Override public void onStatusChanged(String provider, int status, Bundle extras) { }
@@ -2817,6 +2814,14 @@ public final class HomeActivity extends Activity {
             } catch (SecurityException | IllegalArgumentException ignored) {
             }
         }
+        scheduleGpsFixTimeout();
+    }
+
+    private void scheduleGpsFixTimeout() {
+        if (wallpaperView == null) return;
+        wallpaperView.removeCallbacks(gpsFixTimeout);
+        long remaining = BuiltInWidgets.gpsFixRemainingMs();
+        if (remaining > 0) wallpaperView.postDelayed(gpsFixTimeout, remaining + 100L);
     }
 
     private void stopLocationTracking() {
