@@ -246,9 +246,27 @@ public final class ThemeProvider extends ContentProvider {
         return null;
     }
 
-    /** Theme tokens formatted for AppWidgetHostView.updateAppWidgetSize / updateAppWidgetOptions. */
+    /** Theme tokens formatted for AppWidgetHostView.updateAppWidgetOptions. */
     static Bundle widgetOptions(Context context) {
         return snapshot(context, null).toBundle(OPTION_PREFIX);
+    }
+
+    /** Returns true when {@code existing} already contains identical theme tokens to {@code updated}. */
+    static boolean hasSameOptions(Bundle existing, Bundle updated) {
+        if (existing == null || updated == null) {
+            return false;
+        }
+        for (String key : updated.keySet()) {
+            if (!existing.containsKey(key)) {
+                return false;
+            }
+            Object current = existing.get(key);
+            Object next = updated.get(key);
+            if (current == null ? next != null : !current.equals(next)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override

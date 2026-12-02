@@ -2939,8 +2939,11 @@ public final class HomeActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     private void updateWidgetSize(AppWidgetHostView hostView, WidgetPlacement placement) {
-        hostView.updateAppWidgetSize(ThemeProvider.widgetOptions(this),
-                placement.width, placement.height, placement.width, placement.height);
+        hostView.updateAppWidgetSize(null, placement.width, placement.height, placement.width, placement.height);
+        Bundle themeOptions = ThemeProvider.widgetOptions(this);
+        if (!ThemeProvider.hasSameOptions(widgetManager.getAppWidgetOptions(placement.id), themeOptions)) {
+            hostView.updateAppWidgetOptions(themeOptions);
+        }
     }
 
     private void addWidgetEditControls(FrameLayout container, View hostView,
