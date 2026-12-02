@@ -78,6 +78,7 @@ public final class GestureFilterService extends Service {
     private static final Rect REGION = new Rect(0, 65, SCREEN_WIDTH, 1727);
 
     private static final String GIB = "com.salat.gbinder";
+    static final boolean DIRECT_BY_DEFAULT = true;
     private static final int TEMPERATURE = 268828928;
     private static final int TEMPERATURE_ROW_LEFT = 1;
     private static final int TEMPERATURE_ROW_RIGHT = 4;
@@ -277,15 +278,10 @@ public final class GestureFilterService extends Service {
                 : prefs.getBoolean(HomeActivity.GESTURES_SCALE_OVERLAY, true);
         gestures.setMap(GestureMap.parse(fromHome ? intent.getStringExtra(EXTRA_MAP)
                 : prefs.getString(HomeActivity.GESTURES_MAP, null)));
-        boolean direct = fromHome ? intent.getBooleanExtra(EXTRA_DIRECT, false)
-                : prefs.getBoolean(HomeActivity.GESTURES_DIRECT, directByDefault(this));
+        boolean direct = fromHome ? intent.getBooleanExtra(EXTRA_DIRECT, DIRECT_BY_DEFAULT)
+                : prefs.getBoolean(HomeActivity.GESTURES_DIRECT, DIRECT_BY_DEFAULT);
         actions.post(() -> useDirectCar(direct));
         return START_STICKY;
-    }
-
-    /** Prefer the direct ECarX API; an unavailable API still falls back to the bridge below. */
-    static boolean directByDefault(Context context) {
-        return true;
     }
 
     private void useDirectCar(boolean direct) {

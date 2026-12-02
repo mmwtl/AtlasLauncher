@@ -1324,7 +1324,7 @@ public final class HomeActivity extends Activity {
                 .putExtra(GestureFilterService.EXTRA_SCALE_OVERLAY, prefs.getBoolean(GESTURES_SCALE_OVERLAY, true))
                 .putExtra(GestureFilterService.EXTRA_MAP, prefs.getString(GESTURES_MAP, null))
                 .putExtra(GestureFilterService.EXTRA_DIRECT,
-                        prefs.getBoolean(GESTURES_DIRECT, GestureFilterService.directByDefault(this)));
+                        prefs.getBoolean(GESTURES_DIRECT, GestureFilterService.DIRECT_BY_DEFAULT));
         try {
             if (prefs.getBoolean(GESTURES_ENABLED, false)) startForegroundService(service);
             else stopService(service);
