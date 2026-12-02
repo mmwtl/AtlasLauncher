@@ -474,8 +474,9 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout car = card(page, "Управление автомобилем",
                 "Температуре, яркости, обдуву и переключателям климата нужен доступ к автомобилю. Без GInputBridge "
                         + "AtlasLauncher обращается к функциям ГУ сам. Громкость и остальные действия от этого не зависят.");
-        toggle(car, "Работать без GInputBridge", HomeActivity.GESTURES_DIRECT,
-                GestureFilterService.directByDefault(this), () -> { });
+        boolean direct = prefs.getBoolean(HomeActivity.GESTURES_DIRECT, GestureFilterService.directByDefault(this));
+        toggle(car, "Работать через GInputBridge", !direct, checked ->
+                prefs.edit().putBoolean(HomeActivity.GESTURES_DIRECT, !checked).apply());
         if (!DirectCar.available()) car.addView(hint("На этом устройстве нет функций ГУ: останется GInputBridge."));
     }
 

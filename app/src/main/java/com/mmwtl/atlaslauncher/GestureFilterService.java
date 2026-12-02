@@ -9,7 +9,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
@@ -284,14 +283,9 @@ public final class GestureFilterService extends Service {
         return START_STICKY;
     }
 
-    /** Without the bridge there is nothing else to reach the car through. */
+    /** Prefer the direct ECarX API; an unavailable API still falls back to the bridge below. */
     static boolean directByDefault(Context context) {
-        try {
-            context.getPackageManager().getPackageInfo(GIB, 0);
-            return false;
-        } catch (PackageManager.NameNotFoundException missing) {
-            return true;
-        }
+        return true;
     }
 
     private void useDirectCar(boolean direct) {
