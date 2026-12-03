@@ -3614,7 +3614,7 @@ public final class HomeActivity extends Activity {
 
     private FrameLayout findStackMergeTarget(WidgetPlacement dragged, FrameLayout draggedContainer,
                                              List<WidgetPlacement> draggedMembers, Point minSize) {
-        if (dragged.id == DOCK_WIDGET_ID || dragged.page < 0 || dragged.page >= pages.size()) return null;
+        if (dragged.page < 0 || dragged.page >= pages.size()) return null;
         float centerX = dragged.x + dragged.width / 2f;
         float centerY = dragged.y + dragged.height / 2f;
         FrameLayout page = pages.get(dragged.page);
@@ -3623,7 +3623,7 @@ public final class HomeActivity extends Activity {
             if (child == draggedContainer || !(child instanceof FrameLayout)
                     || !(child.getTag() instanceof WidgetPlacement)) continue;
             WidgetPlacement candidate = (WidgetPlacement) child.getTag();
-            if (candidate.id == DOCK_WIDGET_ID || draggedMembers.contains(candidate)) continue;
+            if (draggedMembers.contains(candidate)) continue;
             float insetX = Math.min(candidate.width * 0.15f, WIDGET_CELL_DP / 4f);
             float insetY = Math.min(candidate.height * 0.15f, WIDGET_CELL_DP / 4f);
             if (centerX >= candidate.x + insetX && centerX <= candidate.x + candidate.width - insetX
@@ -3921,7 +3921,7 @@ public final class HomeActivity extends Activity {
                     placement.page = item.optInt("page", 0);
                     placement.pinned = item.optBoolean("pinned", false);
                     Object stack = item.opt("stack");
-                    if (placement.id != DOCK_WIDGET_ID && stack instanceof String && !((String) stack).isEmpty()) {
+                    if (stack instanceof String && !((String) stack).isEmpty()) {
                         placement.stack = (String) stack;
                         placement.stackActive = item.optBoolean("stackActive", false);
                     }
