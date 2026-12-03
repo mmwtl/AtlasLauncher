@@ -131,8 +131,8 @@ public final class SettingsActivity extends ScaledActivity {
     private Switch slideshowSwitch;
     private LinearLayout ownSlides;
     private LinearLayout modeChoice;
-    private LinearLayout wallpaperCard;
-    private LinearLayout slideshowCard;
+    private LinearLayout wallpaperSection;
+    private LinearLayout slideshowSection;
     /** Whether the wallpaper controls edit the night settings; they may differ from the mode on screen. */
     private boolean editNight;
     private LinearLayout redirectState;
@@ -272,10 +272,11 @@ public final class SettingsActivity extends ScaledActivity {
         theme.addView(label("Цветовая схема"));
         colorThemeSection(theme);
 
-        LinearLayout modes = card(page, "День и ночь",
-                "Свой фон и сменяемый фон для дневного и ночного режима. Фон меняется вместе с темой лаунчера "
-                        + "из карточки «Тема». Частота смены общая для обоих режимов.");
-        toggle(modes, "Разные фоны днём и ночью", prefs.getBoolean(HomeActivity.WALLPAPER_BY_MODE, false), on -> {
+        LinearLayout background = card(page, "Фон", null);
+        background.addView(Ui.heading(this, "День и ночь", 16), margin(12, -2));
+        background.addView(hint("У дня и ночи могут быть свои фоны. Фон меняется вместе с темой, "
+                + "а частота смены общая для обоих режимов."));
+        toggle(background, "Разные фоны днём и ночью", prefs.getBoolean(HomeActivity.WALLPAPER_BY_MODE, false), on -> {
             SharedPreferences.Editor edit = prefs.edit().putBoolean(HomeActivity.WALLPAPER_BY_MODE, on);
             // The first time the night starts as a copy of the current settings, so nothing is lost at dusk.
             if (on && !prefs.contains(HomeActivity.modeKey(HomeActivity.SLIDESHOW, true))) {
@@ -288,17 +289,18 @@ public final class SettingsActivity extends ScaledActivity {
             showEditedMode();
         });
         modeChoice = column();
-        modes.addView(modeChoice);
+        background.addView(modeChoice);
 
-        LinearLayout slideshow = card(page, "Сменяемый фон",
-                "Новый фон проявляется плавно, поверх прежнего, чтобы не отвлекать в дороге.");
-        slideshowCard = slideshow;
+        LinearLayout slideshow = column();
+        slideshow.addView(Ui.heading(this, "Сменяемый фон", 16));
+        slideshow.addView(hint("Новый фон проявляется плавно, поверх прежнего, чтобы не отвлекать в дороге."));
+        background.addView(slideshow, margin(16, -2));
+        slideshowSection = slideshow;
         LinearLayout options = column();
         slideshowSwitch = toggle(slideshow, "Менять фон", prefs.getBoolean(editKey(HomeActivity.SLIDESHOW), false), on -> {
             prefs.edit().putBoolean(editKey(HomeActivity.SLIDESHOW), on).apply();
             options.setVisibility(on ? View.VISIBLE : View.GONE);
-            // A changing background replaces the single one: its card would only distract.
-            wallpaperCard.setVisibility(on ? View.GONE : View.VISIBLE);
+            wallpaperSection.setVisibility(on ? View.GONE : View.VISIBLE);
             if (on) {
                 prefs.edit().remove(editKey(HomeActivity.VIDEO_WALLPAPER)).apply();
                 releaseUnusedFiles();
@@ -352,10 +354,12 @@ public final class SettingsActivity extends ScaledActivity {
         options.addView(intervalSlider, margin(4, -2));
         showInterval.run();
 
-        LinearLayout wallpaper = card(page, "Фон рабочего стола",
-                "Изображение, GIF/WebP-анимация или видео. Видео повторяется без звука. "
-                        + "Анимации воспроизводятся на Android 9 и новее. Фон заполняет экран с обрезкой по краям.");
-        wallpaperCard = wallpaper;
+        LinearLayout wallpaper = column();
+        wallpaper.addView(Ui.heading(this, "Фон рабочего стола", 16));
+        wallpaper.addView(hint("Изображение, GIF/WebP-анимация или видео. Видео повторяется без звука. "
+                + "Анимации воспроизводятся на Android 9 и новее. Фон заполняет экран с обрезкой по краям."));
+        background.addView(wallpaper, margin(16, -2));
+        wallpaperSection = wallpaper;
         wallpaperKind = label("");
         wallpaper.addView(wallpaperKind);
         wallpaperPreview = new ImageView(this);
@@ -374,7 +378,7 @@ public final class SettingsActivity extends ScaledActivity {
         action(wallpaper, "Выбрать видео", () -> pickMedia(PICK_VIDEO, false));
         action(wallpaper, "Вернуть стандартный фон", () -> chooseWallpaper(null));
 
-        wallpaperCard.setVisibility(slideshowSwitch.isChecked() ? View.GONE : View.VISIBLE);
+        wallpaperSection.setVisibility(slideshowSwitch.isChecked() ? View.GONE : View.VISIBLE);
         showEditedMode();
     }
 
@@ -1438,7 +1442,7 @@ public final class SettingsActivity extends ScaledActivity {
         return HomeActivity.modeKey(key, editNight);
     }
 
-    /** Shows the settings of the mode being edited on the wallpaper tab. */
+    /** Shows the wallpaper settings of the mode being edited. */
     private void showEditedMode() {
         boolean byMode = prefs.getBoolean(HomeActivity.WALLPAPER_BY_MODE, false);
         modeChoice.removeAllViews();
@@ -1449,10 +1453,9 @@ public final class SettingsActivity extends ScaledActivity {
                 showEditedMode();
             });
         }
-        // The cards are long: each one names the mode it changes.
         String mode = !byMode ? "" : editNight ? " · ночь" : " · день";
-        ((TextView) wallpaperCard.getChildAt(0)).setText("Фон рабочего стола" + mode);
-        ((TextView) slideshowCard.getChildAt(0)).setText("Сменяемый фон" + mode);
+        ((TextView) wallpaperSection.getChildAt(0)).setText("Фон рабочего стола" + mode);
+        ((TextView) slideshowSection.getChildAt(0)).setText("Сменяемый фон" + mode);
         slideshowSwitch.setChecked(prefs.getBoolean(editKey(HomeActivity.SLIDESHOW), false));
         List<String> slides = HomeActivity.slideshowImages(this, editNight);
         for (int i = 0; i < slidePresets.getChildCount(); i++) {
