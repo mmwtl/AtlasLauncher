@@ -48,6 +48,9 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.CREATE_SHORTCUT" />
+        </intent>
         <!-- A browser for the donation link; without one the dialog shows only its QR code. -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

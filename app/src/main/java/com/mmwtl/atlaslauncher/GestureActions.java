@@ -69,6 +69,15 @@ final class GestureActions {
             open(action.substring(GestureMap.ACTIVITY_PREFIX.length()), false);
             return true;
         }
+        if (action.startsWith(GestureMap.SHORTCUT_PREFIX)) {
+            GestureShortcut shortcut = GestureShortcut.fromAction(action);
+            if (shortcut != null) {
+                open(shortcut.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Ярлык недоступен");
+            } else {
+                main.post(() -> Toast.makeText(context, "Ярлык недоступен", Toast.LENGTH_SHORT).show());
+            }
+            return true;
+        }
         switch (action) {
             case GestureMap.HOME:
                 main.post(this::openHome);
@@ -140,14 +149,18 @@ final class GestureActions {
         Intent intent = new Intent(Intent.ACTION_MAIN).setComponent(component)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         if (launcher) intent.addCategory(Intent.CATEGORY_LAUNCHER);
+        open(intent, launcher ? "Приложение недоступно" : "Activity недоступна");
+    }
+
+    private void open(Intent intent, String unavailable) {
         main.post(() -> {
             try {
                 // As for the catalog: focus may be on the display the climate panel moved Launcher3 to.
                 context.startActivity(intent,
                         ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle());
             } catch (ActivityNotFoundException | SecurityException | NullPointerException error) {
-                Log.w(TAG, "Cannot open " + flattened, error);
-                Toast.makeText(context, launcher ? "Приложение недоступно" : "Activity недоступна", Toast.LENGTH_SHORT).show();
+                Log.w(TAG, "Cannot open gesture target " + intent.getComponent(), error);
+                Toast.makeText(context, unavailable, Toast.LENGTH_SHORT).show();
             }
         });
     }

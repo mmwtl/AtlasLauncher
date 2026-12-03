@@ -81,6 +81,8 @@ public final class SettingsActivity extends ScaledActivity {
     private static final String EXTRA_WIDGET = "widget";
     static final String TAB = "settings_tab";
     private static final String EDIT_NIGHT = "edit_night";
+    private static final String GESTURE_FINGERS = "gesture_fingers";
+    private static final String SHORTCUT_GESTURE = "shortcut_gesture";
     private static final int[] TAB_LABELS = {R.string.settings_tab_wallpaper, R.string.settings_tab_desktop,
             R.string.settings_tab_gestures, R.string.settings_tab_system};
     private static final String GIB_LAUNCHER = "com.salat.gbinder/com.salat.gbinder.AppLauncher";
@@ -103,6 +105,7 @@ public final class SettingsActivity extends ScaledActivity {
     private static final int PICK_SLIDESHOW = 2;
     private static final int PICK_VIDEO = 3;
     private static final int PICK_BACKUP = 4;
+    private static final int PICK_GESTURE_SHORTCUT = 5;
     private static final int BACKUP_MAX_BYTES = 256 * 1024;
     private static final int LOCATION_PERMISSION = 4;
     private static final int BOTTOM_MARGIN_STEP_PX = 10;
@@ -130,6 +133,7 @@ public final class SettingsActivity extends ScaledActivity {
     private LinearLayout gestureRows;
     // Index of the finger count shown in the gesture table: two, three, four.
     private int gestureFingers;
+    private GestureMap.Gesture shortcutGesture;
     private Runnable connectivityChanged;
     /** The clock, volume, Wi-Fi/Bluetooth or text widget whose page is open. */
     private int widgetId;
@@ -153,6 +157,11 @@ public final class SettingsActivity extends ScaledActivity {
         // A file picked after the mode switched, which recreates this activity, still goes to the mode being edited.
         editNight = savedInstanceState != null ? savedInstanceState.getBoolean(EDIT_NIGHT)
                 : HomeActivity.nightWallpaper(this);
+        if (savedInstanceState != null) {
+            gestureFingers = savedInstanceState.getInt(GESTURE_FINGERS);
+            String gesture = savedInstanceState.getString(SHORTCUT_GESTURE);
+            if (gesture != null) shortcutGesture = GestureMap.Gesture.valueOf(gesture);
+        }
 
         LinearLayout root = column();
         root.setBackgroundColor(Ui.BACKGROUND);
@@ -186,6 +195,8 @@ public final class SettingsActivity extends ScaledActivity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putBoolean(EDIT_NIGHT, editNight);
+        state.putInt(GESTURE_FINGERS, gestureFingers);
+        if (shortcutGesture != null) state.putString(SHORTCUT_GESTURE, shortcutGesture.name());
     }
 
     @Override
@@ -567,6 +578,10 @@ public final class SettingsActivity extends ScaledActivity {
         if (action.startsWith(GestureMap.ACTIVITY_PREFIX)) {
             return activityLabel(action.substring(GestureMap.ACTIVITY_PREFIX.length()));
         }
+        if (action.startsWith(GestureMap.SHORTCUT_PREFIX)) {
+            GestureShortcut shortcut = GestureShortcut.fromAction(action);
+            return shortcut != null ? shortcut.label : "Ярлык недоступен";
+        }
         for (String[] section : GESTURE_ACTIONS) {
             for (int i = 1; i < section.length; i += 2) {
                 if (section[i].equals(action)) return section[i + 1];
@@ -616,6 +631,11 @@ public final class SettingsActivity extends ScaledActivity {
             dialog[0].dismiss();
             enterActivity(activity ? current.substring(GestureMap.ACTIVITY_PREFIX.length()) : "", setActivity);
         }), margin(6, -2));
+        boolean shortcut = current.startsWith(GestureMap.SHORTCUT_PREFIX);
+        list.addView(actionOption(shortcut ? "Ярлык: " + actionLabel(current) : "Открыть ярлык…", shortcut, v -> {
+            dialog[0].dismiss();
+            chooseGestureShortcut(gesture);
+        }), margin(6, -2));
         dialog[0] = new AlertDialog.Builder(this).setTitle("Действие жеста").setView(scroller)
                 .setNegativeButton("Отмена", null).show();
         sized(dialog[0]);
@@ -638,6 +658,31 @@ public final class SettingsActivity extends ScaledActivity {
         for (int i = 0; i < titles.length; i++) titles[i] = entries.get(i).label;
         show(new AlertDialog.Builder(this).setTitle("Открывать приложение").setItems(titles, (dialog, which) ->
                 setGestureAction(gesture, GestureMap.APP_PREFIX + entries.get(which).component.flattenToString())));
+    }
+
+    private void chooseGestureShortcut(GestureMap.Gesture gesture) {
+        Intent pick = new Intent(Intent.ACTION_CREATE_SHORTCUT);
+        if (pick.resolveActivity(getPackageManager()) != null) {
+            try {
+                shortcutGesture = gesture;
+                startActivityForResult(Intent.createChooser(pick, "Выберите ярлык"), PICK_GESTURE_SHORTCUT);
+                return;
+            } catch (ActivityNotFoundException | SecurityException error) {
+                shortcutGesture = null;
+            }
+        }
+        Toast.makeText(this, "Выбор ярлыков недоступен", Toast.LENGTH_SHORT).show();
+    }
+
+    @SuppressWarnings("deprecation") // Legacy shortcut results, as returned by OneOS apps.
+    private void saveGestureShortcut(GestureMap.Gesture gesture, Intent result) {
+        Intent intent = result.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT);
+        if (intent == null) {
+            Toast.makeText(this, "Приложение не вернуло ярлык для запуска", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String label = result.getStringExtra(Intent.EXTRA_SHORTCUT_NAME);
+        setGestureAction(gesture, new GestureShortcut(TextUtils.isEmpty(label) ? "Ярлык" : label, intent).toAction());
     }
 
     private void setGestureAction(GestureMap.Gesture gesture, String action) {
@@ -1525,6 +1570,12 @@ public final class SettingsActivity extends ScaledActivity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == PICK_GESTURE_SHORTCUT) {
+            GestureMap.Gesture gesture = shortcutGesture;
+            shortcutGesture = null;
+            if (gesture != null && result == RESULT_OK && data != null) saveGestureShortcut(gesture, data);
+            return;
+        }
         if (result != RESULT_OK || data == null) return;
         if (request == PICK_BACKUP && data.getData() != null) {
             readBackup(data.getData());

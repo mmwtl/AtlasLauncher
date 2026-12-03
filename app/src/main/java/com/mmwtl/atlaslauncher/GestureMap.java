@@ -60,6 +60,8 @@ final class GestureMap {
     static final String APP_PREFIX = "app:";
     /** Followed by the flattened component of any exported activity, opened without the launcher category. */
     static final String ACTIVITY_PREFIX = "activity:";
+    /** Followed by the label and Intent URI returned by a shortcut picker. */
+    static final String SHORTCUT_PREFIX = "shortcut:";
 
     private final Map<Gesture, String> actions = new EnumMap<>(Gesture.class);
 
