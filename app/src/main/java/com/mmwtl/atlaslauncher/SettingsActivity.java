@@ -14,18 +14,24 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.Editable;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
@@ -661,17 +667,68 @@ public final class SettingsActivity extends ScaledActivity {
     }
 
     private void chooseGestureShortcut(GestureMap.Gesture gesture) {
+        PackageManager pm = getPackageManager();
         Intent pick = new Intent(Intent.ACTION_CREATE_SHORTCUT);
-        if (pick.resolveActivity(getPackageManager()) != null) {
-            try {
-                shortcutGesture = gesture;
-                startActivityForResult(Intent.createChooser(pick, "Выберите ярлык"), PICK_GESTURE_SHORTCUT);
-                return;
-            } catch (ActivityNotFoundException | SecurityException error) {
-                shortcutGesture = null;
-            }
+        List<ResolveInfo> shortcuts = new ArrayList<>(pm.queryIntentActivities(pick, PackageManager.MATCH_DEFAULT_ONLY));
+        shortcuts.removeIf(info -> info.activityInfo == null || !info.activityInfo.exported
+                || (info.activityInfo.permission != null
+                && checkSelfPermission(info.activityInfo.permission) != PackageManager.PERMISSION_GRANTED));
+        if (shortcuts.isEmpty()) {
+            Toast.makeText(this, "Нет доступных ярлыков", Toast.LENGTH_SHORT).show();
+            return;
         }
-        Toast.makeText(this, "Выбор ярлыков недоступен", Toast.LENGTH_SHORT).show();
+        shortcuts.sort(new ResolveInfo.DisplayNameComparator(pm));
+
+        LinearLayout list = column();
+        list.setPadding(dp(24), dp(8), dp(24), dp(16));
+        // Keep the dialog's buttons above the climate panel even when the list is long.
+        int maxListHeight = Math.min(dp(560), scroll.getHeight() * 2 / 3);
+        ScrollView scroller = new ScrollView(this) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int height = MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED ? maxListHeight
+                        : Math.min(MeasureSpec.getSize(heightSpec), maxListHeight);
+                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
+            }
+        };
+        scroller.addView(list);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Выберите ярлык").setView(scroller)
+                .setNegativeButton("Отмена", null).create();
+        int iconSize = dp(36);
+        for (ResolveInfo shortcut : shortcuts) {
+            ActivityInfo activity = shortcut.activityInfo;
+            String title = shortcut.loadLabel(pm).toString();
+            String app = activity.applicationInfo.loadLabel(pm).toString();
+            Button row = actionOption(title, false, v -> {
+                dialog.dismiss();
+                requestGestureShortcut(gesture, new Intent(pick).setClassName(activity.packageName, activity.name));
+            });
+            if (!app.equals(title)) {
+                SpannableString text = new SpannableString(title + "\n" + app);
+                int subtitle = title.length() + 1;
+                text.setSpan(new ForegroundColorSpan(Ui.TEXT_SECONDARY), subtitle, text.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                text.setSpan(new RelativeSizeSpan(0.85f), subtitle, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                row.setText(text);
+            }
+            Drawable icon = shortcut.loadIcon(pm);
+            icon.setBounds(0, 0, iconSize, iconSize);
+            row.setCompoundDrawablesRelative(icon, null, null, null);
+            row.setCompoundDrawablePadding(dp(12));
+            list.addView(row, margin(6, -2));
+        }
+        dialog.show();
+        sized(dialog);
+    }
+
+    private void requestGestureShortcut(GestureMap.Gesture gesture, Intent pick) {
+        try {
+            shortcutGesture = gesture;
+            startActivityForResult(pick, PICK_GESTURE_SHORTCUT);
+        } catch (ActivityNotFoundException | SecurityException error) {
+            shortcutGesture = null;
+            Toast.makeText(this, "Ярлык недоступен", Toast.LENGTH_SHORT).show();
+        }
     }
 
     @SuppressWarnings("deprecation") // Legacy shortcut results, as returned by OneOS apps.
