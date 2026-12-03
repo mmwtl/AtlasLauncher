@@ -31,6 +31,7 @@ final class WidgetStackView extends FrameLayout {
     private int lockedAxis = AXIS_UNDECIDED;
     private boolean invalidGesture;
     private int swipeDirection;
+    private boolean swipeEnabled = true;
 
     WidgetStackView(Context context, IntConsumer onSwipe) {
         super(context);
@@ -40,8 +41,17 @@ final class WidgetStackView extends FrameLayout {
         setContentDescription("Стак виджетов");
     }
 
+    void setSwipeEnabled(boolean enabled) {
+        swipeEnabled = enabled;
+    }
+
+    void step(int direction) {
+        onSwipe.accept(direction);
+    }
+
     @Override
     public boolean onInterceptTouchEvent(MotionEvent event) {
+        if (!swipeEnabled) return false;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 beginGesture(event);
@@ -114,7 +124,7 @@ final class WidgetStackView extends FrameLayout {
 
     @Override
     public void requestDisallowInterceptTouchEvent(boolean disallowIntercept) {
-        if (lockedAxis == AXIS_UNDECIDED && disallowIntercept) {
+        if (swipeEnabled && lockedAxis == AXIS_UNDECIDED && disallowIntercept) {
             // Delay the child's request until we know whether this gesture is a scroll,
             // a stack swipe, or a horizontal desktop swipe.
             return;

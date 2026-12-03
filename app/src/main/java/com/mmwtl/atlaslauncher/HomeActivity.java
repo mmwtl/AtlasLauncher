@@ -112,6 +112,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -224,6 +225,8 @@ public final class HomeActivity extends Activity {
     private static final int PAGE_EDGE_DP = 56;
     private static final long PAGE_EDGE_DELAY_MS = 500;
     private static final long PAGE_EDGE_REPEAT_MS = 1000;
+    // Hold time before a stacked widget starts dragging instead of swiping vertically in edit mode.
+    private static final long STACK_DRAG_HOLD_MS = 200;
     // Per desktop page: [tint, blur] levels, 0 off, 1 weak, 2 strong; pages past the end have neither.
     static final String PAGE_BACKDROPS = "page_backdrops";
     // The tint is milky in the day mode and dark at night, as the theme of the dock and the built-in widgets.
@@ -2398,6 +2401,27 @@ public final class HomeActivity extends Activity {
         return true;
     }
 
+    private boolean mergeIntoStack(WidgetPlacement target, List<WidgetPlacement> draggedMembers,
+                                   WidgetPlacement draggedActive) {
+        if (!widgets.contains(target) || draggedMembers.isEmpty()) return false;
+        if (target.stack == null) target.stack = UUID.randomUUID().toString();
+        List<WidgetPlacement> targetMembers = stackMembers(target);
+        for (WidgetPlacement member : targetMembers) member.stackActive = false;
+        for (WidgetPlacement member : draggedMembers) {
+            if (isBuiltIn(member.id, CLOCK_WIDGET_ID) && member.clockSize > 0
+                    && member.width > 0 && member.width != target.width) {
+                member.clockSize = Math.max(28, Math.round((float) member.clockSize * target.width / member.width));
+            }
+            member.stack = target.stack;
+            member.copyPositionFrom(target);
+            member.stackActive = member == draggedActive;
+        }
+        widgets.removeAll(draggedMembers);
+        int insertAt = widgets.indexOf(targetMembers.get(targetMembers.size() - 1)) + 1;
+        widgets.addAll(insertAt, draggedMembers);
+        return true;
+    }
+
     private List<WidgetPlacement> stackMembers(WidgetPlacement placement) {
         if (placement.stack == null) return Collections.singletonList(placement);
         return widgets.stream().filter(widget -> placement.stack.equals(widget.stack)).collect(Collectors.toList());
@@ -2556,16 +2580,40 @@ public final class HomeActivity extends Activity {
             if (placement.x != oldX || placement.y != oldY || placement.width != oldWidth || placement.height != oldHeight)
                 changed = true;
             for (WidgetPlacement member : members) changed |= member.copyPositionFrom(placement);
-            FrameLayout container = !editingWidgets && visible.size() > 1
-                    ? createStackView(members, visible, placement, available)
-                    : createWidgetContainer(placement, info);
+            boolean stacked = visible.size() > 1;
+            WidgetPlacement[] activeRef = {placement};
+            Runnable[] syncEditControls = {null};
+            FrameLayout container;
+            if (stacked) {
+                WidgetStackView stack = createStackView(members, visible, placement, available, next -> {
+                    activeRef[0] = next;
+                    if (syncEditControls[0] != null) syncEditControls[0].run();
+                });
+                if (editingWidgets) stack.setSwipeEnabled(false);
+                container = stack;
+            } else {
+                container = createWidgetContainer(placement, info);
+            }
             container.setTag(placement);
             if (widgetsHidden && !placement.pinned) {
                 container.setAlpha(0);
                 container.setVisibility(View.INVISIBLE);
             }
-            if (editingWidgets)
-                addWidgetEditControls(container, container.getChildAt(0), placement, info, members, visible, minSize);
+            if (editingWidgets) {
+                Supplier<View> activeHost = stacked
+                        ? () -> {
+                            int idx = visible.indexOf(activeRef[0]);
+                            View card = idx >= 0 ? container.getChildAt(idx) : null;
+                            return card instanceof ViewGroup ? ((ViewGroup) card).getChildAt(0) : null;
+                        }
+                        : () -> container.getChildAt(0);
+                Runnable sync = addWidgetEditControls(container, activeHost, () -> activeRef[0],
+                        available, members, visible, minSize);
+                syncEditControls[0] = () -> {
+                    container.setTag(activeRef[0]);
+                    sync.run();
+                };
+            }
             FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(placement.width), dp(placement.height));
             params.leftMargin = dp(placement.x);
             params.topMargin = dp(placement.y);
@@ -2651,7 +2699,8 @@ public final class HomeActivity extends Activity {
 
     private WidgetStackView createStackView(List<WidgetPlacement> members, List<WidgetPlacement> visible,
                                             WidgetPlacement active,
-                                            Map<WidgetPlacement, AppWidgetProviderInfo> available) {
+                                            Map<WidgetPlacement, AppWidgetProviderInfo> available,
+                                            Consumer<WidgetPlacement> onActiveChanged) {
         List<View> cards = new ArrayList<>();
         List<View> dots = new ArrayList<>();
         int[] selected = {visible.indexOf(active)};
@@ -2662,7 +2711,9 @@ public final class HomeActivity extends Activity {
             selected[0] = next;
             cards.get(next).setVisibility(View.VISIBLE);
             dots.get(next).setAlpha(1f);
-            selectStackWidget(members, visible.get(next));
+            WidgetPlacement nextWidget = visible.get(next);
+            selectStackWidget(members, nextWidget);
+            if (onActiveChanged != null) onActiveChanged.accept(nextWidget);
         });
         LinearLayout indicator = new LinearLayout(this);
         indicator.setOrientation(LinearLayout.VERTICAL);
@@ -3392,60 +3443,101 @@ public final class HomeActivity extends Activity {
         });
     }
 
-    private void addWidgetEditControls(FrameLayout container, View hostView, WidgetPlacement placement,
-                                       AppWidgetProviderInfo info, List<WidgetPlacement> members,
-                                       List<WidgetPlacement> visible, Point minSize) {
+    private Runnable addWidgetEditControls(FrameLayout container, Supplier<View> activeHost,
+                                           Supplier<WidgetPlacement> activePlacement,
+                                           Map<WidgetPlacement, AppWidgetProviderInfo> available,
+                                           List<WidgetPlacement> members,
+                                           List<WidgetPlacement> visible, Point minSize) {
         container.setForeground(round(Color.TRANSPARENT, ACCENT, 12));
-        String title = widgetTitle(placement, info);
-        String layoutTitle = placement.stack == null ? title : "стак";
+        WidgetPlacement initial = activePlacement.get();
+        String initialTitle = widgetTitle(initial, available.get(initial));
+        String layoutTitle = initial.stack == null ? initialTitle : "стак";
         View dragSurface = new View(this);
         dragSurface.setContentDescription("Перетащить " + layoutTitle);
-        dragSurface.setOnTouchListener(widgetTouch(container, hostView, placement, members, minSize, false));
+        dragSurface.setOnTouchListener(widgetTouch(container, activeHost, activePlacement, members, minSize, false));
         container.addView(dragSurface, new FrameLayout.LayoutParams(-1, -1));
         Button settings = button("⚙");
-        if (placement.id == DOCK_WIDGET_ID) {
-            settings.setContentDescription("Настроить " + title);
+        if (initial.id == DOCK_WIDGET_ID) {
+            settings.setContentDescription("Настроить " + initialTitle);
             settings.setOnClickListener(v -> SettingsActivity.open(this, SettingsActivity.PAGE_DOCK));
         } else {
-            settings.setContentDescription("Действия: " + title);
-            settings.setOnClickListener(v -> showWidgetEditMenu(v, placement, info, members, visible));
+            settings.setContentDescription("Действия: " + initialTitle);
+            settings.setOnClickListener(v -> {
+                WidgetPlacement current = activePlacement.get();
+                showWidgetEditMenu(v, current, available.get(current), members, visible);
+            });
         }
         container.addView(settings, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.LEFT));
         Button delete = button("×");
-        delete.setContentDescription("Удалить " + title);
+        delete.setContentDescription("Удалить " + initialTitle);
         delete.setOnClickListener(v -> {
-            widgets.remove(placement);
-            if (info != null) widgetHost.deleteAppWidgetId(placement.id);
-            if (placement.stack != null) normalizeStack(stackMembers(placement));
+            WidgetPlacement current = activePlacement.get();
+            AppWidgetProviderInfo currentInfo = available.get(current);
+            widgets.remove(current);
+            if (currentInfo != null) widgetHost.deleteAppWidgetId(current.id);
+            if (current.stack != null) normalizeStack(stackMembers(current));
             saveWidgets();
             showWidgets();
         });
         container.addView(delete, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.RIGHT));
         Button resize = button("↘");
         resize.setContentDescription("Изменить размер: " + layoutTitle);
-        resize.setOnTouchListener(widgetTouch(container, hostView, placement, members, minSize, true));
+        resize.setOnTouchListener(widgetTouch(container, activeHost, activePlacement, members, minSize, true));
         container.addView(resize, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.RIGHT));
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (prefs.getBoolean(HIDE_BY_DOUBLE_TAP, false) || prefs.getBoolean(HIDE_BY_PANEL_HOME, false)) {
             ImageView pin = new ImageView(this);
             pin.setImageResource(R.drawable.ic_pin);
             pin.setScaleType(ImageView.ScaleType.CENTER);
-            pin.setContentDescription((placement.pinned ? "Открепить " : "Закрепить ") + layoutTitle);
-            pin.setBackground(round(placement.pinned ? ACCENT : SURFACE_RAISED, Color.TRANSPARENT, 16));
+            pin.setContentDescription((initial.pinned ? "Открепить " : "Закрепить ") + layoutTitle);
+            pin.setBackground(round(initial.pinned ? ACCENT : SURFACE_RAISED, Color.TRANSPARENT, 16));
             pin.setOnClickListener(v -> {
-                boolean pinned = !placement.pinned;
+                boolean pinned = !activePlacement.get().pinned;
                 for (WidgetPlacement member : members) member.pinned = pinned;
                 saveWidgets();
                 showWidgets();
             });
             container.addView(pin, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.LEFT));
         }
+        return () -> {
+            WidgetPlacement current = activePlacement.get();
+            String title = widgetTitle(current, available.get(current));
+            if (current.id != DOCK_WIDGET_ID) settings.setContentDescription("Действия: " + title);
+            delete.setContentDescription("Удалить " + title);
+        };
     }
 
-    private View.OnTouchListener widgetTouch(FrameLayout container, View hostView,
-                                             WidgetPlacement placement, List<WidgetPlacement> members,
+    private FrameLayout findStackMergeTarget(WidgetPlacement dragged, FrameLayout draggedContainer,
+                                             List<WidgetPlacement> draggedMembers, Point minSize) {
+        if (dragged.id == DOCK_WIDGET_ID || dragged.page < 0 || dragged.page >= pages.size()) return null;
+        float centerX = dragged.x + dragged.width / 2f;
+        float centerY = dragged.y + dragged.height / 2f;
+        FrameLayout page = pages.get(dragged.page);
+        for (int i = page.getChildCount() - 1; i >= 0; i--) {
+            View child = page.getChildAt(i);
+            if (child == draggedContainer || !(child instanceof FrameLayout)
+                    || !(child.getTag() instanceof WidgetPlacement)) continue;
+            WidgetPlacement candidate = (WidgetPlacement) child.getTag();
+            if (candidate.id == DOCK_WIDGET_ID || draggedMembers.contains(candidate)) continue;
+            float insetX = Math.min(candidate.width * 0.15f, WIDGET_CELL_DP / 4f);
+            float insetY = Math.min(candidate.height * 0.15f, WIDGET_CELL_DP / 4f);
+            if (centerX >= candidate.x + insetX && centerX <= candidate.x + candidate.width - insetX
+                    && centerY >= candidate.y + insetY && centerY <= candidate.y + candidate.height - insetY
+                    && minSize.x <= candidate.width && minSize.y <= candidate.height) {
+                return (FrameLayout) child;
+            }
+        }
+        return null;
+    }
+
+    private View.OnTouchListener widgetTouch(FrameLayout container, Supplier<View> activeHost,
+                                             Supplier<WidgetPlacement> activePlacement, List<WidgetPlacement> members,
                                              Point minSize, boolean resizing) {
+        boolean canSwipeStack = !resizing && container instanceof WidgetStackView;
+        int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         return new View.OnTouchListener() {
+            WidgetPlacement placement;
+            View hostView;
             float startX;
             float startY;
             int originalX;
@@ -3456,6 +3548,10 @@ public final class HomeActivity extends Activity {
             int originalPage;
             int edgeDirection;
             boolean movedPage;
+            boolean dragging;
+            boolean swipingStack;
+            int stackSwipeDirection;
+            FrameLayout highlightedTarget;
             final Runnable edgeMove = new Runnable() {
                 @Override public void run() {
                     movedPage |= currentPage + edgeDirection >= 0;
@@ -3463,9 +3559,73 @@ public final class HomeActivity extends Activity {
                     widgetRow.postDelayed(this, PAGE_EDGE_REPEAT_MS);
                 }
             };
+            final Runnable startStackDrag = new Runnable() {
+                @Override public void run() {
+                    if (dragging || swipingStack || placement == null) return;
+                    dragging = true;
+                    container.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    beginDragVisuals();
+                    updateDropPreview();
+                }
+            };
+
+            private void beginDragVisuals() {
+                ((View) container.getParent()).setTranslationZ(1);
+                container.setTranslationZ(2);
+            }
+
+            private void clearHighlightedTarget() {
+                if (highlightedTarget == null) return;
+                highlightedTarget.setForeground(round(Color.TRANSPARENT, ACCENT, 12));
+                highlightedTarget.setScaleX(1f);
+                highlightedTarget.setScaleY(1f);
+                highlightedTarget = null;
+            }
+
+            private void setHighlightedTarget(FrameLayout target) {
+                if (highlightedTarget == target) return;
+                clearHighlightedTarget();
+                if (target != null) {
+                    highlightedTarget = target;
+                    highlightedTarget.setForeground(round(
+                            Color.argb(88, Color.red(ACCENT), Color.green(ACCENT), Color.blue(ACCENT)),
+                            Color.WHITE, 12));
+                    highlightedTarget.setScaleX(1.03f);
+                    highlightedTarget.setScaleY(1.03f);
+                }
+            }
+
+            private void updateDropPreview() {
+                FrameLayout mergeTarget = resizing ? null : findStackMergeTarget(placement, container, members, minSize);
+                if (mergeTarget != null) {
+                    setHighlightedTarget(mergeTarget);
+                    container.setScaleX(0.92f);
+                    container.setScaleY(0.92f);
+                    container.setAlpha(0.85f);
+                    dropTarget.setVisibility(View.GONE);
+                    return;
+                }
+                clearHighlightedTarget();
+                container.setScaleX(1f);
+                container.setScaleY(1f);
+                container.setAlpha(1f);
+                WidgetGrid grid = widgetGrid();
+                WidgetPlacement target = grid == null ? null : snappedPlacement(grid);
+                boolean fits = target != null;
+                int color = fits ? ACCENT : Color.rgb(239, 83, 80);
+                FrameLayout.LayoutParams targetParams = new FrameLayout.LayoutParams(
+                        dp(fits ? target.width : originalWidth), dp(fits ? target.height : originalHeight));
+                targetParams.leftMargin = dp(fits ? target.x : originalX);
+                targetParams.topMargin = dp(fits ? target.y : originalY);
+                dropTarget.setLayoutParams(targetParams);
+                dropTarget.setBackground(round(Color.argb(64, Color.red(color), Color.green(color), Color.blue(color)), color, 12));
+                dropTarget.setVisibility(View.VISIBLE);
+            }
 
             @Override public boolean onTouch(View view, MotionEvent event) {
                 if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    placement = activePlacement.get();
+                    hostView = activeHost.get();
                     startX = event.getRawX();
                     startY = event.getRawY();
                     originalX = placement.x;
@@ -3476,12 +3636,35 @@ public final class HomeActivity extends Activity {
                     originalPage = placement.page;
                     edgeDirection = 0;
                     movedPage = false;
+                    swipingStack = false;
+                    stackSwipeDirection = 0;
+                    clearHighlightedTarget();
                     // Page swipes must not take the drag; the widget is drawn above the page it may move to.
                     view.getParent().requestDisallowInterceptTouchEvent(true);
-                    ((View) container.getParent()).setTranslationZ(1);
+                    if (canSwipeStack) {
+                        dragging = false;
+                        widgetRow.postDelayed(startStackDrag, STACK_DRAG_HOLD_MS);
+                    } else {
+                        dragging = true;
+                        beginDragVisuals();
+                    }
                     return true;
                 }
                 if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                    if (canSwipeStack && !dragging) {
+                        if (swipingStack) return true;
+                        float rawDx = event.getRawX() - startX;
+                        float rawDy = event.getRawY() - startY;
+                        if (Math.max(Math.abs(rawDx), Math.abs(rawDy)) <= touchSlop) return true;
+                        widgetRow.removeCallbacks(startStackDrag);
+                        if (Math.abs(rawDy) > Math.abs(rawDx)) {
+                            swipingStack = true;
+                            stackSwipeDirection = rawDy < 0 ? 1 : -1;
+                            return true;
+                        }
+                        dragging = true;
+                        beginDragVisuals();
+                    }
                     int dx = pxToDp(event.getRawX() - startX);
                     int dy = pxToDp(event.getRawY() - startY);
                     int areaWidth = pxToDp(widgetRow.getWidth());
@@ -3501,7 +3684,8 @@ public final class HomeActivity extends Activity {
                     container.setLayoutParams(params);
                     if (resizing && isBuiltIn(placement.id, CLOCK_WIDGET_ID))
                         placement.clockSize = Math.max(28, Math.round((float) originalClockSize * placement.width / originalWidth));
-                    if (resizing && !(hostView instanceof AppWidgetHostView)) updateBuiltIn(hostView, placement);
+                    if (resizing && hostView != null && !(hostView instanceof AppWidgetHostView))
+                        updateBuiltIn(hostView, placement);
                     if (!resizing && multiplePagesEnabled(HomeActivity.this)) {
                         int[] row = new int[2];
                         widgetRow.getLocationOnScreen(row);
@@ -3513,22 +3697,36 @@ public final class HomeActivity extends Activity {
                             if (direction != 0) widgetRow.postDelayed(edgeMove, PAGE_EDGE_DELAY_MS);
                         }
                     }
-                    WidgetGrid grid = widgetGrid();
-                    WidgetPlacement target = grid == null ? null : snappedPlacement(grid);
-                    boolean fits = target != null;
-                    int color = fits ? ACCENT : Color.rgb(239, 83, 80);
-                    FrameLayout.LayoutParams targetParams = new FrameLayout.LayoutParams(
-                            dp(fits ? target.width : originalWidth), dp(fits ? target.height : originalHeight));
-                    targetParams.leftMargin = dp(fits ? target.x : originalX);
-                    targetParams.topMargin = dp(fits ? target.y : originalY);
-                    dropTarget.setLayoutParams(targetParams);
-                    dropTarget.setBackground(round(Color.argb(64, Color.red(color), Color.green(color), Color.blue(color)), color, 12));
-                    dropTarget.setVisibility(View.VISIBLE);
+                    updateDropPreview();
                     return true;
                 }
                 if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                    dropTarget.setVisibility(View.GONE);
+                    widgetRow.removeCallbacks(startStackDrag);
                     widgetRow.removeCallbacks(edgeMove);
+                    clearHighlightedTarget();
+                    container.setScaleX(1f);
+                    container.setScaleY(1f);
+                    container.setAlpha(1f);
+                    if (canSwipeStack && !dragging) {
+                        if (event.getActionMasked() == MotionEvent.ACTION_UP && swipingStack
+                                && (startY - event.getRawY()) * stackSwipeDirection > touchSlop) {
+                            ((WidgetStackView) container).step(stackSwipeDirection);
+                        }
+                        return true;
+                    }
+                    dropTarget.setVisibility(View.GONE);
+                    FrameLayout mergeTarget = !resizing && event.getActionMasked() == MotionEvent.ACTION_UP
+                            ? findStackMergeTarget(placement, container, members, minSize) : null;
+                    if (mergeTarget != null) {
+                        WidgetPlacement targetPlacement = (WidgetPlacement) mergeTarget.getTag();
+                        if (mergeIntoStack(targetPlacement, members, placement)) {
+                            saveWidgets();
+                            container.setTranslationZ(0);
+                            ((View) container.getParent()).setTranslationZ(0);
+                            widgetRow.post(HomeActivity.this::showWidgets);
+                            return true;
+                        }
+                    }
                     WidgetGrid grid = widgetGrid();
                     WidgetPlacement target = event.getActionMasked() == MotionEvent.ACTION_CANCEL || grid == null
                             ? null : snappedPlacement(grid);
@@ -3563,10 +3761,11 @@ public final class HomeActivity extends Activity {
                     params.leftMargin = dp(placement.x);
                     params.topMargin = dp(placement.y);
                     container.setLayoutParams(params);
-                    if (resizing) {
+                    if (resizing && hostView != null) {
                         if (hostView instanceof AppWidgetHostView) updateWidgetSize((AppWidgetHostView) hostView, placement);
                         else updateBuiltIn(hostView, placement);
                     }
+                    container.setTranslationZ(0);
                     ((View) container.getParent()).setTranslationZ(0);
                     // The widget belongs to the page it was dropped on; views are rebuilt once this touch is over.
                     if (movedPage || resizing && members.size() > 1) widgetRow.post(HomeActivity.this::showWidgets);
