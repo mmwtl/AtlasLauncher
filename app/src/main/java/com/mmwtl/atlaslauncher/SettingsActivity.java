@@ -1798,7 +1798,8 @@ public final class SettingsActivity extends ScaledActivity {
         for (HomeActivity.AppEntry app : apps()) {
             if (favorites.contains(app.component.flattenToString())) continue;
             available.add(app);
-            names.add(app.label + " · " + app.component.getPackageName());
+            String packageName = app.component.getPackageName();
+            names.add(packageName.equals(getPackageName()) ? app.label : app.label + " · " + packageName);
         }
         if (available.isEmpty()) {
             Toast.makeText(this, "Все приложения уже добавлены", Toast.LENGTH_SHORT).show();

@@ -1071,6 +1071,8 @@ public final class HomeActivity extends Activity {
             if (component.getPackageName().equals(context.getPackageName())) continue;
             loaded.add(new AppEntry(component, info.loadLabel(pm).toString(), info.loadIcon(pm)));
         }
+        loaded.add(new AppEntry(new ComponentName(context, CarPlayLaunchActivity.class),
+                context.getString(R.string.carplay_shortcut_name), context.getDrawable(R.drawable.ic_carplay)));
         Collator collator = Collator.getInstance(Locale.getDefault());
         Collections.sort(loaded, (a, b) -> collator.compare(a.label, b.label));
         return Collections.unmodifiableList(loaded);

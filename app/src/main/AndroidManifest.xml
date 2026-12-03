@@ -85,6 +85,14 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.AtlasLauncher.Settings" />
+        <activity
+            android:name=".CarPlayLaunchActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:icon="@drawable/ic_carplay"
+            android:label="@string/carplay_shortcut_name"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <!-- Opens over the current app in its own task and closes once it leaves the screen. -->
         <activity
             android:name=".AllAppsActivity"
