@@ -78,6 +78,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.GridView;
@@ -2764,17 +2765,67 @@ public final class HomeActivity extends Activity {
         List<View> cards = new ArrayList<>();
         List<View> dots = new ArrayList<>();
         int[] selected = {visible.indexOf(active)};
+        DecelerateInterpolator interpolator = new DecelerateInterpolator(1.6f);
+        WidgetStackView[] stackRef = {null};
         WidgetStackView stack = new WidgetStackView(this, direction -> {
-            int next = Math.floorMod(selected[0] + direction, cards.size());
-            cards.get(selected[0]).setVisibility(View.GONE);
-            dots.get(selected[0]).setAlpha(0.45f);
+            int previous = selected[0];
+            int next = Math.floorMod(previous + direction, cards.size());
+            if (next == previous) return;
             selected[0] = next;
-            cards.get(next).setVisibility(View.VISIBLE);
-            dots.get(next).setAlpha(1f);
+            for (int i = 0; i < cards.size(); i++) {
+                if (i == previous || i == next) continue;
+                View other = cards.get(i);
+                other.animate().cancel();
+                other.setVisibility(View.GONE);
+                other.setTranslationY(0f);
+                other.setAlpha(1f);
+                other.setScaleX(1f);
+                other.setScaleY(1f);
+            }
+            float travel = Math.max(dp(48), stackRef[0].getHeight() * 0.38f);
+            View outgoing = cards.get(previous);
+            outgoing.animate().cancel();
+            outgoing.animate()
+                    .translationY(-direction * travel)
+                    .alpha(0f)
+                    .scaleX(0.94f)
+                    .scaleY(0.94f)
+                    .setDuration(220)
+                    .setInterpolator(interpolator)
+                    .withEndAction(() -> {
+                        if (cards.get(selected[0]) != outgoing) {
+                            outgoing.setVisibility(View.GONE);
+                            outgoing.setTranslationY(0f);
+                            outgoing.setAlpha(1f);
+                            outgoing.setScaleX(1f);
+                            outgoing.setScaleY(1f);
+                        }
+                    })
+                    .start();
+            View incoming = cards.get(next);
+            incoming.animate().cancel();
+            incoming.setVisibility(View.VISIBLE);
+            incoming.setTranslationY(direction * travel);
+            incoming.setAlpha(0f);
+            incoming.setScaleX(0.94f);
+            incoming.setScaleY(0.94f);
+            incoming.animate()
+                    .translationY(0f)
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(220)
+                    .setInterpolator(interpolator)
+                    .withEndAction(null)
+                    .start();
+            dots.get(previous).animate().alpha(0.45f).scaleX(1f).scaleY(1f).setDuration(180).start();
+            dots.get(next).animate().alpha(1f).scaleX(1.35f).scaleY(1.35f).setDuration(180).start();
             WidgetPlacement nextWidget = visible.get(next);
             selectStackWidget(members, nextWidget);
             if (onActiveChanged != null) onActiveChanged.accept(nextWidget);
         });
+        stackRef[0] = stack;
+        stack.setClipChildren(true);
         LinearLayout indicator = new LinearLayout(this);
         indicator.setOrientation(LinearLayout.VERTICAL);
         indicator.setPadding(dp(3), dp(3), dp(3), dp(3));
@@ -2788,7 +2839,12 @@ public final class HomeActivity extends Activity {
             cards.add(card);
             View dot = new View(this);
             dot.setBackground(round(Color.WHITE, Color.TRANSPARENT, 2));
-            dot.setAlpha(i == selected[0] ? 1f : 0.45f);
+            boolean isActive = i == selected[0];
+            dot.setAlpha(isActive ? 1f : 0.45f);
+            if (isActive) {
+                dot.setScaleX(1.35f);
+                dot.setScaleY(1.35f);
+            }
             LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(4), dp(4));
             dotParams.setMargins(0, dp(2), 0, dp(2));
             indicator.addView(dot, dotParams);
