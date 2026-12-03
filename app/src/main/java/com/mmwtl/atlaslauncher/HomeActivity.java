@@ -7,6 +7,7 @@ import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.ActivityOptions;
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetHostView;
@@ -84,6 +85,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.PopupWindow;
 import android.widget.RemoteViews;
 import android.widget.TextClock;
@@ -98,12 +100,15 @@ import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -307,6 +312,7 @@ public final class HomeActivity extends Activity {
     private int slideshowGeneration;
     private int climateTitleNonce;
     private int pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+    private int pendingStackTargetId = AppWidgetManager.INVALID_APPWIDGET_ID;
     // Icons and labels of every app take long to load right after boot; HOME draws without waiting for them.
     private final ExecutorService appLoader = Executors.newSingleThreadExecutor();
     private final ExecutorService wallpaperLoader = Executors.newSingleThreadExecutor();
@@ -574,6 +580,7 @@ public final class HomeActivity extends Activity {
         if (state != null) {
             editingWidgets = state.getBoolean("editingWidgets");
             pendingWidgetId = state.getInt("pendingWidgetId", AppWidgetManager.INVALID_APPWIDGET_ID);
+            pendingStackTargetId = state.getInt("pendingStackTargetId", AppWidgetManager.INVALID_APPWIDGET_ID);
             currentPage = state.getInt("page");
         }
         loadSavedState();
@@ -628,6 +635,7 @@ public final class HomeActivity extends Activity {
         state.putBoolean("editingWidgets", editingWidgets);
         // Only a newly allocated widget belongs to the add/cancel lifecycle.
         state.putInt("pendingWidgetId", pendingWidgetId);
+        state.putInt("pendingStackTargetId", pendingStackTargetId);
         state.putInt("page", currentPage);
     }
 
@@ -1820,9 +1828,17 @@ public final class HomeActivity extends Activity {
     }
 
     private void chooseWidget() {
+        chooseWidget(null);
+    }
+
+    private void chooseWidget(WidgetPlacement stackTarget) {
         PackageManager pm = getPackageManager();
         List<AppWidgetProviderInfo> providers = widgetManager.getInstalledProviders();
         providers.forEach(this::fitFixedWidget);
+        if (stackTarget != null) providers.removeIf(provider -> !fitsStack(stackTarget, provider));
+        int[] builtIns = stackTarget == null
+                ? new int[]{CLOCK_WIDGET_ID, DOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID}
+                : new int[]{CLOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID};
         Collator collator = Collator.getInstance(Locale.getDefault());
         Collections.sort(providers, (a, b) -> collator.compare(String.valueOf(a.loadLabel(pm)), String.valueOf(b.loadLabel(pm))));
         AtlasTheme.Palette palette = AtlasTheme.palette(this);
@@ -1832,7 +1848,8 @@ public final class HomeActivity extends Activity {
         content.setBackground(AtlasTheme.cardDrawable(this, palette.surface, 32, palette));
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.addView(label("Добавить виджет", 24, palette.text, true), new LinearLayout.LayoutParams(0, -2, 1));
+        String title = stackTarget == null ? "Добавить виджет" : "Добавить в стак";
+        titleRow.addView(label(title, 24, palette.text, true), new LinearLayout.LayoutParams(0, -2, 1));
         Dialog dialog = new Dialog(this);
         widgetPicker = dialog;
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -1855,26 +1872,31 @@ public final class HomeActivity extends Activity {
         WidgetGrid cells = widgetGrid();
         Bitmap[] previews = new Bitmap[providers.size()];
         BaseAdapter adapter = new BaseAdapter() {
-            @Override public int getCount() { return providers.size() + 5; }
+            @Override public int getCount() { return providers.size() + builtIns.length; }
             @Override public Object getItem(int position) { return position; }
             @Override public long getItemId(int position) { return position; }
             @Override public View getView(int position, View old, ViewGroup parent) {
-                if (position == 0) return widgetPreviewTile(clockPreview(), "Часы", "AtlasLauncher");
-                if (position == 1) return widgetPreviewTile(dockPreview(), "Док приложений", "AtlasLauncher");
-                if (position == 2) return widgetPreviewTile(volumePreview(), "Громкость", "AtlasLauncher");
-                if (position == 3) return widgetPreviewTile(connectivityPreview(), "Wi-Fi и Bluetooth", "AtlasLauncher");
-                if (position == 4) return widgetPreviewTile(textPreview(), "Текст", "AtlasLauncher");
-                AppWidgetProviderInfo provider = providers.get(position - 5);
+                if (position < builtIns.length) {
+                    switch (builtIns[position]) {
+                        case CLOCK_WIDGET_ID: return widgetPreviewTile(clockPreview(), "Часы", "AtlasLauncher");
+                        case DOCK_WIDGET_ID: return widgetPreviewTile(dockPreview(), "Док приложений", "AtlasLauncher");
+                        case VOLUME_WIDGET_ID: return widgetPreviewTile(volumePreview(), "Громкость", "AtlasLauncher");
+                        case CONNECTIVITY_WIDGET_ID: return widgetPreviewTile(connectivityPreview(), "Wi-Fi и Bluetooth", "AtlasLauncher");
+                        case TEXT_WIDGET_ID: return widgetPreviewTile(textPreview(), "Текст", "AtlasLauncher");
+                    }
+                }
+                int providerIndex = position - builtIns.length;
+                AppWidgetProviderInfo provider = providers.get(providerIndex);
                 ImageView image = new ImageView(HomeActivity.this);
                 image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                image.setImageBitmap(previews[position - 5]);
+                image.setImageBitmap(previews[providerIndex]);
                 String details = provider.provider.getPackageName();
                 try {
                     CharSequence appLabel = pm.getApplicationLabel(pm.getApplicationInfo(details, 0));
                     // The OneOS media widget app has an empty label.
                     if (!TextUtils.isEmpty(appLabel)) details = String.valueOf(appLabel);
                 } catch (PackageManager.NameNotFoundException ignored) { }
-                if (cells != null) {
+                if (cells != null && stackTarget == null) {
                     Point padding = widgetPaddingDp(provider);
                     int width = pxToDp(Math.max(provider.minWidth, provider.minResizeWidth)) + padding.x;
                     int height = pxToDp(Math.max(provider.minHeight, provider.minResizeHeight)) + padding.y;
@@ -1887,12 +1909,23 @@ public final class HomeActivity extends Activity {
         grid.setAdapter(adapter);
         grid.setOnItemClickListener((parent, view, position, id) -> {
             dialog.dismiss();
-            if (position == 0) addClockWidget();
-            else if (position == 1) addDockWidget();
-            else if (position == 2) addButtonsWidget(VOLUME_WIDGET_ID, 3, "Недостаточно места для громкости");
-            else if (position == 3) addButtonsWidget(CONNECTIVITY_WIDGET_ID, 4, "Недостаточно места для Wi-Fi и Bluetooth");
-            else if (position == 4) addButtonsWidget(TEXT_WIDGET_ID, 3, "Недостаточно места для текста");
-            else addProviderWidget(providers.get(position - 5));
+            if (position >= builtIns.length) {
+                addProviderWidget(providers.get(position - builtIns.length), stackTarget);
+                return;
+            }
+            switch (builtIns[position]) {
+                case CLOCK_WIDGET_ID: addClockWidget(stackTarget); break;
+                case DOCK_WIDGET_ID: addDockWidget(); break;
+                case VOLUME_WIDGET_ID:
+                    addButtonsWidget(VOLUME_WIDGET_ID, 3, "Недостаточно места для громкости", stackTarget);
+                    break;
+                case CONNECTIVITY_WIDGET_ID:
+                    addButtonsWidget(CONNECTIVITY_WIDGET_ID, 4, "Недостаточно места для Wi-Fi и Bluetooth", stackTarget);
+                    break;
+                case TEXT_WIDGET_ID:
+                    addButtonsWidget(TEXT_WIDGET_ID, 3, "Недостаточно места для текста", stackTarget);
+                    break;
+            }
         });
         // Preview images can be large bitmaps, so decode and downscale them off the UI thread.
         ExecutorService loader = Executors.newSingleThreadExecutor();
@@ -2114,7 +2147,8 @@ public final class HomeActivity extends Activity {
         return frame;
     }
 
-    private void addProviderWidget(AppWidgetProviderInfo provider) {
+    private void addProviderWidget(AppWidgetProviderInfo provider, WidgetPlacement stackTarget) {
+        pendingStackTargetId = stackTarget == null ? AppWidgetManager.INVALID_APPWIDGET_ID : stackTarget.id;
         pendingWidgetId = widgetHost.allocateAppWidgetId();
         if (widgetManager.bindAppWidgetIdIfAllowed(pendingWidgetId, provider.provider)) {
             configureWidget(provider);
@@ -2138,6 +2172,18 @@ public final class HomeActivity extends Activity {
         if (provider.configure == null) {
             finishAddingWidget();
             return;
+        }
+        WidgetPlacement target = pendingStackTarget();
+        if (target != null) {
+            Rect padding = AppWidgetHostView.getDefaultPaddingForWidget(this, provider.provider, null);
+            int width = Math.max(0, target.width - pxToDp(padding.left + padding.right));
+            int height = Math.max(0, target.height - pxToDp(padding.top + padding.bottom));
+            Bundle size = new Bundle();
+            size.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, width);
+            size.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, width);
+            size.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, height);
+            size.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, height);
+            widgetManager.updateAppWidgetOptions(pendingWidgetId, size);
         }
         try { startConfigureActivity(pendingWidgetId, provider.configure, CONFIGURE_WIDGET); }
         catch (ActivityNotFoundException | SecurityException e) { cancelPendingWidget(); Toast.makeText(this, "Настройка виджета недоступна", Toast.LENGTH_SHORT).show(); }
@@ -2187,13 +2233,20 @@ public final class HomeActivity extends Activity {
         }
     }
 
-    private void addClockWidget() {
+    private void addClockWidget(WidgetPlacement stackTarget) {
         WidgetGrid grid = widgetGrid();
         if (grid == null) return;
         int columns = Math.min(4, grid.columns);
         int rows = Math.min(2, grid.rows);
         WidgetPlacement placement = new WidgetPlacement(newBuiltInId(CLOCK_WIDGET_ID), 0, 0,
                 columns * grid.cellWidth, rows * grid.cellHeight);
+        if (stackTarget != null) {
+            if (addToStack(stackTarget, placement)) {
+                saveWidgets();
+                showWidgets();
+            }
+            return;
+        }
         compactClockWidget(placement, grid);
         columns = grid.span(placement.width, grid.cellWidth, grid.columns);
         Point slot = findGridSlot(grid, 0, 0, columns, rows, onPage(widgets, currentPage));
@@ -2247,16 +2300,23 @@ public final class HomeActivity extends Activity {
     }
 
     /** Adds a one-row built-in widget: volume, Wi-Fi/Bluetooth or text. */
-    private void addButtonsWidget(int kind, int columns, String noRoom) {
+    private void addButtonsWidget(int kind, int columns, String noRoom, WidgetPlacement stackTarget) {
         WidgetGrid grid = widgetGrid();
         if (grid == null) return;
+        WidgetPlacement placement = new WidgetPlacement(newBuiltInId(kind), 0, 0, 0, 0);
+        if (stackTarget != null) {
+            if (addToStack(stackTarget, placement)) {
+                saveWidgets();
+                showWidgets();
+            }
+            return;
+        }
         columns = Math.min(columns, grid.columns);
         Point slot = findGridSlot(grid, 0, 0, columns, 1, onPage(widgets, currentPage));
         if (slot == null) {
             Toast.makeText(this, noRoom, Toast.LENGTH_SHORT).show();
             return;
         }
-        WidgetPlacement placement = new WidgetPlacement(newBuiltInId(kind), 0, 0, 0, 0);
         setGridPlacement(placement, grid, slot, columns, 1);
         placement.page = currentPage;
         widgets.add(placement);
@@ -2270,6 +2330,25 @@ public final class HomeActivity extends Activity {
         if (info == null) { cancelPendingWidget(); return; }
         WidgetGrid grid = widgetGrid();
         if (grid == null) { widgetRow.post(this::finishAddingWidget); return; }
+        if (pendingStackTargetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            WidgetPlacement target = pendingStackTarget();
+            if (target == null || !fitsStack(target, info)) {
+                cancelPendingWidget();
+                Toast.makeText(this, "Виджет не помещается в стак", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            WidgetPlacement placement = new WidgetPlacement(pendingWidgetId, 0, 0, 0, 0);
+            placement.provider = info.provider.flattenToString();
+            if (!addToStack(target, placement)) {
+                cancelPendingWidget();
+                return;
+            }
+            pendingStackTargetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+            pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+            saveWidgets();
+            showWidgets();
+            return;
+        }
         Point padding = widgetPaddingDp(info);
         int widgetWidth = pxToDp(Math.max(info.minWidth, info.minResizeWidth)) + padding.x;
         int widgetHeight = pxToDp(Math.max(info.minHeight, info.minResizeHeight)) + padding.y;
@@ -2294,6 +2373,34 @@ public final class HomeActivity extends Activity {
     private void cancelPendingWidget() {
         if (pendingWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) widgetHost.deleteAppWidgetId(pendingWidgetId);
         pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+        pendingStackTargetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+    }
+
+    private WidgetPlacement pendingStackTarget() {
+        if (pendingStackTargetId == AppWidgetManager.INVALID_APPWIDGET_ID) return null;
+        return widgets.stream().filter(widget -> widget.id == pendingStackTargetId).findFirst().orElse(null);
+    }
+
+    private boolean fitsStack(WidgetPlacement target, AppWidgetProviderInfo info) {
+        Point minimum = minWidgetSizeDp(info);
+        return minimum.x <= target.width && minimum.y <= target.height;
+    }
+
+    private boolean addToStack(WidgetPlacement target, WidgetPlacement widget) {
+        if (!widgets.contains(target)) return false;
+        if (target.stack == null) target.stack = UUID.randomUUID().toString();
+        widget.stack = target.stack;
+        widget.copyPositionFrom(target);
+        List<WidgetPlacement> members = stackMembers(target);
+        widgets.add(widgets.indexOf(members.get(members.size() - 1)) + 1, widget);
+        for (WidgetPlacement member : members) member.stackActive = false;
+        widget.stackActive = true;
+        return true;
+    }
+
+    private List<WidgetPlacement> stackMembers(WidgetPlacement placement) {
+        if (placement.stack == null) return Collections.singletonList(placement);
+        return widgets.stream().filter(widget -> placement.stack.equals(widget.stack)).collect(Collectors.toList());
     }
 
     private void showWidgets() {
@@ -2340,30 +2447,24 @@ public final class HomeActivity extends Activity {
             prefs.edit().putBoolean(DOCK_WIDGET_MIGRATED, true).apply();
         }
         favoritePanel = null;
-        List<WidgetPlacement> occupied = new ArrayList<>();
+        Map<WidgetPlacement, AppWidgetProviderInfo> available = new HashMap<>();
         Iterator<WidgetPlacement> iterator = widgets.iterator();
         while (iterator.hasNext()) {
             WidgetPlacement placement = iterator.next();
-            int oldY = placement.y;
-            if (yShift != 0) placement.y = Math.max(0, oldY + yShift);
-            if (!multiplePages && placement.page != 0) {
-                changed |= placement.y != oldY;
+            if (yShift != 0) {
+                int shiftedY = Math.max(0, placement.y + yShift);
+                changed |= placement.y != shiftedY;
+                placement.y = shiftedY;
+            }
+            if (!multiplePages && placement.page != 0) continue;
+            if (placement.id == DOCK_WIDGET_ID || isBuiltIn(placement.id, CLOCK_WIDGET_ID)
+                    || isBuiltIn(placement.id, VOLUME_WIDGET_ID) || isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID)
+                    || isBuiltIn(placement.id, TEXT_WIDGET_ID)) {
+                available.put(placement, null);
                 continue;
             }
-            boolean clockWidget = isBuiltIn(placement.id, CLOCK_WIDGET_ID);
-            boolean dockWidget = placement.id == DOCK_WIDGET_ID;
-            boolean volumeWidget = isBuiltIn(placement.id, VOLUME_WIDGET_ID);
-            boolean connectivityWidget = isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID);
-            boolean textWidget = isBuiltIn(placement.id, TEXT_WIDGET_ID);
-            // A text widget takes the place of a row of buttons: one row and as little as one cell.
-            boolean buttonsWidget = volumeWidget || connectivityWidget || textWidget;
-            boolean builtIn = clockWidget || dockWidget || buttonsWidget;
-            AppWidgetProviderInfo info = builtIn ? null : fitFixedWidget(widgetManager.getAppWidgetInfo(placement.id));
-            if (!builtIn && info != null && placement.provider == null) {
-                placement.provider = info.provider.flattenToString();
-                changed = true;
-            }
-            if (!builtIn && info == null) {
+            AppWidgetProviderInfo info = fitFixedWidget(widgetManager.getAppWidgetInfo(placement.id));
+            if (info == null) {
                 int outcome = restoreOrKeepWidget(placement);
                 if (outcome < 0) {
                     widgetHost.deleteAppWidgetId(placement.id);
@@ -2376,22 +2477,47 @@ public final class HomeActivity extends Activity {
                 info = fitFixedWidget(widgetManager.getAppWidgetInfo(placement.id));
                 if (info == null) continue;
             }
+            if (placement.provider == null) {
+                placement.provider = info.provider.flattenToString();
+                changed = true;
+            }
+            available.put(placement, info);
+        }
+
+        Map<String, List<WidgetPlacement>> stacks = new HashMap<>();
+        for (WidgetPlacement placement : widgets) {
+            if (placement.stack != null)
+                stacks.computeIfAbsent(placement.stack, key -> new ArrayList<>()).add(placement);
+        }
+        for (List<WidgetPlacement> members : stacks.values()) changed |= normalizeStack(members);
+
+        Set<String> renderedStacks = new HashSet<>();
+        List<WidgetPlacement> occupied = new ArrayList<>();
+        for (WidgetPlacement entry : widgets) {
+            if (!available.containsKey(entry)) continue;
+            if (entry.stack != null && !renderedStacks.add(entry.stack)) continue;
+            List<WidgetPlacement> members = entry.stack == null ? Collections.singletonList(entry) : stacks.get(entry.stack);
+            List<WidgetPlacement> visible = members.stream().filter(available::containsKey).collect(Collectors.toList());
+            WidgetPlacement placement = visible.stream().filter(member -> member.stackActive).findFirst().orElse(entry);
+            AppWidgetProviderInfo info = available.get(placement);
+            boolean clockWidget = isBuiltIn(placement.id, CLOCK_WIDGET_ID);
+            boolean connectivityWidget = isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID);
             int availableWidth = grid.width;
             int availableHeight = grid.height;
             Point padding = info == null ? new Point(0, 0) : widgetPaddingDp(info);
-            int oldX = placement.x;
+            int oldX = placement.x, oldY = placement.y;
             int oldWidth = placement.width, oldHeight = placement.height;
             if (placement.width == 0 || placement.height == 0) {
                 placement.width = Math.min(availableWidth, clockWidget ? 4 * WIDGET_CELL_DP
-                        : dockWidget || volumeWidget || textWidget ? 3 * WIDGET_CELL_DP
                         : connectivityWidget ? 4 * WIDGET_CELL_DP
+                        : info == null ? 3 * WIDGET_CELL_DP
                         : pxToDp(Math.max(info.minWidth, info.minResizeWidth)) + padding.x);
                 placement.height = Math.min(availableHeight, clockWidget ? 2 * WIDGET_CELL_DP
-                        : dockWidget || buttonsWidget ? WIDGET_CELL_DP
+                        : info == null ? WIDGET_CELL_DP
                         : pxToDp(Math.max(info.minHeight, info.minResizeHeight)) + padding.y);
                 changed = true;
             }
-            if (clockWidget && placement.clockSize == 0) {
+            if (clockWidget && placement.clockSize == 0 && placement.stack == null) {
                 compactClockWidget(placement, grid);
                 changed = true;
             }
@@ -2401,11 +2527,15 @@ public final class HomeActivity extends Activity {
             placement.y = Math.max(0, Math.min(placement.y, availableHeight - placement.height));
             int fallbackX = placement.x, fallbackY = placement.y;
             int fallbackWidth = placement.width, fallbackHeight = placement.height;
-            Point minSize = info == null ? null : minWidgetSizeDp(info);
-            int minColumns = clockWidget || buttonsWidget ? 1 : dockWidget ? Math.min(2, grid.columns)
-                    : grid.span(minSize.x, grid.cellWidth, grid.columns);
-            int minRows = builtIn ? 1
-                    : grid.span(minSize.y, grid.cellHeight, grid.rows);
+            Point minSize = new Point();
+            for (WidgetPlacement member : visible) {
+                AppWidgetProviderInfo provider = available.get(member);
+                Point minimum = widgetMinimum(member, provider);
+                minSize.x = Math.max(minimum.x, minSize.x);
+                minSize.y = Math.max(minimum.y, minSize.y);
+            }
+            int minColumns = grid.span(minSize.x, grid.cellWidth, grid.columns);
+            int minRows = grid.span(minSize.y, grid.cellHeight, grid.rows);
             int columns = Math.max(minColumns, grid.span(placement.width, grid.cellWidth, grid.columns));
             int rows = Math.max(minRows, grid.span(placement.height, grid.cellHeight, grid.rows));
             Point slot = null;
@@ -2425,57 +2555,21 @@ public final class HomeActivity extends Activity {
             occupied.add(placement);
             if (placement.x != oldX || placement.y != oldY || placement.width != oldWidth || placement.height != oldHeight)
                 changed = true;
-            View hostView;
-            if (clockWidget) {
-                hostView = BuiltInWidgets.createClock(this, placement);
-                hostView.setTag(placement.id);
-            } else if (dockWidget) {
-                hostView = createDockWidget();
-            } else if (volumeWidget) {
-                hostView = BuiltInWidgets.createVolume(this, placement);
-                hostView.setTag(placement.id);
-            } else if (connectivityWidget) {
-                hostView = BuiltInWidgets.createConnectivity(this, placement);
-                hostView.setTag(placement.id);
-            } else if (textWidget) {
-                hostView = BuiltInWidgets.createText(this, placement);
-                hostView.setTag(placement.id);
-            } else {
-                AppWidgetHostView widgetView;
-                try {
-                    widgetView = widgetHost.createView(this, placement.id, info);
-                } catch (RuntimeException e) {
-                    // Views too large for a binder transaction would crash every start. The host has
-                    // already registered the empty view, so the widget's next full update fills it.
-                    Log.w("AtlasLauncher", "Cannot load widget " + placement.id, e);
-                    widgetView = createdWidgetView;
-                }
-                widgetView.setAppWidget(placement.id, info);
-                hostView = widgetView;
-            }
-            FrameLayout container = isMediaWidget(info)
-                    ? new TapFrame(this, event -> {
-                        if (!editingWidgets && touchesSourceSwitch(hostView, event)) showSourceList(hostView);
-                    })
-                    : new FrameLayout(this);
-            FrameLayout.LayoutParams hostParams = new FrameLayout.LayoutParams(-1, -1);
-            if (dockWidget || buttonsWidget) {
-                // Inset the dock and the buttons like AppWidgetHostView insets regular widgets.
-                Rect inset = dockInset();
-                hostParams.setMargins(inset.left, inset.top, inset.right, inset.bottom);
-            }
-            container.addView(hostView, hostParams);
+            for (WidgetPlacement member : members) changed |= member.copyPositionFrom(placement);
+            FrameLayout container = !editingWidgets && visible.size() > 1
+                    ? createStackView(members, visible, placement, available)
+                    : createWidgetContainer(placement, info);
             container.setTag(placement);
             if (widgetsHidden && !placement.pinned) {
                 container.setAlpha(0);
                 container.setVisibility(View.INVISIBLE);
             }
-            if (editingWidgets) addWidgetEditControls(container, hostView, placement, info);
+            if (editingWidgets)
+                addWidgetEditControls(container, container.getChildAt(0), placement, info, members, visible, minSize);
             FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(placement.width), dp(placement.height));
             params.leftMargin = dp(placement.x);
             params.topMargin = dp(placement.y);
             pages.get(placement.page).addView(container, params);
-            if (hostView instanceof AppWidgetHostView) updateWidgetSize((AppWidgetHostView) hostView, placement);
         }
         if (changed) saveWidgets();
         if (editingWidgets) for (int i = 0; i < pages.size(); i++) {
@@ -2489,6 +2583,115 @@ public final class HomeActivity extends Activity {
         }
         updateIndicator(false);
         if (backdropSlide == null || !backdropSlide.isRunning()) showBackdrop(currentPage);
+    }
+
+    private Point widgetMinimum(WidgetPlacement placement, AppWidgetProviderInfo info) {
+        return info == null ? new Point(placement.id == DOCK_WIDGET_ID ? 2 * WIDGET_CELL_DP : WIDGET_CELL_DP,
+                WIDGET_CELL_DP) : minWidgetSizeDp(info);
+    }
+
+    private static boolean normalizeStack(List<WidgetPlacement> members) {
+        if (members.isEmpty()) return false;
+        if (members.size() == 1) {
+            WidgetPlacement widget = members.get(0);
+            widget.stack = null;
+            widget.stackActive = false;
+            return true;
+        }
+        WidgetPlacement selected = members.stream().filter(widget -> widget.stackActive)
+                .findFirst().orElse(members.get(0));
+        boolean changed = false;
+        for (WidgetPlacement widget : members) {
+            changed |= widget.stackActive != (widget == selected);
+            widget.stackActive = widget == selected;
+        }
+        return changed;
+    }
+
+    private FrameLayout createWidgetContainer(WidgetPlacement placement, AppWidgetProviderInfo info) {
+        View hostView;
+        boolean inset = info == null && !isBuiltIn(placement.id, CLOCK_WIDGET_ID);
+        if (isBuiltIn(placement.id, CLOCK_WIDGET_ID)) {
+            hostView = BuiltInWidgets.createClock(this, placement);
+        } else if (placement.id == DOCK_WIDGET_ID) {
+            hostView = createDockWidget();
+        } else if (isBuiltIn(placement.id, VOLUME_WIDGET_ID)) {
+            hostView = BuiltInWidgets.createVolume(this, placement);
+        } else if (isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID)) {
+            hostView = BuiltInWidgets.createConnectivity(this, placement);
+        } else if (isBuiltIn(placement.id, TEXT_WIDGET_ID)) {
+            hostView = BuiltInWidgets.createText(this, placement);
+        } else {
+            AppWidgetHostView widgetView;
+            try {
+                widgetView = widgetHost.createView(this, placement.id, info);
+            } catch (RuntimeException e) {
+                // The host has already registered the empty view; the next full update fills it.
+                Log.w("AtlasLauncher", "Cannot load widget " + placement.id, e);
+                widgetView = createdWidgetView;
+            }
+            widgetView.setAppWidget(placement.id, info);
+            hostView = widgetView;
+        }
+        if (info == null && placement.id != DOCK_WIDGET_ID) hostView.setTag(placement.id);
+        FrameLayout container = isMediaWidget(info)
+                ? new TapFrame(this, event -> {
+                    if (!editingWidgets && touchesSourceSwitch(hostView, event)) showSourceList(hostView);
+                })
+                : new FrameLayout(this);
+        FrameLayout.LayoutParams hostParams = new FrameLayout.LayoutParams(-1, -1);
+        if (inset) {
+            Rect padding = dockInset();
+            hostParams.setMargins(padding.left, padding.top, padding.right, padding.bottom);
+        }
+        container.addView(hostView, hostParams);
+        if (hostView instanceof AppWidgetHostView) updateWidgetSize((AppWidgetHostView) hostView, placement);
+        return container;
+    }
+
+    private WidgetStackView createStackView(List<WidgetPlacement> members, List<WidgetPlacement> visible,
+                                            WidgetPlacement active,
+                                            Map<WidgetPlacement, AppWidgetProviderInfo> available) {
+        List<View> cards = new ArrayList<>();
+        List<View> dots = new ArrayList<>();
+        int[] selected = {visible.indexOf(active)};
+        WidgetStackView stack = new WidgetStackView(this, direction -> {
+            int next = Math.floorMod(selected[0] + direction, cards.size());
+            cards.get(selected[0]).setVisibility(View.GONE);
+            dots.get(selected[0]).setAlpha(0.45f);
+            selected[0] = next;
+            cards.get(next).setVisibility(View.VISIBLE);
+            dots.get(next).setAlpha(1f);
+            selectStackWidget(members, visible.get(next));
+        });
+        LinearLayout indicator = new LinearLayout(this);
+        indicator.setOrientation(LinearLayout.VERTICAL);
+        indicator.setPadding(dp(3), dp(3), dp(3), dp(3));
+        indicator.setBackground(round(0x77000000, Color.TRANSPARENT, 6));
+        indicator.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        for (int i = 0; i < visible.size(); i++) {
+            WidgetPlacement widget = visible.get(i);
+            View card = createWidgetContainer(widget, available.get(widget));
+            card.setVisibility(i == selected[0] ? View.VISIBLE : View.GONE);
+            stack.addView(card, new FrameLayout.LayoutParams(-1, -1));
+            cards.add(card);
+            View dot = new View(this);
+            dot.setBackground(round(Color.WHITE, Color.TRANSPARENT, 2));
+            dot.setAlpha(i == selected[0] ? 1f : 0.45f);
+            LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(4), dp(4));
+            dotParams.setMargins(0, dp(2), 0, dp(2));
+            indicator.addView(dot, dotParams);
+            dots.add(dot);
+        }
+        FrameLayout.LayoutParams indicatorParams = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        indicatorParams.setMarginEnd(dp(6));
+        stack.addView(indicator, indicatorParams);
+        return stack;
+    }
+
+    private void selectStackWidget(List<WidgetPlacement> members, WidgetPlacement selected) {
+        for (WidgetPlacement member : members) member.stackActive = member == selected;
+        saveWidgets();
     }
 
     private int pageCount() {
@@ -2575,11 +2778,11 @@ public final class HomeActivity extends Activity {
     }
 
     /** Moves a dragged widget to another page: the pages slide, the widget stays under the finger. */
-    private void moveWhileDragging(View container, WidgetPlacement placement, int page) {
+    private void moveWhileDragging(View container, WidgetPlacement placement, List<WidgetPlacement> members, int page) {
         if (page < 0 || page >= pages.size()) return;
         // One empty page is enough to move to: going from one to another would keep adding pages.
-        if (onPage(widgets, currentPage).stream().allMatch(other -> other == placement)
-                && onPage(widgets, page).stream().allMatch(other -> other == placement)) return;
+        if (onPage(widgets, currentPage).stream().allMatch(members::contains)
+                && onPage(widgets, page).stream().allMatch(members::contains)) return;
         // The page the widget leaves slides away with it inside; the widget slides back by as much.
         container.animate().translationX(container.getTranslationX() + (page - currentPage) * widgetRow.getWidth())
                 .setDuration(PAGE_SNAP_MS).start();
@@ -3120,54 +3323,118 @@ public final class HomeActivity extends Activity {
         return b;
     }
 
-    private void addWidgetEditControls(FrameLayout container, View hostView,
-                                       WidgetPlacement placement, AppWidgetProviderInfo info) {
-        container.setForeground(round(Color.TRANSPARENT, ACCENT, 12));
-        View dragSurface = new View(this);
-        String title = isBuiltIn(placement.id, CLOCK_WIDGET_ID) ? "часы" : placement.id == DOCK_WIDGET_ID
+    private String widgetTitle(WidgetPlacement placement, AppWidgetProviderInfo info) {
+        return isBuiltIn(placement.id, CLOCK_WIDGET_ID) ? "часы" : placement.id == DOCK_WIDGET_ID
                 ? "док приложений" : isBuiltIn(placement.id, VOLUME_WIDGET_ID) ? "громкость"
                 : isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID) ? "Wi-Fi и Bluetooth"
                 : isBuiltIn(placement.id, TEXT_WIDGET_ID) ? "текст"
-                : String.valueOf(info.loadLabel(getPackageManager()));
-        dragSurface.setContentDescription("Перетащить " + title);
-        dragSurface.setOnTouchListener(widgetTouch(container, hostView, placement, info, false));
-        container.addView(dragSurface, new FrameLayout.LayoutParams(-1, -1));
+                : info == null ? "виджет" : String.valueOf(info.loadLabel(getPackageManager()));
+    }
+
+    private void openWidgetSettings(WidgetPlacement placement) {
+        if (isBuiltIn(placement.id, CLOCK_WIDGET_ID))
+            SettingsActivity.open(this, SettingsActivity.PAGE_CLOCK, placement.id);
+        else if (isBuiltIn(placement.id, VOLUME_WIDGET_ID))
+            SettingsActivity.open(this, SettingsActivity.PAGE_VOLUME, placement.id);
+        else if (isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID))
+            SettingsActivity.open(this, SettingsActivity.PAGE_CONNECTIVITY, placement.id);
+        else if (isBuiltIn(placement.id, TEXT_WIDGET_ID))
+            SettingsActivity.open(this, SettingsActivity.PAGE_TEXT, placement.id);
+        else reconfigureWidget(placement);
+    }
+
+    private void showWidgetEditMenu(View anchor, WidgetPlacement placement, AppWidgetProviderInfo info,
+                                    List<WidgetPlacement> members, List<WidgetPlacement> visible) {
+        PopupMenu menu = new PopupMenu(this, anchor);
         if (info == null || info.configure != null) {
-            Button settings = button("⚙");
-            settings.setContentDescription("Настроить " + title);
-            settings.setOnClickListener(v -> {
-                if (isBuiltIn(placement.id, CLOCK_WIDGET_ID)) SettingsActivity.open(this, SettingsActivity.PAGE_CLOCK, placement.id);
-                else if (placement.id == DOCK_WIDGET_ID) SettingsActivity.open(this, SettingsActivity.PAGE_DOCK);
-                else if (isBuiltIn(placement.id, VOLUME_WIDGET_ID)) SettingsActivity.open(this, SettingsActivity.PAGE_VOLUME, placement.id);
-                else if (isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID))
-                    SettingsActivity.open(this, SettingsActivity.PAGE_CONNECTIVITY, placement.id);
-                else if (isBuiltIn(placement.id, TEXT_WIDGET_ID)) SettingsActivity.open(this, SettingsActivity.PAGE_TEXT, placement.id);
-                else reconfigureWidget(placement);
+            menu.getMenu().add("Настроить").setOnMenuItemClickListener(item -> {
+                openWidgetSettings(placement);
+                return true;
             });
-            container.addView(settings, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.LEFT));
         }
+        menu.getMenu().add("Добавить в стак").setOnMenuItemClickListener(item -> {
+            chooseWidget(placement);
+            return true;
+        });
+        if (visible.size() > 1) {
+            menu.getMenu().add("Виджеты в стаке").setOnMenuItemClickListener(item -> {
+                chooseStackWidget(members, visible, placement);
+                return true;
+            });
+        }
+        int index = members.indexOf(placement);
+        if (index > 0) addReorderAction(menu, "Выше в стаке", placement, members.get(index - 1));
+        if (index + 1 < members.size())
+            addReorderAction(menu, "Ниже в стаке", placement, members.get(index + 1));
+        menu.show();
+    }
+
+    private void chooseStackWidget(List<WidgetPlacement> members, List<WidgetPlacement> visible,
+                                   WidgetPlacement current) {
+        CharSequence[] titles = visible.stream().map(widget -> {
+            AppWidgetProviderInfo info = widget.id < 0 ? null : widgetManager.getAppWidgetInfo(widget.id);
+            return widgetTitle(widget, info);
+        }).toArray(CharSequence[]::new);
+        new AlertDialog.Builder(this).setTitle("Виджеты в стаке")
+                .setSingleChoiceItems(titles, visible.indexOf(current), (dialog, index) -> {
+                    dialog.dismiss();
+                    selectStackWidget(members, visible.get(index));
+                    showWidgets();
+                }).show();
+    }
+
+    private void addReorderAction(PopupMenu menu, String title, WidgetPlacement placement, WidgetPlacement neighbor) {
+        menu.getMenu().add(title).setOnMenuItemClickListener(item -> {
+            Collections.swap(widgets, widgets.indexOf(placement), widgets.indexOf(neighbor));
+            selectStackWidget(stackMembers(placement), placement);
+            showWidgets();
+            return true;
+        });
+    }
+
+    private void addWidgetEditControls(FrameLayout container, View hostView, WidgetPlacement placement,
+                                       AppWidgetProviderInfo info, List<WidgetPlacement> members,
+                                       List<WidgetPlacement> visible, Point minSize) {
+        container.setForeground(round(Color.TRANSPARENT, ACCENT, 12));
+        String title = widgetTitle(placement, info);
+        String layoutTitle = placement.stack == null ? title : "стак";
+        View dragSurface = new View(this);
+        dragSurface.setContentDescription("Перетащить " + layoutTitle);
+        dragSurface.setOnTouchListener(widgetTouch(container, hostView, placement, members, minSize, false));
+        container.addView(dragSurface, new FrameLayout.LayoutParams(-1, -1));
+        Button settings = button("⚙");
+        if (placement.id == DOCK_WIDGET_ID) {
+            settings.setContentDescription("Настроить " + title);
+            settings.setOnClickListener(v -> SettingsActivity.open(this, SettingsActivity.PAGE_DOCK));
+        } else {
+            settings.setContentDescription("Действия: " + title);
+            settings.setOnClickListener(v -> showWidgetEditMenu(v, placement, info, members, visible));
+        }
+        container.addView(settings, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.LEFT));
         Button delete = button("×");
         delete.setContentDescription("Удалить " + title);
         delete.setOnClickListener(v -> {
             widgets.remove(placement);
             if (info != null) widgetHost.deleteAppWidgetId(placement.id);
+            if (placement.stack != null) normalizeStack(stackMembers(placement));
             saveWidgets();
             showWidgets();
         });
         container.addView(delete, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.RIGHT));
         Button resize = button("↘");
-        resize.setContentDescription("Изменить размер " + title);
-        resize.setOnTouchListener(widgetTouch(container, hostView, placement, info, true));
+        resize.setContentDescription("Изменить размер: " + layoutTitle);
+        resize.setOnTouchListener(widgetTouch(container, hostView, placement, members, minSize, true));
         container.addView(resize, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.RIGHT));
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (prefs.getBoolean(HIDE_BY_DOUBLE_TAP, false) || prefs.getBoolean(HIDE_BY_PANEL_HOME, false)) {
             ImageView pin = new ImageView(this);
             pin.setImageResource(R.drawable.ic_pin);
             pin.setScaleType(ImageView.ScaleType.CENTER);
-            pin.setContentDescription((placement.pinned ? "Открепить " : "Закрепить ") + title);
+            pin.setContentDescription((placement.pinned ? "Открепить " : "Закрепить ") + layoutTitle);
             pin.setBackground(round(placement.pinned ? ACCENT : SURFACE_RAISED, Color.TRANSPARENT, 16));
             pin.setOnClickListener(v -> {
-                placement.pinned = !placement.pinned;
+                boolean pinned = !placement.pinned;
+                for (WidgetPlacement member : members) member.pinned = pinned;
                 saveWidgets();
                 showWidgets();
             });
@@ -3176,11 +3443,8 @@ public final class HomeActivity extends Activity {
     }
 
     private View.OnTouchListener widgetTouch(FrameLayout container, View hostView,
-                                             WidgetPlacement placement,
-                                             AppWidgetProviderInfo info, boolean resizing) {
-        Point minSize = info == null ? null : minWidgetSizeDp(info);
-        int minWidth = info == null ? (placement.id == DOCK_WIDGET_ID ? 2 : 1) * WIDGET_CELL_DP : minSize.x;
-        int minHeight = info == null ? WIDGET_CELL_DP : minSize.y;
+                                             WidgetPlacement placement, List<WidgetPlacement> members,
+                                             Point minSize, boolean resizing) {
         return new View.OnTouchListener() {
             float startX;
             float startY;
@@ -3195,7 +3459,7 @@ public final class HomeActivity extends Activity {
             final Runnable edgeMove = new Runnable() {
                 @Override public void run() {
                     movedPage |= currentPage + edgeDirection >= 0;
-                    moveWhileDragging(container, placement, currentPage + edgeDirection);
+                    moveWhileDragging(container, placement, members, currentPage + edgeDirection);
                     widgetRow.postDelayed(this, PAGE_EDGE_REPEAT_MS);
                 }
             };
@@ -3223,8 +3487,8 @@ public final class HomeActivity extends Activity {
                     int areaWidth = pxToDp(widgetRow.getWidth());
                     int areaHeight = pxToDp(widgetRow.getHeight() - widgetRow.getPaddingTop());
                     if (resizing) {
-                        placement.width = Math.min(areaWidth - placement.x, Math.max(minWidth, originalWidth + dx));
-                        placement.height = Math.min(areaHeight - placement.y, Math.max(minHeight, originalHeight + dy));
+                        placement.width = Math.min(areaWidth - placement.x, Math.max(minSize.x, originalWidth + dx));
+                        placement.height = Math.min(areaHeight - placement.y, Math.max(minSize.y, originalHeight + dy));
                     } else {
                         placement.x = Math.max(0, Math.min(areaWidth - placement.width, originalX + dx));
                         placement.y = Math.max(0, Math.min(areaHeight - placement.height, originalY + dy));
@@ -3282,6 +3546,12 @@ public final class HomeActivity extends Activity {
                         placement.height = target.height;
                         if (isBuiltIn(placement.id, CLOCK_WIDGET_ID) && resizing)
                             placement.clockSize = Math.max(28, Math.round((float) originalClockSize * placement.width / originalWidth));
+                        for (WidgetPlacement member : members) {
+                            if (member == placement) continue;
+                            if (resizing && isBuiltIn(member.id, CLOCK_WIDGET_ID))
+                                member.clockSize = Math.max(28, Math.round((float) member.clockSize * placement.width / originalWidth));
+                            member.copyPositionFrom(placement);
+                        }
                         saveWidgets();
                     }
                     if (isBuiltIn(placement.id, CLOCK_WIDGET_ID) && resizing) {
@@ -3299,7 +3569,7 @@ public final class HomeActivity extends Activity {
                     }
                     ((View) container.getParent()).setTranslationZ(0);
                     // The widget belongs to the page it was dropped on; views are rebuilt once this touch is over.
-                    if (movedPage) widgetRow.post(HomeActivity.this::showWidgets);
+                    if (movedPage || resizing && members.size() > 1) widgetRow.post(HomeActivity.this::showWidgets);
                     return true;
                 }
                 return true;
@@ -3308,15 +3578,15 @@ public final class HomeActivity extends Activity {
             // The grid position the widget takes on release, or null when it returns to its original place.
             private WidgetPlacement snappedPlacement(WidgetGrid grid) {
                 List<WidgetPlacement> occupied = onPage(widgets, placement.page);
-                occupied.remove(placement);
+                occupied.removeAll(members);
                 int columns = resizing ? grid.nearestSpan(placement.width, grid.cellWidth, grid.columns)
                         : grid.span(placement.width, grid.cellWidth, grid.columns);
                 int rows = resizing ? grid.nearestSpan(placement.height, grid.cellHeight, grid.rows)
                         : grid.span(placement.height, grid.cellHeight, grid.rows);
                 Point slot;
                 if (resizing) {
-                    columns = Math.max(columns, grid.span(minWidth, grid.cellWidth, grid.columns));
-                    rows = Math.max(rows, grid.span(minHeight, grid.cellHeight, grid.rows));
+                    columns = Math.max(columns, grid.span(minSize.x, grid.cellWidth, grid.columns));
+                    rows = Math.max(rows, grid.span(minSize.y, grid.cellHeight, grid.rows));
                     int column = originalX / grid.cellWidth;
                     int row = originalY / grid.cellHeight;
                     slot = column + columns <= grid.columns && row + rows <= grid.rows &&
@@ -3347,6 +3617,11 @@ public final class HomeActivity extends Activity {
                     placement.clockSize = item.optInt("clockSize", 0);
                     placement.page = item.optInt("page", 0);
                     placement.pinned = item.optBoolean("pinned", false);
+                    Object stack = item.opt("stack");
+                    if (placement.id != DOCK_WIDGET_ID && stack instanceof String && !((String) stack).isEmpty()) {
+                        placement.stack = (String) stack;
+                        placement.stackActive = item.optBoolean("stackActive", false);
+                    }
                     String provider = item.optString("provider", "");
                     if (!provider.isEmpty()) placement.provider = provider;
                     widgets.add(placement);
@@ -3394,6 +3669,10 @@ public final class HomeActivity extends Activity {
                 item.put("height", widget.height);
                 item.put("page", widget.page);
                 if (widget.pinned) item.put("pinned", true);
+                if (widget.stack != null) {
+                    item.put("stack", widget.stack);
+                    if (widget.stackActive) item.put("stackActive", true);
+                }
                 if (isBuiltIn(widget.id, CLOCK_WIDGET_ID)) item.put("clockSize", widget.clockSize);
                 if (widget.id >= 0) {
                     if (widget.provider == null) {
@@ -3655,6 +3934,9 @@ public final class HomeActivity extends Activity {
         int page;
         // Stays in view while the other widgets are hidden.
         boolean pinned;
+        // A stack's position belongs to the whole group. Its active marker follows the widget across a rebind.
+        String stack;
+        boolean stackActive;
         // Flattened AppWidgetProvider ComponentName so disabled/re-enabled widgets can be rebound.
         String provider;
         // Transient: previous appWidgetId after automatic rebind, forwarded once via widget options.
@@ -3666,6 +3948,18 @@ public final class HomeActivity extends Activity {
             this.y = y;
             this.width = width;
             this.height = height;
+        }
+
+        boolean copyPositionFrom(WidgetPlacement source) {
+            boolean changed = x != source.x || y != source.y || width != source.width || height != source.height
+                    || page != source.page || pinned != source.pinned;
+            x = source.x;
+            y = source.y;
+            width = source.width;
+            height = source.height;
+            page = source.page;
+            pinned = source.pinned;
+            return changed;
         }
     }
 
