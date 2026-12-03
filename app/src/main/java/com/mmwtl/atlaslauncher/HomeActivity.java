@@ -25,6 +25,7 @@ import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.util.Log;
@@ -146,6 +147,9 @@ public final class HomeActivity extends Activity {
     static final String FAVORITES = "favorites";
     static final String WIDGETS = "widgets";
     static final String WIDGET_PADDING_MIGRATED = "widget_padding_migrated";
+    static final String WAS_DEFAULT_HOME = "was_default_home";
+    // Passed via AppWidgetManager.updateAppWidgetOptions when a widget is rebound after pm disable-user/enable.
+    static final String EXTRA_RESTORED_FROM_ID = "atlas_restored_from_id";
     static final String WIDGET_SIDE_MARGIN = "widget_side_margin";
     // Physical pixels, like CLIMATE_PANEL_PX.
     static final String WIDGET_BOTTOM_MARGIN = "widget_bottom_margin";
@@ -396,6 +400,8 @@ public final class HomeActivity extends Activity {
             applyClusterBrightness();
         }
     };
+    private LinearLayout recoveryBanner;
+    private boolean recoveryBannerDismissed;
     private final Runnable renderWidgets = this::showWidgets;
     private final Runnable slideshowStep = () -> advanceSlideshow(true);
     private final Runnable editByPress = this::startEditingByPress;
@@ -474,9 +480,17 @@ public final class HomeActivity extends Activity {
         @Override public void onReceive(Context context, Intent intent) {
             fixedLayouts.clear();
             loadApps();
-            // An uninstalled provider's widget ID is gone; drop its stale view and placement.
-            if (Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())
-                    && !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) scheduleShowWidgets();
+            String action = intent == null ? null : intent.getAction();
+            String changedPkg = intent != null && intent.getData() != null
+                    ? intent.getData().getSchemeSpecificPart() : null;
+            // Rebuild widgets when an uninstalled/disabled/re-enabled package affects a placed widget.
+            if ((Intent.ACTION_PACKAGE_REMOVED.equals(action)
+                    && !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false))
+                    || ((Intent.ACTION_PACKAGE_CHANGED.equals(action)
+                            || Intent.ACTION_PACKAGE_ADDED.equals(action))
+                            && affectsExternalWidgets(changedPkg))) {
+                scheduleShowWidgets();
+            }
         }
     };
 
@@ -636,6 +650,7 @@ public final class HomeActivity extends Activity {
         // Location access, which the network name needs, may have been granted or switched meanwhile.
         updateDesktopConnectivity();
         applyClimatePanel();
+        updateRecoveryBanner();
         // Like Launcher3: OneOS LifeControlService starts its last boot stage (hvac, settings, gesture and
         // other OEM services, night mode) only on this broadcast from the first resume of HOME.
         if (startupPending) {
@@ -915,6 +930,16 @@ public final class HomeActivity extends Activity {
         LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(dp(76), dp(76));
         editParams.setMargins(dp(8), 0, 0, 0);
         widgetControls.addView(done, editParams);
+
+        recoveryBanner = new LinearLayout(this);
+        recoveryBanner.setOrientation(LinearLayout.HORIZONTAL);
+        recoveryBanner.setGravity(Gravity.CENTER_VERTICAL);
+        recoveryBanner.setPadding(dp(16), dp(10), dp(12), dp(10));
+        recoveryBanner.setBackground(round(SURFACE, ACCENT, 18));
+        recoveryBanner.setVisibility(View.GONE);
+        FrameLayout.LayoutParams bannerParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        bannerParams.setMargins(dp(20), dp(18), dp(20), 0);
+        content.addView(recoveryBanner, bannerParams);
 
     }
 
@@ -1448,6 +1473,7 @@ public final class HomeActivity extends Activity {
         if (editing && widgetsHidden) setWidgetsHidden(false);
         widgetControls.setVisibility(editing ? View.VISIBLE : View.GONE);
         settingsButton.setVisibility(editing ? View.VISIBLE : View.GONE);
+        updateRecoveryBanner();
         showWidgets();
     }
 
@@ -2257,6 +2283,7 @@ public final class HomeActivity extends Activity {
         }
         setGridPlacement(placement, grid, slot, columns, rows);
         placement.page = currentPage;
+        placement.provider = info.provider.flattenToString();
         widgets.add(placement);
         pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
         saveWidgets();
@@ -2331,11 +2358,22 @@ public final class HomeActivity extends Activity {
             boolean buttonsWidget = volumeWidget || connectivityWidget || textWidget;
             boolean builtIn = clockWidget || dockWidget || buttonsWidget;
             AppWidgetProviderInfo info = builtIn ? null : fitFixedWidget(widgetManager.getAppWidgetInfo(placement.id));
-            if (!builtIn && info == null) {
-                widgetHost.deleteAppWidgetId(placement.id);
-                iterator.remove();
+            if (!builtIn && info != null && placement.provider == null) {
+                placement.provider = info.provider.flattenToString();
                 changed = true;
-                continue;
+            }
+            if (!builtIn && info == null) {
+                int outcome = restoreOrKeepWidget(placement);
+                if (outcome < 0) {
+                    widgetHost.deleteAppWidgetId(placement.id);
+                    iterator.remove();
+                    changed = true;
+                    continue;
+                }
+                if (outcome == 0) continue;
+                changed = true;
+                info = fitFixedWidget(widgetManager.getAppWidgetInfo(placement.id));
+                if (info == null) continue;
             }
             int availableWidth = grid.width;
             int availableHeight = grid.height;
@@ -2945,10 +2983,135 @@ public final class HomeActivity extends Activity {
     @SuppressWarnings("deprecation")
     private void updateWidgetSize(AppWidgetHostView hostView, WidgetPlacement placement) {
         hostView.updateAppWidgetSize(null, placement.width, placement.height, placement.width, placement.height);
-        Bundle themeOptions = ThemeProvider.widgetOptions(this);
-        if (!ThemeProvider.hasSameOptions(widgetManager.getAppWidgetOptions(placement.id), themeOptions)) {
-            hostView.updateAppWidgetOptions(themeOptions);
+        Bundle options = new Bundle(ThemeProvider.widgetOptions(this));
+        if (placement.restoredFromId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            options.putInt(EXTRA_RESTORED_FROM_ID, placement.restoredFromId);
+            placement.restoredFromId = AppWidgetManager.INVALID_APPWIDGET_ID;
+            hostView.updateAppWidgetOptions(options);
+        } else if (!ThemeProvider.hasSameOptions(widgetManager.getAppWidgetOptions(placement.id), options)) {
+            hostView.updateAppWidgetOptions(options);
         }
+    }
+
+    /**
+     * Handles an unbound external widget placement (e.g. after pm disable-user / pm enable):
+     * returns -1 to delete (package uninstalled or unknown provider), 0 to keep hidden while disabled
+     * or waiting for bind permission, or 1 when rebound to a new appWidgetId.
+     */
+    private int restoreOrKeepWidget(WidgetPlacement placement) {
+        if (placement.provider == null || placement.provider.isEmpty()) return -1;
+        ComponentName component = ComponentName.unflattenFromString(placement.provider);
+        if (component == null) return -1;
+        ApplicationInfo appInfo;
+        try {
+            appInfo = getPackageManager().getApplicationInfo(
+                    component.getPackageName(), PackageManager.MATCH_DISABLED_COMPONENTS);
+        } catch (PackageManager.NameNotFoundException e) {
+            return -1;
+        }
+        if (!appInfo.enabled) return 0;
+        if (!hasInstalledProvider(component)) return 0;
+        int newId = widgetHost.allocateAppWidgetId();
+        if (!widgetManager.bindAppWidgetIdIfAllowed(newId, component)) {
+            widgetHost.deleteAppWidgetId(newId);
+            return 0;
+        }
+        int oldId = placement.id;
+        widgetHost.deleteAppWidgetId(oldId);
+        placement.id = newId;
+        placement.restoredFromId = oldId;
+        return 1;
+    }
+
+    private boolean hasInstalledProvider(ComponentName component) {
+        for (AppWidgetProviderInfo provider : widgetManager.getInstalledProviders()) {
+            if (component.equals(provider.provider)) return true;
+        }
+        return false;
+    }
+
+    private boolean affectsExternalWidgets(String changedPkg) {
+        for (WidgetPlacement w : widgets) {
+            if (w.id < 0) continue;
+            if (widgetManager.getAppWidgetInfo(w.id) == null) return true;
+            if (changedPkg != null && w.provider != null) {
+                ComponentName cn = ComponentName.unflattenFromString(w.provider);
+                if (cn != null && changedPkg.equals(cn.getPackageName())) return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isDefaultHome() {
+        ResolveInfo home = getPackageManager().resolveActivity(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY);
+        return home != null && home.activityInfo != null && getPackageName().equals(home.activityInfo.packageName);
+    }
+
+    private void updateRecoveryBanner() {
+        if (recoveryBanner == null) return;
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        boolean defaultHome = isDefaultHome();
+        if (defaultHome && !prefs.getBoolean(WAS_DEFAULT_HOME, false)) {
+            prefs.edit().putBoolean(WAS_DEFAULT_HOME, true).apply();
+        }
+        boolean lostHome = prefs.getBoolean(WAS_DEFAULT_HOME, false) && !defaultHome;
+        boolean redirectWanted = prefs.getBoolean(StockHomeRedirectService.ENABLED, false)
+                || prefs.getBoolean(StockHomeRedirectService.ALL_APPS_ENABLED, false);
+        boolean lostRedirect = redirectWanted && !StockHomeRedirectService.isActive(this);
+        if ((!lostHome && !lostRedirect) || editingWidgets || recoveryBannerDismissed) {
+            recoveryBanner.setVisibility(View.GONE);
+            return;
+        }
+        recoveryBanner.removeAllViews();
+        TextView msg = label("Восстановите права:", 14, TEXT, true);
+        LinearLayout.LayoutParams msgParams = new LinearLayout.LayoutParams(-2, -2);
+        msgParams.rightMargin = dp(10);
+        recoveryBanner.addView(msg, msgParams);
+        if (lostHome) {
+            recoveryBanner.addView(recoveryActionButton("Домашний экран ↗", () -> {
+                try { startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)); }
+                catch (ActivityNotFoundException e) { Toast.makeText(this, "Настройки HOME недоступны", Toast.LENGTH_SHORT).show(); }
+            }));
+        }
+        if (lostRedirect) {
+            recoveryBanner.addView(recoveryActionButton("Спецвозможности ↗", () -> {
+                try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+                catch (ActivityNotFoundException e) { Toast.makeText(this, "Спецвозможности недоступны", Toast.LENGTH_SHORT).show(); }
+            }));
+        }
+        Button close = new Button(this);
+        close.setText("×");
+        close.setTextColor(MUTED);
+        close.setBackground(null);
+        close.setTextSize(18);
+        close.setPadding(dp(10), 0, dp(4), 0);
+        close.setMinimumWidth(0);
+        close.setMinWidth(0);
+        close.setMinimumHeight(dp(40));
+        close.setOnClickListener(v -> {
+            recoveryBannerDismissed = true;
+            recoveryBanner.setVisibility(View.GONE);
+        });
+        recoveryBanner.addView(close, new LinearLayout.LayoutParams(-2, -2));
+        recoveryBanner.setVisibility(View.VISIBLE);
+    }
+
+    private Button recoveryActionButton(String title, Runnable action) {
+        Button b = new Button(this);
+        b.setText(title);
+        b.setTextColor(TEXT);
+        b.setBackground(round(SURFACE_RAISED, Color.TRANSPARENT, 12));
+        b.setAllCaps(false);
+        b.setTextSize(13);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setPadding(dp(12), dp(6), dp(12), dp(6));
+        b.setMinimumHeight(dp(40));
+        b.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.rightMargin = dp(8);
+        b.setLayoutParams(lp);
+        return b;
     }
 
     private void addWidgetEditControls(FrameLayout container, View hostView,
@@ -3178,6 +3341,8 @@ public final class HomeActivity extends Activity {
                     placement.clockSize = item.optInt("clockSize", 0);
                     placement.page = item.optInt("page", 0);
                     placement.pinned = item.optBoolean("pinned", false);
+                    String provider = item.optString("provider", "");
+                    if (!provider.isEmpty()) placement.provider = provider;
                     widgets.add(placement);
                 } else {
                     int id = savedWidgets.getInt(i);
@@ -3224,6 +3389,13 @@ public final class HomeActivity extends Activity {
                 item.put("page", widget.page);
                 if (widget.pinned) item.put("pinned", true);
                 if (isBuiltIn(widget.id, CLOCK_WIDGET_ID)) item.put("clockSize", widget.clockSize);
+                if (widget.id >= 0) {
+                    if (widget.provider == null) {
+                        AppWidgetProviderInfo info = widgetManager.getAppWidgetInfo(widget.id);
+                        if (info != null) widget.provider = info.provider.flattenToString();
+                    }
+                    if (widget.provider != null) item.put("provider", widget.provider);
+                }
                 saved.put(item);
             } catch (JSONException e) { throw new IllegalStateException(e); }
         }
@@ -3468,7 +3640,7 @@ public final class HomeActivity extends Activity {
     }
 
     static final class WidgetPlacement {
-        final int id;
+        int id;
         int x;
         int y;
         int width;
@@ -3477,6 +3649,10 @@ public final class HomeActivity extends Activity {
         int page;
         // Stays in view while the other widgets are hidden.
         boolean pinned;
+        // Flattened AppWidgetProvider ComponentName so disabled/re-enabled widgets can be rebound.
+        String provider;
+        // Transient: previous appWidgetId after automatic rebind, forwarded once via widget options.
+        int restoredFromId = AppWidgetManager.INVALID_APPWIDGET_ID;
 
         WidgetPlacement(int id, int x, int y, int width, int height) {
             this.id = id;
