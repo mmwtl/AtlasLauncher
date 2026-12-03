@@ -3064,7 +3064,10 @@ public final class HomeActivity extends Activity {
             return;
         }
         recoveryBanner.removeAllViews();
-        TextView msg = label("Восстановите права:", 14, TEXT, true);
+        String bannerText = lostHome && lostRedirect ? "Выберите или перевключите:"
+                : lostHome ? "Выберите или перевыберите:"
+                : "Включите или перевключите:";
+        TextView msg = label(bannerText, 14, TEXT, true);
         LinearLayout.LayoutParams msgParams = new LinearLayout.LayoutParams(-2, -2);
         msgParams.rightMargin = dp(10);
         recoveryBanner.addView(msg, msgParams);
