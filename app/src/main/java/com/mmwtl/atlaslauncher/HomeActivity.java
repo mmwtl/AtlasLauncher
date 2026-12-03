@@ -707,6 +707,7 @@ public final class HomeActivity extends Activity {
         switchWallpaperMode();
         loadApps();
         showWidgets();
+        updateRecoveryBanner();
         ThemeProvider.notifyChanged(this);
         // The page tint has changed between milky and dark.
         updateStatusBarIcons();
@@ -934,8 +935,8 @@ public final class HomeActivity extends Activity {
         recoveryBanner = new LinearLayout(this);
         recoveryBanner.setOrientation(LinearLayout.HORIZONTAL);
         recoveryBanner.setGravity(Gravity.CENTER_VERTICAL);
-        recoveryBanner.setPadding(dp(16), dp(10), dp(12), dp(10));
-        recoveryBanner.setBackground(round(SURFACE, ACCENT, 18));
+        recoveryBanner.setPadding(dp(18), dp(10), dp(10), dp(10));
+        recoveryBanner.setElevation(dp(8));
         recoveryBanner.setVisibility(View.GONE);
         FrameLayout.LayoutParams bannerParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         bannerParams.setMargins(dp(20), dp(18), dp(20), 0);
@@ -3064,31 +3065,33 @@ public final class HomeActivity extends Activity {
             return;
         }
         recoveryBanner.removeAllViews();
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
+        recoveryBanner.setBackground(round(palette.surface, palette.accent, 20));
         String bannerText = lostHome && lostRedirect ? "Выберите или перевключите:"
                 : lostHome ? "Выберите или перевыберите:"
                 : "Включите или перевключите:";
-        TextView msg = label(bannerText, 14, TEXT, true);
+        TextView msg = label(bannerText, 14, palette.text, true);
         LinearLayout.LayoutParams msgParams = new LinearLayout.LayoutParams(-2, -2);
-        msgParams.rightMargin = dp(10);
+        msgParams.rightMargin = dp(12);
         recoveryBanner.addView(msg, msgParams);
         if (lostHome) {
-            recoveryBanner.addView(recoveryActionButton("Домашний экран ↗", () -> {
+            recoveryBanner.addView(recoveryActionButton("Домашний экран ↗", palette, () -> {
                 try { startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)); }
                 catch (ActivityNotFoundException e) { Toast.makeText(this, "Настройки HOME недоступны", Toast.LENGTH_SHORT).show(); }
             }));
         }
         if (lostRedirect) {
-            recoveryBanner.addView(recoveryActionButton("Спецвозможности ↗", () -> {
+            recoveryBanner.addView(recoveryActionButton("Спецвозможности ↗", palette, () -> {
                 try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
                 catch (ActivityNotFoundException e) { Toast.makeText(this, "Спецвозможности недоступны", Toast.LENGTH_SHORT).show(); }
             }));
         }
         Button close = new Button(this);
         close.setText("×");
-        close.setTextColor(MUTED);
+        close.setTextColor(palette.textMuted);
         close.setBackground(null);
         close.setTextSize(18);
-        close.setPadding(dp(10), 0, dp(4), 0);
+        close.setPadding(dp(8), 0, dp(6), 0);
         close.setMinimumWidth(0);
         close.setMinWidth(0);
         close.setMinimumHeight(dp(40));
@@ -3100,15 +3103,15 @@ public final class HomeActivity extends Activity {
         recoveryBanner.setVisibility(View.VISIBLE);
     }
 
-    private Button recoveryActionButton(String title, Runnable action) {
+    private Button recoveryActionButton(String title, AtlasTheme.Palette palette, Runnable action) {
         Button b = new Button(this);
         b.setText(title);
-        b.setTextColor(TEXT);
-        b.setBackground(round(SURFACE_RAISED, Color.TRANSPARENT, 12));
+        b.setTextColor(palette.softContent);
+        b.setBackground(round(palette.softTile, Color.TRANSPARENT, 14));
         b.setAllCaps(false);
         b.setTextSize(13);
         b.setTypeface(null, Typeface.BOLD);
-        b.setPadding(dp(12), dp(6), dp(12), dp(6));
+        b.setPadding(dp(14), dp(6), dp(14), dp(6));
         b.setMinimumHeight(dp(40));
         b.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
