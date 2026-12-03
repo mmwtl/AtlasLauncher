@@ -89,7 +89,7 @@ public final class SettingsActivity extends ScaledActivity {
     private static final String EDIT_NIGHT = "edit_night";
     private static final String GESTURE_FINGERS = "gesture_fingers";
     private static final String SHORTCUT_GESTURE = "shortcut_gesture";
-    private static final int[] TAB_LABELS = {R.string.settings_tab_wallpaper, R.string.settings_tab_desktop,
+    private static final int[] TAB_LABELS = {R.string.settings_tab_appearance, R.string.settings_tab_desktop,
             R.string.settings_tab_gestures, R.string.settings_tab_system};
     private static final String GIB_LAUNCHER = "com.salat.gbinder/com.salat.gbinder.AppLauncher";
     /** Each entry: section title, then pairs of action and its name. */
@@ -133,7 +133,7 @@ public final class SettingsActivity extends ScaledActivity {
     private LinearLayout modeChoice;
     private LinearLayout wallpaperCard;
     private LinearLayout slideshowCard;
-    /** Whether the wallpaper tab edits the night settings; they may differ from the mode on screen. */
+    /** Whether the wallpaper controls edit the night settings; they may differ from the mode on screen. */
     private boolean editNight;
     private LinearLayout redirectState;
     private LinearLayout gestureRows;
@@ -187,7 +187,7 @@ public final class SettingsActivity extends ScaledActivity {
         else if (page == PAGE_CONNECTIVITY) buildConnectivityPage(content);
         else if (page == PAGE_TEXT) buildTextPage(content);
         else {
-            buildWallpaperTab(page(content));
+            buildAppearanceTab(page(content));
             buildDesktopTab(page(content));
             buildGesturesTab(page(content));
             buildSystemTab(page(content));
@@ -261,11 +261,20 @@ public final class SettingsActivity extends ScaledActivity {
         return header;
     }
 
-    private void buildWallpaperTab(LinearLayout page) {
+    private void buildAppearanceTab(LinearLayout page) {
+        LinearLayout theme = card(page, "Тема",
+                "Режим дня/ночи, цветовая схема и прозрачность фона для рабочего стола, встроенных плиток и синхронизированных виджетов Atlas.");
+        // The theme is set on the resources when an activity starts; this one shows it right away too.
+        choice(theme, ThemeMode.KEY, new String[]{"Авто", "День", "Ночь"}, ThemeMode.AUTO, () -> {
+            ThemeProvider.notifyChanged(this);
+            recreate();
+        });
+        theme.addView(label("Цветовая схема"));
+        colorThemeSection(theme);
+
         LinearLayout modes = card(page, "День и ночь",
                 "Свой фон и сменяемый фон для дневного и ночного режима. Фон меняется вместе с темой лаунчера "
-                        + "(вкладка «Рабочий стол»). "
-                        + "Частота смены общая для обоих режимов.");
+                        + "из карточки «Тема». Частота смены общая для обоих режимов.");
         toggle(modes, "Разные фоны днём и ночью", prefs.getBoolean(HomeActivity.WALLPAPER_BY_MODE, false), on -> {
             SharedPreferences.Editor edit = prefs.edit().putBoolean(HomeActivity.WALLPAPER_BY_MODE, on);
             // The first time the night starts as a copy of the current settings, so nothing is lost at dusk.
@@ -370,16 +379,6 @@ public final class SettingsActivity extends ScaledActivity {
     }
 
     private void buildDesktopTab(LinearLayout page) {
-        LinearLayout theme = card(page, "Тема",
-                "Режим дня/ночи, цветовая схема и прозрачность фона для рабочего стола, встроенных плиток и синхронизированных виджетов Atlas.");
-        // The theme is set on the resources when an activity starts; this one shows it right away too.
-        choice(theme, ThemeMode.KEY, new String[]{"Авто", "День", "Ночь"}, ThemeMode.AUTO, () -> {
-            ThemeProvider.notifyChanged(this);
-            recreate();
-        });
-        theme.addView(label("Цветовая схема"));
-        colorThemeSection(theme);
-
         LinearLayout desktops = card(page, "Рабочие столы",
                 "Листайте столы свайпом и переносите виджеты к краю экрана. При выключении останется только "
                         + "основной стол. Виджеты на остальных сохранятся и появятся после включения.");
