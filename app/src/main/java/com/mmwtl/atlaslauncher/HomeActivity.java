@@ -123,7 +123,7 @@ public final class HomeActivity extends Activity {
     private static final int SURFACE_RAISED = Color.argb(224, 27, 47, 73);
     private static final int ACCENT = Color.rgb(46, 150, 246);
     private static final int EDIT_CORNER_DP = 22;
-    private static final int EDIT_BUTTON_DP = 40;
+    private static final int EDIT_BUTTON_DP = 48;
     private static final int EDIT_BUTTON_MARGIN_DP = 6;
     private static final int EDIT_DELETE_COLOR = 0xFFE5534B;
     private static final int TEXT = Color.rgb(250, 252, 255);
@@ -1035,7 +1035,7 @@ public final class HomeActivity extends Activity {
         b.setTextColor(textColor);
         b.setBackground(round(withAlpha(palette.raised, 232), strokeColor, EDIT_BUTTON_DP / 2));
         b.setAllCaps(false);
-        b.setTextSize(16);
+        b.setTextSize(21);
         b.setTypeface(null, Typeface.BOLD);
         b.setIncludeFontPadding(false);
         b.setPadding(0, 0, 0, 0);
@@ -3541,7 +3541,7 @@ public final class HomeActivity extends Activity {
                 EDIT_BUTTON_MARGIN_DP, EDIT_BUTTON_MARGIN_DP, 0, 0));
 
         Button delete = editBadgeButton("×", palette, EDIT_DELETE_COLOR, withAlpha(EDIT_DELETE_COLOR, 110));
-        delete.setTextSize(18);
+        delete.setTextSize(24);
         delete.setContentDescription("Удалить " + initialTitle);
         delete.setOnClickListener(v -> {
             WidgetPlacement current = activePlacement.get();
@@ -3563,7 +3563,7 @@ public final class HomeActivity extends Activity {
                 WidgetPlacement current = activePlacement.get();
                 unstackWidget(current, available.get(current));
             });
-            boolean tallEnough = initial.height >= 2 * EDIT_BUTTON_DP + 3 * EDIT_BUTTON_MARGIN_DP + 46;
+            boolean tallEnough = initial.height >= 3 * EDIT_BUTTON_DP + 2 * EDIT_BUTTON_MARGIN_DP + 20;
             FrameLayout.LayoutParams unstackParams = tallEnough
                     ? editBadgeParams(Gravity.TOP | Gravity.END,
                         0, EDIT_BUTTON_MARGIN_DP + EDIT_BUTTON_DP + 10, EDIT_BUTTON_MARGIN_DP, 0)
