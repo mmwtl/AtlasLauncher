@@ -4066,6 +4066,10 @@ public final class HomeActivity extends Activity {
             super(context);
         }
 
+        @Override public boolean shouldDelayChildPressedState() {
+            return pages.size() > 1;
+        }
+
         @Override public boolean onInterceptTouchEvent(MotionEvent event) {
             return trackPaging(event);
         }

@@ -50,6 +50,11 @@ final class WidgetStackView extends FrameLayout {
     }
 
     @Override
+    public boolean shouldDelayChildPressedState() {
+        return swipeEnabled;
+    }
+
+    @Override
     public boolean onInterceptTouchEvent(MotionEvent event) {
         if (!swipeEnabled) return false;
         switch (event.getActionMasked()) {
