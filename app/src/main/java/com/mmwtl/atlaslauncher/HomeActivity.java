@@ -85,7 +85,6 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.PopupWindow;
 import android.widget.RemoteViews;
 import android.widget.TextClock;
@@ -123,6 +122,10 @@ public final class HomeActivity extends Activity {
     private static final int SURFACE = Color.argb(220, 9, 26, 47);
     private static final int SURFACE_RAISED = Color.argb(224, 27, 47, 73);
     private static final int ACCENT = Color.rgb(46, 150, 246);
+    private static final int EDIT_CORNER_DP = 22;
+    private static final int EDIT_BUTTON_DP = 40;
+    private static final int EDIT_BUTTON_MARGIN_DP = 6;
+    private static final int EDIT_DELETE_COLOR = 0xFFE5534B;
     private static final int TEXT = Color.rgb(250, 252, 255);
     private static final int MUTED = Color.rgb(188, 204, 224);
     private static final int HOST_ID = 240925;
@@ -274,6 +277,9 @@ public final class HomeActivity extends Activity {
     private View dropTarget;
     private LinearLayout widgetControls;
     private Button settingsButton;
+    private Button addWidgetButton;
+    private ImageView pageBackdropButton;
+    private Button doneEditingButton;
     private ImageView wallpaperView;
     private ImageView previousWallpaperView;
     private ValueAnimator wallpaperFade;
@@ -896,7 +902,7 @@ public final class HomeActivity extends Activity {
         settingsButton = button("⚙");
         settingsButton.setContentDescription("Настройки и возврат к штатному HOME");
         settingsButton.setTextSize(28);
-        settingsButton.setBackground(round(SURFACE, Color.TRANSPARENT, 38));
+        settingsButton.setElevation(dp(6));
         settingsButton.setVisibility(editingWidgets ? View.VISIBLE : View.GONE);
         settingsButton.setOnClickListener(v -> SettingsActivity.open(this, SettingsActivity.PAGE_MAIN));
         FrameLayout.LayoutParams settingsParams = new FrameLayout.LayoutParams(dp(76), dp(76), Gravity.TOP | Gravity.RIGHT);
@@ -907,7 +913,6 @@ public final class HomeActivity extends Activity {
         pageIndicator = new LinearLayout(this);
         pageIndicator.setGravity(Gravity.CENTER);
         pageIndicator.setPadding(dp(10), 0, dp(10), 0);
-        pageIndicator.setBackground(round(SURFACE, Color.TRANSPARENT, 18));
         pageIndicator.setVisibility(View.GONE);
         FrameLayout.LayoutParams indicatorParams = new FrameLayout.LayoutParams(-2, dp(36), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         indicatorParams.topMargin = dp(36);
@@ -919,29 +924,30 @@ public final class HomeActivity extends Activity {
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(-2, dp(76), Gravity.TOP | Gravity.LEFT);
         controlsParams.setMargins(dp(20), dp(16), 0, 0);
         content.addView(widgetControls, controlsParams);
-        Button add = button("＋");
-        add.setContentDescription("Добавить виджет");
-        add.setTextSize(30);
-        add.setBackground(round(SURFACE, Color.TRANSPARENT, 38));
-        add.setOnClickListener(v -> chooseWidget());
-        widgetControls.addView(add, new LinearLayout.LayoutParams(dp(76), dp(76)));
-        ImageView pageBackdrop = new ImageView(this);
-        pageBackdrop.setImageResource(R.drawable.ic_page_backdrop);
-        pageBackdrop.setScaleType(ImageView.ScaleType.CENTER);
-        pageBackdrop.setContentDescription("Фон этого стола");
-        pageBackdrop.setBackground(round(SURFACE, Color.TRANSPARENT, 38));
-        pageBackdrop.setOnClickListener(v -> choosePageBackdrop());
+        addWidgetButton = button("＋");
+        addWidgetButton.setContentDescription("Добавить виджет");
+        addWidgetButton.setTextSize(30);
+        addWidgetButton.setElevation(dp(6));
+        addWidgetButton.setOnClickListener(v -> chooseWidget());
+        widgetControls.addView(addWidgetButton, new LinearLayout.LayoutParams(dp(76), dp(76)));
+        pageBackdropButton = new ImageView(this);
+        pageBackdropButton.setImageResource(R.drawable.ic_page_backdrop);
+        pageBackdropButton.setScaleType(ImageView.ScaleType.CENTER);
+        pageBackdropButton.setContentDescription("Фон этого стола");
+        pageBackdropButton.setElevation(dp(6));
+        pageBackdropButton.setOnClickListener(v -> choosePageBackdrop());
         LinearLayout.LayoutParams backdropParams = new LinearLayout.LayoutParams(dp(76), dp(76));
         backdropParams.setMargins(dp(8), 0, 0, 0);
-        widgetControls.addView(pageBackdrop, backdropParams);
-        Button done = button("✓");
-        done.setContentDescription("Завершить редактирование");
-        done.setTextSize(28);
-        done.setBackground(round(SURFACE, Color.TRANSPARENT, 38));
-        done.setOnClickListener(v -> setEditingWidgets(false));
+        widgetControls.addView(pageBackdropButton, backdropParams);
+        doneEditingButton = button("✓");
+        doneEditingButton.setContentDescription("Завершить редактирование");
+        doneEditingButton.setTextSize(28);
+        doneEditingButton.setElevation(dp(6));
+        doneEditingButton.setOnClickListener(v -> setEditingWidgets(false));
         LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(dp(76), dp(76));
         editParams.setMargins(dp(8), 0, 0, 0);
-        widgetControls.addView(done, editParams);
+        widgetControls.addView(doneEditingButton, editParams);
+        applyEditChromeTheme();
 
         recoveryBanner = new LinearLayout(this);
         recoveryBanner.setOrientation(LinearLayout.HORIZONTAL);
@@ -985,11 +991,60 @@ public final class HomeActivity extends Activity {
     }
 
     private GradientDrawable round(int fill, int stroke, int radius) {
+        return roundStroke(fill, stroke, dp(1), radius);
+    }
+
+    private GradientDrawable roundStroke(int fill, int stroke, int strokeWidthPx, int radius) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(fill);
         drawable.setCornerRadius(dp(radius));
-        if (stroke != Color.TRANSPARENT) drawable.setStroke(dp(1), stroke);
+        if (stroke != Color.TRANSPARENT && strokeWidthPx > 0) drawable.setStroke(strokeWidthPx, stroke);
         return drawable;
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color));
+    }
+
+    private void applyEditChromeTheme() {
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
+        int fill = withAlpha(palette.surface, 224);
+        int stroke = withAlpha(palette.text, 44);
+        settingsButton.setBackground(round(fill, stroke, 38));
+        settingsButton.setTextColor(palette.text);
+        addWidgetButton.setBackground(round(fill, stroke, 38));
+        addWidgetButton.setTextColor(palette.text);
+        pageBackdropButton.setBackground(round(fill, stroke, 38));
+        pageBackdropButton.setImageTintList(ColorStateList.valueOf(palette.text));
+        doneEditingButton.setBackground(round(palette.accent, Color.TRANSPARENT, 38));
+        doneEditingButton.setTextColor(palette.onAccent);
+        pageIndicator.setBackground(round(withAlpha(palette.surface, 204), withAlpha(palette.text, 34), 18));
+    }
+
+    private GradientDrawable editWidgetFrame(AtlasTheme.Palette palette) {
+        return roundStroke(withAlpha(palette.surface, 22), withAlpha(palette.text, 108), dp(2), EDIT_CORNER_DP);
+    }
+
+    private GradientDrawable editStackTargetFrame(AtlasTheme.Palette palette) {
+        return roundStroke(withAlpha(palette.accent, 68), palette.accent, dp(3), EDIT_CORNER_DP);
+    }
+
+    private Button editBadgeButton(String title, AtlasTheme.Palette palette, int textColor, int strokeColor) {
+        Button b = new Button(this);
+        b.setText(title);
+        b.setTextColor(textColor);
+        b.setBackground(round(withAlpha(palette.raised, 232), strokeColor, EDIT_BUTTON_DP / 2));
+        b.setAllCaps(false);
+        b.setTextSize(16);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setIncludeFontPadding(false);
+        b.setPadding(0, 0, 0, 0);
+        b.setMinimumWidth(0);
+        b.setMinWidth(0);
+        b.setMinimumHeight(0);
+        b.setMinHeight(0);
+        b.setElevation(dp(4));
+        return b;
     }
 
     private void loadApps() {
@@ -1483,6 +1538,7 @@ public final class HomeActivity extends Activity {
     private void setEditingWidgets(boolean editing) {
         editingWidgets = editing;
         if (editing && widgetsHidden) setWidgetsHidden(false);
+        if (editing) applyEditChromeTheme();
         widgetControls.setVisibility(editing ? View.VISIBLE : View.GONE);
         settingsButton.setVisibility(editing ? View.VISIBLE : View.GONE);
         updateRecoveryBanner();
@@ -2620,14 +2676,18 @@ public final class HomeActivity extends Activity {
             pages.get(placement.page).addView(container, params);
         }
         if (changed) saveWidgets();
-        if (editingWidgets) for (int i = 0; i < pages.size(); i++) {
-            int page = i;
-            if (widgets.stream().anyMatch(placement -> placement.page == page)) continue;
-            TextView empty = label("＋  Добавить виджет", 16, MUTED, false);
-            empty.setGravity(Gravity.CENTER);
-            empty.setBackground(round(SURFACE, Color.TRANSPARENT, 18));
-            empty.setOnClickListener(v -> chooseWidget());
-            pages.get(i).addView(empty, new FrameLayout.LayoutParams(dp(220), dp(64), Gravity.CENTER));
+        if (editingWidgets) {
+            AtlasTheme.Palette palette = AtlasTheme.palette(this);
+            for (int i = 0; i < pages.size(); i++) {
+                int page = i;
+                if (widgets.stream().anyMatch(placement -> placement.page == page)) continue;
+                TextView empty = label("＋  Добавить виджет", 16, palette.text, false);
+                empty.setGravity(Gravity.CENTER);
+                empty.setBackground(round(withAlpha(palette.surface, 216), withAlpha(palette.text, 44), EDIT_CORNER_DP));
+                empty.setElevation(dp(4));
+                empty.setOnClickListener(v -> chooseWidget());
+                pages.get(i).addView(empty, new FrameLayout.LayoutParams(dp(220), dp(64), Gravity.CENTER));
+            }
         }
         updateIndicator(false);
         if (backdropSlide == null || !backdropSlide.isRunning()) showBackdrop(currentPage);
@@ -2846,9 +2906,11 @@ public final class HomeActivity extends Activity {
     private void updateIndicator(boolean flash) {
         pageIndicator.removeCallbacks(hideIndicator);
         pageIndicator.removeAllViews();
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
+        pageIndicator.setBackground(round(withAlpha(palette.surface, 204), withAlpha(palette.text, 34), 18));
         for (int i = 0; i < pages.size(); i++) {
             View dot = new View(this);
-            dot.setBackground(round(i == currentPage ? TEXT : Color.argb(100, 255, 255, 255), Color.TRANSPARENT, 4));
+            dot.setBackground(round(i == currentPage ? palette.text : withAlpha(palette.text, 92), Color.TRANSPARENT, 4));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(8), dp(8));
             params.setMargins(dp(5), 0, dp(5), 0);
             pageIndicator.addView(dot, params);
@@ -3394,53 +3456,60 @@ public final class HomeActivity extends Activity {
         else reconfigureWidget(placement);
     }
 
-    private void showWidgetEditMenu(View anchor, WidgetPlacement placement, AppWidgetProviderInfo info,
-                                    List<WidgetPlacement> members, List<WidgetPlacement> visible) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        if (info == null || info.configure != null) {
-            menu.getMenu().add("Настроить").setOnMenuItemClickListener(item -> {
-                openWidgetSettings(placement);
-                return true;
-            });
+    private void unstackWidget(WidgetPlacement current, AppWidgetProviderInfo info) {
+        if (current.stack == null) return;
+        List<WidgetPlacement> members = stackMembers(current);
+        if (members.size() <= 1) return;
+        WidgetGrid grid = widgetGrid();
+        if (grid == null) return;
+        Point minSize = widgetMinimum(current, info);
+        int minColumns = grid.span(minSize.x, grid.cellWidth, grid.columns);
+        int minRows = grid.span(minSize.y, grid.cellHeight, grid.rows);
+        int startColumns = Math.max(minColumns, grid.span(current.width, grid.cellWidth, grid.columns));
+        int startRows = Math.max(minRows, grid.span(current.height, grid.cellHeight, grid.rows));
+        int maxPage = multiplePagesEnabled(this) ? pageCount() - 1 : current.page;
+        int foundPage = -1;
+        Point foundSlot = null;
+        int foundColumns = startColumns;
+        int foundRows = startRows;
+        for (int offset = 0; offset <= maxPage && foundSlot == null; offset++) {
+            int page = offset == 0 ? current.page : offset - 1;
+            if (offset > 0 && page == current.page) continue;
+            List<WidgetPlacement> occupied = onPage(widgets, page);
+            for (int rowSpan = startRows; rowSpan >= minRows && foundSlot == null; rowSpan--) {
+                for (int columnSpan = startColumns; columnSpan >= minColumns && foundSlot == null; columnSpan--) {
+                    Point slot = findGridSlot(grid, current.x, current.y, columnSpan, rowSpan, occupied);
+                    if (slot != null) {
+                        foundPage = page;
+                        foundSlot = slot;
+                        foundColumns = columnSpan;
+                        foundRows = rowSpan;
+                    }
+                }
+            }
         }
-        menu.getMenu().add("Добавить в стак").setOnMenuItemClickListener(item -> {
-            chooseWidget(placement);
-            return true;
-        });
-        if (visible.size() > 1) {
-            menu.getMenu().add("Виджеты в стаке").setOnMenuItemClickListener(item -> {
-                chooseStackWidget(members, visible, placement);
-                return true;
-            });
+        if (foundSlot == null) {
+            Toast.makeText(this, "Недостаточно места на рабочем столе", Toast.LENGTH_SHORT).show();
+            return;
         }
-        int index = members.indexOf(placement);
-        if (index > 0) addReorderAction(menu, "Выше в стаке", placement, members.get(index - 1));
-        if (index + 1 < members.size())
-            addReorderAction(menu, "Ниже в стаке", placement, members.get(index + 1));
-        menu.show();
+        String oldStack = current.stack;
+        current.stack = null;
+        current.stackActive = false;
+        List<WidgetPlacement> remaining = widgets.stream()
+                .filter(widget -> oldStack.equals(widget.stack))
+                .collect(Collectors.toList());
+        normalizeStack(remaining);
+        setGridPlacement(current, grid, foundSlot, foundColumns, foundRows);
+        current.page = foundPage;
+        currentPage = foundPage;
+        saveWidgets();
+        showWidgets();
     }
 
-    private void chooseStackWidget(List<WidgetPlacement> members, List<WidgetPlacement> visible,
-                                   WidgetPlacement current) {
-        CharSequence[] titles = visible.stream().map(widget -> {
-            AppWidgetProviderInfo info = widget.id < 0 ? null : widgetManager.getAppWidgetInfo(widget.id);
-            return widgetTitle(widget, info);
-        }).toArray(CharSequence[]::new);
-        new AlertDialog.Builder(this).setTitle("Виджеты в стаке")
-                .setSingleChoiceItems(titles, visible.indexOf(current), (dialog, index) -> {
-                    dialog.dismiss();
-                    selectStackWidget(members, visible.get(index));
-                    showWidgets();
-                }).show();
-    }
-
-    private void addReorderAction(PopupMenu menu, String title, WidgetPlacement placement, WidgetPlacement neighbor) {
-        menu.getMenu().add(title).setOnMenuItemClickListener(item -> {
-            Collections.swap(widgets, widgets.indexOf(placement), widgets.indexOf(neighbor));
-            selectStackWidget(stackMembers(placement), placement);
-            showWidgets();
-            return true;
-        });
+    private FrameLayout.LayoutParams editBadgeParams(int gravity, int leftDp, int topDp, int rightDp, int bottomDp) {
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(EDIT_BUTTON_DP), dp(EDIT_BUTTON_DP), gravity);
+        params.setMargins(dp(leftDp), dp(topDp), dp(rightDp), dp(bottomDp));
+        return params;
     }
 
     private Runnable addWidgetEditControls(FrameLayout container, Supplier<View> activeHost,
@@ -3448,27 +3517,31 @@ public final class HomeActivity extends Activity {
                                            Map<WidgetPlacement, AppWidgetProviderInfo> available,
                                            List<WidgetPlacement> members,
                                            List<WidgetPlacement> visible, Point minSize) {
-        container.setForeground(round(Color.TRANSPARENT, ACCENT, 12));
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
+        int badgeStroke = withAlpha(palette.text, 44);
+        container.setForeground(editWidgetFrame(palette));
         WidgetPlacement initial = activePlacement.get();
-        String initialTitle = widgetTitle(initial, available.get(initial));
+        AppWidgetProviderInfo initialInfo = available.get(initial);
+        String initialTitle = widgetTitle(initial, initialInfo);
         String layoutTitle = initial.stack == null ? initialTitle : "стак";
         View dragSurface = new View(this);
         dragSurface.setContentDescription("Перетащить " + layoutTitle);
         dragSurface.setOnTouchListener(widgetTouch(container, activeHost, activePlacement, members, minSize, false));
         container.addView(dragSurface, new FrameLayout.LayoutParams(-1, -1));
-        Button settings = button("⚙");
-        if (initial.id == DOCK_WIDGET_ID) {
-            settings.setContentDescription("Настроить " + initialTitle);
-            settings.setOnClickListener(v -> SettingsActivity.open(this, SettingsActivity.PAGE_DOCK));
-        } else {
-            settings.setContentDescription("Действия: " + initialTitle);
-            settings.setOnClickListener(v -> {
-                WidgetPlacement current = activePlacement.get();
-                showWidgetEditMenu(v, current, available.get(current), members, visible);
-            });
-        }
-        container.addView(settings, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.LEFT));
-        Button delete = button("×");
+
+        Button settings = editBadgeButton("⚙", palette, palette.text, badgeStroke);
+        settings.setContentDescription("Настроить " + initialTitle);
+        settings.setVisibility(initialInfo == null || initialInfo.configure != null ? View.VISIBLE : View.GONE);
+        settings.setOnClickListener(v -> {
+            WidgetPlacement current = activePlacement.get();
+            if (current.id == DOCK_WIDGET_ID) SettingsActivity.open(this, SettingsActivity.PAGE_DOCK);
+            else openWidgetSettings(current);
+        });
+        container.addView(settings, editBadgeParams(Gravity.TOP | Gravity.LEFT,
+                EDIT_BUTTON_MARGIN_DP, EDIT_BUTTON_MARGIN_DP, 0, 0));
+
+        Button delete = editBadgeButton("×", palette, EDIT_DELETE_COLOR, withAlpha(EDIT_DELETE_COLOR, 110));
+        delete.setTextSize(18);
         delete.setContentDescription("Удалить " + initialTitle);
         delete.setOnClickListener(v -> {
             WidgetPlacement current = activePlacement.get();
@@ -3479,31 +3552,63 @@ public final class HomeActivity extends Activity {
             saveWidgets();
             showWidgets();
         });
-        container.addView(delete, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.RIGHT));
-        Button resize = button("↘");
+        container.addView(delete, editBadgeParams(Gravity.TOP | Gravity.RIGHT,
+                0, EDIT_BUTTON_MARGIN_DP, EDIT_BUTTON_MARGIN_DP, 0));
+
+        Button unstack = null;
+        if (members.size() > 1) {
+            unstack = editBadgeButton("↗", palette, palette.text, badgeStroke);
+            unstack.setContentDescription("Вынуть из стака: " + initialTitle);
+            unstack.setOnClickListener(v -> {
+                WidgetPlacement current = activePlacement.get();
+                unstackWidget(current, available.get(current));
+            });
+            boolean tallEnough = initial.height >= 2 * EDIT_BUTTON_DP + 3 * EDIT_BUTTON_MARGIN_DP + 46;
+            FrameLayout.LayoutParams unstackParams = tallEnough
+                    ? editBadgeParams(Gravity.TOP | Gravity.END,
+                        0, EDIT_BUTTON_MARGIN_DP + EDIT_BUTTON_DP + 10, EDIT_BUTTON_MARGIN_DP, 0)
+                    : editBadgeParams(Gravity.TOP | Gravity.END,
+                        0, EDIT_BUTTON_MARGIN_DP, EDIT_BUTTON_MARGIN_DP + EDIT_BUTTON_DP + 10, 0);
+            container.addView(unstack, unstackParams);
+        }
+
+        Button resize = editBadgeButton("↘", palette, palette.text, badgeStroke);
         resize.setContentDescription("Изменить размер: " + layoutTitle);
         resize.setOnTouchListener(widgetTouch(container, activeHost, activePlacement, members, minSize, true));
-        container.addView(resize, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.RIGHT));
+        container.addView(resize, editBadgeParams(Gravity.BOTTOM | Gravity.RIGHT,
+                0, 0, EDIT_BUTTON_MARGIN_DP, EDIT_BUTTON_MARGIN_DP));
+
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (prefs.getBoolean(HIDE_BY_DOUBLE_TAP, false) || prefs.getBoolean(HIDE_BY_PANEL_HOME, false)) {
             ImageView pin = new ImageView(this);
             pin.setImageResource(R.drawable.ic_pin);
             pin.setScaleType(ImageView.ScaleType.CENTER);
             pin.setContentDescription((initial.pinned ? "Открепить " : "Закрепить ") + layoutTitle);
-            pin.setBackground(round(initial.pinned ? ACCENT : SURFACE_RAISED, Color.TRANSPARENT, 16));
+            pin.setBackground(round(
+                    initial.pinned ? palette.accent : withAlpha(palette.raised, 232),
+                    initial.pinned ? Color.TRANSPARENT : badgeStroke,
+                    EDIT_BUTTON_DP / 2));
+            pin.setImageTintList(ColorStateList.valueOf(initial.pinned ? palette.onAccent : palette.text));
+            pin.setElevation(dp(4));
             pin.setOnClickListener(v -> {
                 boolean pinned = !activePlacement.get().pinned;
                 for (WidgetPlacement member : members) member.pinned = pinned;
                 saveWidgets();
                 showWidgets();
             });
-            container.addView(pin, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.LEFT));
+            container.addView(pin, editBadgeParams(Gravity.BOTTOM | Gravity.LEFT,
+                    EDIT_BUTTON_MARGIN_DP, 0, 0, EDIT_BUTTON_MARGIN_DP));
         }
+
+        Button unstackButton = unstack;
         return () -> {
             WidgetPlacement current = activePlacement.get();
-            String title = widgetTitle(current, available.get(current));
-            if (current.id != DOCK_WIDGET_ID) settings.setContentDescription("Действия: " + title);
+            AppWidgetProviderInfo currentInfo = available.get(current);
+            String title = widgetTitle(current, currentInfo);
+            settings.setContentDescription("Настроить " + title);
+            settings.setVisibility(currentInfo == null || currentInfo.configure != null ? View.VISIBLE : View.GONE);
             delete.setContentDescription("Удалить " + title);
+            if (unstackButton != null) unstackButton.setContentDescription("Вынуть из стака: " + title);
         };
     }
 
@@ -3576,7 +3681,7 @@ public final class HomeActivity extends Activity {
 
             private void clearHighlightedTarget() {
                 if (highlightedTarget == null) return;
-                highlightedTarget.setForeground(round(Color.TRANSPARENT, ACCENT, 12));
+                highlightedTarget.setForeground(editWidgetFrame(AtlasTheme.palette(HomeActivity.this)));
                 highlightedTarget.setScaleX(1f);
                 highlightedTarget.setScaleY(1f);
                 highlightedTarget = null;
@@ -3587,9 +3692,7 @@ public final class HomeActivity extends Activity {
                 clearHighlightedTarget();
                 if (target != null) {
                     highlightedTarget = target;
-                    highlightedTarget.setForeground(round(
-                            Color.argb(88, Color.red(ACCENT), Color.green(ACCENT), Color.blue(ACCENT)),
-                            Color.WHITE, 12));
+                    highlightedTarget.setForeground(editStackTargetFrame(AtlasTheme.palette(HomeActivity.this)));
                     highlightedTarget.setScaleX(1.03f);
                     highlightedTarget.setScaleY(1.03f);
                 }
@@ -3612,13 +3715,14 @@ public final class HomeActivity extends Activity {
                 WidgetGrid grid = widgetGrid();
                 WidgetPlacement target = grid == null ? null : snappedPlacement(grid);
                 boolean fits = target != null;
-                int color = fits ? ACCENT : Color.rgb(239, 83, 80);
+                AtlasTheme.Palette palette = AtlasTheme.palette(HomeActivity.this);
+                int color = fits ? palette.accent : EDIT_DELETE_COLOR;
                 FrameLayout.LayoutParams targetParams = new FrameLayout.LayoutParams(
                         dp(fits ? target.width : originalWidth), dp(fits ? target.height : originalHeight));
                 targetParams.leftMargin = dp(fits ? target.x : originalX);
                 targetParams.topMargin = dp(fits ? target.y : originalY);
                 dropTarget.setLayoutParams(targetParams);
-                dropTarget.setBackground(round(Color.argb(64, Color.red(color), Color.green(color), Color.blue(color)), color, 12));
+                dropTarget.setBackground(roundStroke(withAlpha(color, 44), withAlpha(color, 210), dp(2), EDIT_CORNER_DP));
                 dropTarget.setVisibility(View.VISIBLE);
             }
 
