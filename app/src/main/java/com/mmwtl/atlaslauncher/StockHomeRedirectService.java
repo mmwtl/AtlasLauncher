@@ -26,8 +26,8 @@ import java.util.List;
  * The OneOS climate panel opens com.android.launcher3/.Launcher explicitly instead of the current HOME, both for
  * Home and for All apps; only an intent extra tells them apart. This service opens AtlasLauncher right on the click
  * of the panel's Home or All apps button, so Launcher3 is not shown, and as a fallback returns to AtlasLauncher
- * when the Launcher3 window appears. While Launcher3 stays on the hidden display, where HOME preloads it, All apps
- * opens the catalog over the current app without AtlasLauncher. Its config limits events
+ * when the Launcher3 window appears. All apps opens the catalog directly when Atlas is not the default HOME or
+ * Launcher3 stays on the hidden display where HOME preloads it. Its config limits events
  * to Launcher3 and the SystemUI plugin, and it requests only the event types of the features enabled in
  * AtlasLauncher settings, so with both off the system sends it nothing.
  */
@@ -61,7 +61,7 @@ public final class StockHomeRedirectService extends AccessibilityService {
     private long lastPanelClickAt;
     private boolean lastPanelClickAllApps;
     private boolean dockClickRegistered;
-    // Cached so panel clicks do not wait on a PackageManager IPC before racing Launcher3.
+    // Cached so panel Home clicks do not wait on a PackageManager IPC before racing Launcher3.
     private boolean isDefaultHome;
 
     private final BroadcastReceiver dockClickReceiver = new BroadcastReceiver() {
@@ -79,11 +79,11 @@ public final class StockHomeRedirectService extends AccessibilityService {
                 lastPanelClickAt = now;
                 lastPanelClickAllApps = true;
                 allAppsOpenedAt = now;
-                openAtlasIfHome(true, false, false, false);
+                openPanelAction(true, false, false, false);
             } else if (!allApps && prefs.getBoolean(ENABLED, false)) {
                 lastPanelClickAt = now;
                 lastPanelClickAllApps = false;
-                openAtlasIfHome(false, true, false, false);
+                openPanelAction(false, true, false, false);
             }
         }
     };
@@ -154,12 +154,12 @@ public final class StockHomeRedirectService extends AccessibilityService {
                 lastPanelClickAt = now;
                 lastPanelClickAllApps = true;
                 allAppsOpenedAt = now;
-                openAtlasIfHome(true, false, allowHiddenOverlay, false);
+                openPanelAction(true, false, allowHiddenOverlay, false);
             } else if (isFirstItemOf(item, PANEL_MAIN_LIST) && prefs.getBoolean(ENABLED, false)) {
                 if (now - lastPanelClickAt < PANEL_CLICK_DEDUP_MS && !lastPanelClickAllApps) return;
                 lastPanelClickAt = now;
                 lastPanelClickAllApps = false;
-                openAtlasIfHome(false, true, false, false);
+                openPanelAction(false, true, false, false);
             }
             return;
         }
@@ -167,22 +167,18 @@ public final class StockHomeRedirectService extends AccessibilityService {
         if (now < allowStockLauncherUntil || !prefs.getBoolean(ENABLED, false)) return;
         // Opening AtlasLauncher again would close the All apps view just opened, or start the chosen activity twice.
         if (now - allAppsOpenedAt < ALL_APPS_CLICK_TIMEOUT_MS) return;
-        openAtlasIfHome(false, false, false, true);
+        openPanelAction(false, false, false, true);
     }
 
-    private void openAtlasIfHome(boolean allApps, boolean panelHome, boolean allowHiddenOverlay, boolean verifyHomeNow) {
-        // After a rollback to the stock HOME the panel buttons must keep opening it.
-        if (verifyHomeNow || !isDefaultHome) {
-            isDefaultHome = checkDefaultHome();
-            if (!isDefaultHome) return;
-        }
-        // The click brings Launcher3 forward on the display it is on. On the hidden one nobody sees it, so nothing
-        // has to cover it; on the main screen only AtlasLauncher does.
-        if (allApps && allowHiddenOverlay && isStockLauncherHidden()) {
+    private void openPanelAction(boolean allApps, boolean panelHome, boolean allowHiddenOverlay, boolean verifyHomeNow) {
+        // All apps must use the current HOME even on the first click after a role change.
+        if (allApps || verifyHomeNow || !isDefaultHome) isDefaultHome = checkDefaultHome();
+        // Open the catalog over stock HOME, or over the current app when Launcher3 is on the hidden display.
+        if (allApps && (!isDefaultHome || (allowHiddenOverlay && isStockLauncherHidden()))) {
             AllAppsActivity.open(this);
-            if (!verifyHomeNow) isDefaultHome = checkDefaultHome();
             return;
         }
+        if (!isDefaultHome) return;
         // Launcher3 now covers an open catalog, which then closes itself; a second press only returns to HOME.
         ActivityOptions options = ActivityOptions.makeCustomAnimation(this, 0, 0);
         options.setLaunchDisplayId(Display.DEFAULT_DISPLAY);
@@ -190,7 +186,7 @@ public final class StockHomeRedirectService extends AccessibilityService {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)
                 .putExtra(EXTRA_OPEN_ALL_APPS, allApps && !AllAppsActivity.shown)
                 .putExtra(EXTRA_PANEL_HOME, panelHome), options.toBundle());
-        if (!verifyHomeNow) isDefaultHome = checkDefaultHome();
+        if (!allApps && !verifyHomeNow) isDefaultHome = checkDefaultHome();
     }
 
     private boolean checkDefaultHome() {

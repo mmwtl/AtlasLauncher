@@ -783,9 +783,9 @@ public final class SettingsActivity extends ScaledActivity {
         toggle(cluster, "Яркость как у экрана", HomeActivity.CLUSTER_BRIGHTNESS, false, () -> { });
 
         LinearLayout redirect = card(page, "Панель климата",
-                "«Домой» и «Все приложения» на панели всегда открывают штатный Launcher3. AtlasLauncher может перехватывать "
-                        + "их сразу по нажатию: «Домой» откроет рабочий стол Atlas, «Все приложения» — то же, что кнопка в доке, "
-                        + "а при обеих включённых функциях — поверх текущего приложения. Когда функции выключены, служба не получает событий.");
+                "«Домой» возвращает на AtlasLauncher, если он выбран домашним экраном. «Все приложения» выполняет "
+                        + "действие кнопки в доке Atlas даже с другим домашним экраном. "
+                        + "Когда функции выключены, служба не получает событий.");
         toggle(redirect, "Скрывать панель на главном экране", HomeActivity.CLIMATE_PANEL_HIDDEN, false, () -> { });
         redirect.addView(hint("Отступ виджетов от нижнего края при этом не меняется: он настраивается на вкладке «Рабочий стол»."));
         toggle(redirect, "«Домой»: возвращать на AtlasLauncher", StockHomeRedirectService.ENABLED, false,
