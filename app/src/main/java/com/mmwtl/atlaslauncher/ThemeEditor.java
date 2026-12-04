@@ -6,8 +6,10 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.Editable;
@@ -16,7 +18,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -672,9 +676,28 @@ final class ThemeEditor {
         LinearLayout body = column(activity);
         body.setPadding(dp(activity, 20), dp(activity, 12), dp(activity, 20), dp(activity, 8));
         body.addView(Ui.text(activity,
-                "Скопируйте код и отправьте другому пользователю AtlasLauncher. "
-                        + "Его можно вставить в разделе «Оформление → Импорт по коду».",
+                "Отсканируйте QR-код телефоном или скопируйте строку ниже. "
+                        + "Вставить её можно в «Оформление → Импорт по коду».",
                 13, Ui.TEXT_SECONDARY));
+
+        try {
+            QrCode qr = QrCode.encodeText(code);
+            Bitmap bmp = qr.toBitmap(6, 3);
+            BitmapDrawable drawable = new BitmapDrawable(activity.getResources(), bmp);
+            drawable.setFilterBitmap(false);
+            ImageView qrView = new ImageView(activity);
+            qrView.setImageDrawable(drawable);
+            qrView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            qrView.setBackground(Ui.rounded(0xFFFFFFFF, dp(activity, 10)));
+            qrView.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 8), dp(activity, 8));
+            qrView.setContentDescription("QR-код темы");
+            LinearLayout.LayoutParams qrParams = new LinearLayout.LayoutParams(dp(activity, 240), dp(activity, 240));
+            qrParams.gravity = Gravity.CENTER_HORIZONTAL;
+            qrParams.topMargin = dp(activity, 12);
+            body.addView(qrView, qrParams);
+        } catch (IllegalArgumentException ignored) {
+            // Fall back to text-only code if ever exceeded.
+        }
 
         TextView codeBox = Ui.text(activity, code, 12, Ui.TEXT);
         codeBox.setTypeface(Typeface.MONOSPACE);
@@ -683,9 +706,12 @@ final class ThemeEditor {
         codeBox.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
         body.addView(codeBox, margin(activity, 12));
 
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(body);
+
         AlertDialog.Builder builder = new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Код темы «" + spec.title + "»")
-                .setView(body)
+                .setView(scroll)
                 .setPositiveButton("Копировать", (d, w) -> {
                     ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
                     if (cm != null) {
