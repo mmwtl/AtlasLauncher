@@ -160,7 +160,7 @@ final class BuiltInWidgets {
     static void updateClock(Context context, View hostView, HomeActivity.WidgetPlacement placement) {
         LinearLayout group = (LinearLayout) hostView;
         LinearLayout timeLine = (LinearLayout) group.getChildAt(0);
-        boolean showDate = placement.height >= 2 * HomeActivity.WIDGET_CELL_DP;
+        boolean showDate = placement.height >= 2 * HomeActivity.WIDGET_SIZE_UNIT_DP;
         if (placement.clockSize == 0)
             placement.clockSize = Math.max(28, Math.min(placement.width / 5,
                     Math.round(placement.height / (showDate ? 2.2f : 1.3f))));

@@ -436,7 +436,7 @@ public final class SettingsActivity extends ScaledActivity {
 
         LinearLayout margin = card(page, "Отступ виджетов по бокам",
                 "Сужает сетку с обеих сторон. Виджеты, которые больше не помещаются, переносятся.");
-        choice(margin, HomeActivity.WIDGET_SIDE_MARGIN, new String[]{"Нет", "½ ячейки", "1 ячейка"}, 0, () -> { });
+        choice(margin, HomeActivity.WIDGET_SIDE_MARGIN, new String[]{"Нет", "48 dp", "96 dp"}, 0, () -> { });
 
         LinearLayout bottom = card(page, "Отступ виджетов снизу",
                 "Расстояние от нижнего края экрана до сетки, шаг 10 px. 150 px — над панелью климата; если панель "

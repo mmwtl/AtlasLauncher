@@ -141,7 +141,9 @@ public final class HomeActivity extends Activity {
     private static final int TEXT_WIDGET_ID = -6;
     // Clocks, volume, Wi-Fi/Bluetooth and text may be added again: the n-th copy of a kind gets ID kind - 10 * n.
     static final int BUILT_IN_STEP = 10;
-    static final int WIDGET_CELL_DP = 96;
+    private static final int WIDGET_GRID_STEP_DP = 48;
+    // Keep widget sizes and preferences based on the original 96 dp unit.
+    static final int WIDGET_SIZE_UNIT_DP = 96;
     // The OneOS climate panel overlays the bottom of HOME; physical pixels, not dp.
     static final int CLIMATE_PANEL_PX = 150;
     // Width of the screen edges where a swipe becomes the OneOS Back gesture; physical pixels, not dp.
@@ -1399,8 +1401,8 @@ public final class HomeActivity extends Activity {
 
     private void applyWidgetMargins() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        // Stored in half cells, so a screen that fits whole cells keeps whole cells.
-        int margin = dp(prefs.getInt(WIDGET_SIDE_MARGIN, 0) * WIDGET_CELL_DP / 2);
+        // Each saved step is 48 dp, including for preferences saved before the finer grid.
+        int margin = dp(prefs.getInt(WIDGET_SIDE_MARGIN, 0) * WIDGET_SIZE_UNIT_DP / 2);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) widgetRow.getLayoutParams();
         params.leftMargin = margin;
         params.rightMargin = margin;
@@ -1963,8 +1965,8 @@ public final class HomeActivity extends Activity {
                     Point padding = widgetPaddingDp(provider);
                     int width = pxToDp(Math.max(provider.minWidth, provider.minResizeWidth)) + padding.x;
                     int height = pxToDp(Math.max(provider.minHeight, provider.minResizeHeight)) + padding.y;
-                    details += " · " + cells.span(width, cells.cellWidth, cells.columns) + "×" +
-                            cells.span(height, cells.cellHeight, cells.rows);
+                    details += " · " + cells.initialSpan(width, cells.cellWidth, cells.columns) + "×" +
+                            cells.initialSpan(height, cells.cellHeight, cells.rows);
                 }
                 return widgetPreviewTile(image, String.valueOf(provider.loadLabel(pm)), details);
             }
@@ -1980,13 +1982,13 @@ public final class HomeActivity extends Activity {
                 case CLOCK_WIDGET_ID: addClockWidget(stackTarget); break;
                 case DOCK_WIDGET_ID: addDockWidget(); break;
                 case VOLUME_WIDGET_ID:
-                    addButtonsWidget(VOLUME_WIDGET_ID, 3, "Недостаточно места для громкости", stackTarget);
+                    addButtonsWidget(VOLUME_WIDGET_ID, 3 * WIDGET_SIZE_UNIT_DP, "Недостаточно места для громкости", stackTarget);
                     break;
                 case CONNECTIVITY_WIDGET_ID:
-                    addButtonsWidget(CONNECTIVITY_WIDGET_ID, 4, "Недостаточно места для Wi-Fi и Bluetooth", stackTarget);
+                    addButtonsWidget(CONNECTIVITY_WIDGET_ID, 4 * WIDGET_SIZE_UNIT_DP, "Недостаточно места для Wi-Fi и Bluetooth", stackTarget);
                     break;
                 case TEXT_WIDGET_ID:
-                    addButtonsWidget(TEXT_WIDGET_ID, 3, "Недостаточно места для текста", stackTarget);
+                    addButtonsWidget(TEXT_WIDGET_ID, 3 * WIDGET_SIZE_UNIT_DP, "Недостаточно места для текста", stackTarget);
                     break;
             }
         });
@@ -2299,8 +2301,8 @@ public final class HomeActivity extends Activity {
     private void addClockWidget(WidgetPlacement stackTarget) {
         WidgetGrid grid = widgetGrid();
         if (grid == null) return;
-        int columns = Math.min(4, grid.columns);
-        int rows = Math.min(2, grid.rows);
+        int columns = grid.span(4 * WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
+        int rows = grid.span(2 * WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
         WidgetPlacement placement = new WidgetPlacement(newBuiltInId(CLOCK_WIDGET_ID), 0, 0,
                 columns * grid.cellWidth, rows * grid.cellHeight);
         if (stackTarget != null) {
@@ -2332,13 +2334,14 @@ public final class HomeActivity extends Activity {
         Rect inset = dockInset();
         int width = tiles * tileWidth + (favorites.isEmpty() ? DOCK_HINT_DP : 0)
                 + 2 * DOCK_SIDE_PADDING_DP + pxToDp(inset.left + inset.right);
-        int columns = Math.max(Math.min(2, grid.columns), grid.span(width, grid.cellWidth, grid.columns));
+        int columns = grid.initialSpan(Math.max(2 * WIDGET_SIZE_UNIT_DP, width), grid.cellWidth, grid.columns);
+        int rows = grid.span(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
         int x = (grid.columns - columns) * grid.cellWidth / 2;
-        int y = Math.max(0, grid.rows - 2) * grid.cellHeight;
-        Point slot = findGridSlot(grid, x, y, columns, 1, onPage(widgets, currentPage));
+        int y = Math.max(0, grid.height - 2 * WIDGET_SIZE_UNIT_DP);
+        Point slot = findGridSlot(grid, x, y, columns, rows, onPage(widgets, currentPage));
         if (slot == null) return null;
         WidgetPlacement placement = new WidgetPlacement(DOCK_WIDGET_ID, 0, 0, 0, 0);
-        setGridPlacement(placement, grid, slot, columns, 1);
+        setGridPlacement(placement, grid, slot, columns, rows);
         placement.page = currentPage;
         return placement;
     }
@@ -2362,8 +2365,7 @@ public final class HomeActivity extends Activity {
         showWidgets();
     }
 
-    /** Adds a one-row built-in widget: volume, Wi-Fi/Bluetooth or text. */
-    private void addButtonsWidget(int kind, int columns, String noRoom, WidgetPlacement stackTarget) {
+    private void addButtonsWidget(int kind, int widthDp, String noRoom, WidgetPlacement stackTarget) {
         WidgetGrid grid = widgetGrid();
         if (grid == null) return;
         WidgetPlacement placement = new WidgetPlacement(newBuiltInId(kind), 0, 0, 0, 0);
@@ -2374,13 +2376,14 @@ public final class HomeActivity extends Activity {
             }
             return;
         }
-        columns = Math.min(columns, grid.columns);
-        Point slot = findGridSlot(grid, 0, 0, columns, 1, onPage(widgets, currentPage));
+        int columns = grid.span(widthDp, grid.cellWidth, grid.columns);
+        int rows = grid.span(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
+        Point slot = findGridSlot(grid, 0, 0, columns, rows, onPage(widgets, currentPage));
         if (slot == null) {
             Toast.makeText(this, noRoom, Toast.LENGTH_SHORT).show();
             return;
         }
-        setGridPlacement(placement, grid, slot, columns, 1);
+        setGridPlacement(placement, grid, slot, columns, rows);
         placement.page = currentPage;
         widgets.add(placement);
         saveWidgets();
@@ -2416,8 +2419,8 @@ public final class HomeActivity extends Activity {
         int widgetWidth = pxToDp(Math.max(info.minWidth, info.minResizeWidth)) + padding.x;
         int widgetHeight = pxToDp(Math.max(info.minHeight, info.minResizeHeight)) + padding.y;
         WidgetPlacement placement = new WidgetPlacement(pendingWidgetId, 0, 0, widgetWidth, widgetHeight);
-        int columns = grid.span(widgetWidth, grid.cellWidth, grid.columns);
-        int rows = grid.span(widgetHeight, grid.cellHeight, grid.rows);
+        int columns = grid.initialSpan(widgetWidth, grid.cellWidth, grid.columns);
+        int rows = grid.initialSpan(widgetHeight, grid.cellHeight, grid.rows);
         Point slot = findGridSlot(grid, 0, 0, columns, rows, onPage(widgets, currentPage));
         if (slot == null) {
             cancelPendingWidget();
@@ -2592,13 +2595,15 @@ public final class HomeActivity extends Activity {
             int oldX = placement.x, oldY = placement.y;
             int oldWidth = placement.width, oldHeight = placement.height;
             if (placement.width == 0 || placement.height == 0) {
-                placement.width = Math.min(availableWidth, clockWidget ? 4 * WIDGET_CELL_DP
-                        : connectivityWidget ? 4 * WIDGET_CELL_DP
-                        : info == null ? 3 * WIDGET_CELL_DP
+                placement.width = Math.min(availableWidth, clockWidget ? 4 * WIDGET_SIZE_UNIT_DP
+                        : connectivityWidget ? 4 * WIDGET_SIZE_UNIT_DP
+                        : info == null ? 3 * WIDGET_SIZE_UNIT_DP
                         : pxToDp(Math.max(info.minWidth, info.minResizeWidth)) + padding.x);
-                placement.height = Math.min(availableHeight, clockWidget ? 2 * WIDGET_CELL_DP
-                        : info == null ? WIDGET_CELL_DP
+                placement.height = Math.min(availableHeight, clockWidget ? 2 * WIDGET_SIZE_UNIT_DP
+                        : info == null ? WIDGET_SIZE_UNIT_DP
                         : pxToDp(Math.max(info.minHeight, info.minResizeHeight)) + padding.y);
+                placement.width = grid.initialSpan(placement.width, grid.cellWidth, grid.columns) * grid.cellWidth;
+                placement.height = grid.initialSpan(placement.height, grid.cellHeight, grid.rows) * grid.cellHeight;
                 changed = true;
             }
             if (clockWidget && placement.clockSize == 0 && placement.stack == null) {
@@ -2698,8 +2703,8 @@ public final class HomeActivity extends Activity {
     }
 
     private Point widgetMinimum(WidgetPlacement placement, AppWidgetProviderInfo info) {
-        return info == null ? new Point(placement.id == DOCK_WIDGET_ID ? 2 * WIDGET_CELL_DP : WIDGET_CELL_DP,
-                WIDGET_CELL_DP) : minWidgetSizeDp(info);
+        return info == null ? new Point(placement.id == DOCK_WIDGET_ID ? 2 * WIDGET_SIZE_UNIT_DP : WIDGET_SIZE_UNIT_DP,
+                WIDGET_SIZE_UNIT_DP) : minWidgetSizeDp(info);
     }
 
     private static boolean normalizeStack(List<WidgetPlacement> members) {
@@ -3139,7 +3144,7 @@ public final class HomeActivity extends Activity {
         float contentWidth = BuiltInWidgets.clockTimeWidth(this, time, period);
         if (date.getVisibility() == View.VISIBLE)
             contentWidth = Math.max(contentWidth, date.getPaint().measureText(date.getText().toString()));
-        int columns = grid.span((int) Math.ceil(contentWidth / getResources().getDisplayMetrics().density) + 16,
+        int columns = grid.initialSpan((int) Math.ceil(contentWidth / getResources().getDisplayMetrics().density) + 16,
                 grid.cellWidth, grid.columns);
         placement.width = Math.min(placement.width, columns * grid.cellWidth);
     }
@@ -3347,7 +3352,7 @@ public final class HomeActivity extends Activity {
      * keep their declared minimum along an axis they resize and their initial size along an axis they do not.
      */
     private Point minWidgetSizeDp(AppWidgetProviderInfo info) {
-        if (fixedLayoutPx(info) != null) return new Point(WIDGET_CELL_DP, WIDGET_CELL_DP);
+        if (fixedLayoutPx(info) != null) return new Point(WIDGET_SIZE_UNIT_DP, WIDGET_SIZE_UNIT_DP);
         Point padding = widgetPaddingDp(info);
         int width = (info.resizeMode & AppWidgetProviderInfo.RESIZE_HORIZONTAL) != 0
                 ? Math.max(56, pxToDp(info.minResizeWidth)) : pxToDp(info.minWidth);
@@ -3683,8 +3688,8 @@ public final class HomeActivity extends Activity {
                     || !(child.getTag() instanceof WidgetPlacement)) continue;
             WidgetPlacement candidate = (WidgetPlacement) child.getTag();
             if (draggedMembers.contains(candidate)) continue;
-            float insetX = Math.min(candidate.width * 0.15f, WIDGET_CELL_DP / 4f);
-            float insetY = Math.min(candidate.height * 0.15f, WIDGET_CELL_DP / 4f);
+            float insetX = Math.min(candidate.width * 0.15f, WIDGET_SIZE_UNIT_DP / 4f);
+            float insetY = Math.min(candidate.height * 0.15f, WIDGET_SIZE_UNIT_DP / 4f);
             if (centerX >= candidate.x + insetX && centerX <= candidate.x + candidate.width - insetX
                     && centerY >= candidate.y + insetY && centerY <= candidate.y + candidate.height - insetY
                     && minSize.x <= candidate.width && minSize.y <= candidate.height) {
@@ -4161,15 +4166,20 @@ public final class HomeActivity extends Activity {
 
         WidgetGrid(int width, int height) {
             this.width = width;
-            columns = Math.max(1, width / WIDGET_CELL_DP);
-            rows = Math.max(1, height / WIDGET_CELL_DP);
-            cellWidth = Math.min(width, WIDGET_CELL_DP);
-            cellHeight = Math.min(height, WIDGET_CELL_DP);
+            columns = Math.max(1, width / WIDGET_GRID_STEP_DP);
+            rows = Math.max(1, height / WIDGET_GRID_STEP_DP);
+            cellWidth = Math.min(width, WIDGET_GRID_STEP_DP);
+            cellHeight = Math.min(height, WIDGET_GRID_STEP_DP);
             this.height = rows * cellHeight;
         }
 
         int span(int size, int cell, int count) {
             return Math.max(1, Math.min(count, (int) Math.ceil((double) size / cell)));
+        }
+
+        int initialSpan(int size, int cell, int count) {
+            int rounded = (int) Math.ceil((double) size / WIDGET_SIZE_UNIT_DP) * WIDGET_SIZE_UNIT_DP;
+            return span(rounded, cell, count);
         }
 
         int nearestSpan(int size, int cell, int count) {
