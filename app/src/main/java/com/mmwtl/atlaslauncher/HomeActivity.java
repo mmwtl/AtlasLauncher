@@ -160,7 +160,7 @@ public final class HomeActivity extends Activity {
     static final String WIDGETS = "widgets";
     static final String WIDGET_PADDING_MIGRATED = "widget_padding_migrated";
     static final String WAS_DEFAULT_HOME = "was_default_home";
-    private static final long REDIRECT_WARNING_DELAY_MS = 3000;
+    private static final long REDIRECT_WARNING_DELAY_MS = 10_000;
     // Passed via AppWidgetManager.updateAppWidgetOptions when a widget is rebound after pm disable-user/enable.
     static final String EXTRA_RESTORED_FROM_ID = "atlas_restored_from_id";
     static final String WIDGET_SIDE_MARGIN = "widget_side_margin";
