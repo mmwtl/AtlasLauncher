@@ -399,25 +399,25 @@ final class ThemeEditor {
         for (int i = 0; i < presets.length; i++) {
             labels[i] = presets[i].title;
         }
-        new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+        showSized(activity, new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Взять цвета из темы")
                 .setItems(labels, (dialog, which) -> {
                     AtlasTheme chosen = presets[which];
                     String modeName = isNight ? "только для ночи" : "только для дня";
-                    new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+                    showSized(activity, new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
                             .setTitle(chosen.title)
                             .setMessage("Скопировать цвета этой темы в день и ночь или " + modeName + "?")
                             .setPositiveButton("День и ночь", (d, w) -> picked.onPicked(chosen, true))
                             .setNeutralButton(isNight ? "Только ночь" : "Только день", (d, w) -> picked.onPicked(chosen, false))
                             .setNegativeButton("Отмена", null)
-                            .show();
+                            .create());
                 })
                 .setNegativeButton("Отмена", null)
-                .show();
+                .create());
     }
 
     private static void confirmDelete(Activity activity, String themeId, String title) {
-        new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
+        showSized(activity, new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Удалить тему?")
                 .setMessage("Тема «" + (title == null || title.trim().isEmpty() ? "Моя тема" : title.trim())
                         + "» будет удалена.")
@@ -428,7 +428,7 @@ final class ThemeEditor {
                     activity.finish();
                 })
                 .setNegativeButton("Отмена", null)
-                .show();
+                .create());
     }
 
     private static void addColorRow(Activity activity, LinearLayout parent, String label,
@@ -603,7 +603,7 @@ final class ThemeEditor {
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Выбрать", (d, w) -> onChosen.accept(Color.HSVToColor(alpha[0], hsv)))
                 .create();
-        dialog.show();
+        showSized(activity, dialog);
     }
 
     private static SeekBar addSliderRow(Activity activity, LinearLayout parent, String label, int max) {
@@ -652,7 +652,7 @@ final class ThemeEditor {
             builder.setNeutralButton("Отправить…", (d, w) ->
                     activity.startActivity(Intent.createChooser(shareIntent, "Поделиться кодом темы")));
         }
-        builder.show();
+        showSized(activity, builder.create());
     }
 
     static void showImportDialog(Activity activity, Consumer<AtlasTheme.Spec> onImported) {
@@ -762,7 +762,18 @@ final class ThemeEditor {
             onImported.accept(parsedRef[0]);
             dialog.dismiss();
         }));
+        showSized(activity, dialog);
+    }
+
+    /** The scale of ScaledActivity stretches AlertDialogs past the screen edge without an explicit width. */
+    private static void showSized(Activity activity, AlertDialog dialog) {
         dialog.show();
+        if (dialog.getWindow() != null) {
+            int screen = activity.getResources().getDisplayMetrics().widthPixels;
+            dialog.getWindow().setLayout(
+                    Math.min(screen - dp(activity, 48), dp(activity, 640)),
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     private static void addPreviewDots(Activity activity, LinearLayout row,
