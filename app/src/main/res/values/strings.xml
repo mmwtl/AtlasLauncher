@@ -12,6 +12,7 @@
     <string name="settings_volume">Громкость</string>
     <string name="settings_connectivity">Wi-Fi и Bluetooth</string>
     <string name="settings_text">Текст</string>
+    <string name="settings_theme_editor">Редактор темы</string>
     <string name="carplay_shortcut_name" translatable="false">CarPlay</string>
 
     <string name="gstore_url" translatable="false">https://disk.yandex.ru/d/bJoMhjqGw8rMtg</string>

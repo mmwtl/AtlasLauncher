@@ -205,7 +205,13 @@ public final class ThemeProvider extends ContentProvider {
 
     static Snapshot buildSnapshot(AtlasTheme dayTheme, AtlasTheme nightTheme, int themeMode,
             int opacityDay, int opacityNight, boolean targetNight) {
-        AtlasTheme target = targetNight ? nightTheme : dayTheme;
+        return buildSnapshot(dayTheme.toSpec(), nightTheme.toSpec(), themeMode,
+                opacityDay, opacityNight, targetNight);
+    }
+
+    static Snapshot buildSnapshot(AtlasTheme.Spec dayTheme, AtlasTheme.Spec nightTheme, int themeMode,
+            int opacityDay, int opacityNight, boolean targetNight) {
+        AtlasTheme.Spec target = targetNight ? nightTheme : dayTheme;
         AtlasTheme.Palette palette = target.palette(targetNight);
         int configured = targetNight ? opacityNight : opacityDay;
         int effective = configured >= 0 ? Math.min(100, configured) : palette.defaultOpacity;
@@ -227,8 +233,8 @@ public final class ThemeProvider extends ContentProvider {
     static Snapshot snapshot(Context context, Boolean forceNight) {
         boolean targetNight = forceNight != null ? forceNight : ThemeMode.isNight(context);
         return buildSnapshot(
-                AtlasTheme.get(context, false),
-                AtlasTheme.get(context, true),
+                AtlasTheme.resolve(context, false),
+                AtlasTheme.resolve(context, true),
                 ThemeMode.get(context),
                 AtlasTheme.widgetOpacity(context, false),
                 AtlasTheme.widgetOpacity(context, true),

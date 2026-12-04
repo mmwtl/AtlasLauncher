@@ -3,8 +3,12 @@ package com.mmwtl.atlaslauncher;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * Shared colour themes for the desktop, built-in widgets, HUD and synced Atlas widgets.
@@ -100,12 +104,38 @@ enum AtlasTheme {
     static final String KEY_SEPARATE_DAY_NIGHT = "color_theme_separate_day_night";
     static final String KEY_COLOR_THEME_DAY = "color_theme_day";
     static final String KEY_COLOR_THEME_NIGHT = "color_theme_night";
+    static final String KEY_CUSTOM_THEMES = "custom_themes";
     static final String KEY_WIDGET_OPACITY = "theme_widget_opacity";
     static final String KEY_WIDGET_OPACITY_DAY = "theme_widget_opacity_day";
     static final String KEY_WIDGET_OPACITY_NIGHT = "theme_widget_opacity_night";
     static final int OPACITY_BY_THEME = -1;
 
-    static final class Palette {
+    /** Unified theme descriptor for built-in presets and user-created custom themes. */
+    static final class Spec {
+        final String id;
+        final String title;
+        final String subtitle;
+        final Palette day;
+        final Palette night;
+        final boolean custom;
+
+        Spec(String id, String title, String subtitle, Palette day, Palette night, boolean custom) {
+            this.id = id;
+            this.title = title;
+            this.subtitle = subtitle;
+            this.day = day;
+            this.night = night;
+            this.custom = custom;
+        }
+
+        Palette palette(boolean isNight) {
+            return isNight ? night : day;
+        }
+    }
+
+    static final class Palette implements Serializable {
+        private static final long serialVersionUID = 1L;
+
         final int surface;
         final int raised;
         final int tileOff;
@@ -139,6 +169,26 @@ enum AtlasTheme {
             this.ripple = ripple;
             this.defaultOpacity = defaultOpacity;
         }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof Palette)) return false;
+            Palette p = (Palette) o;
+            return surface == p.surface && raised == p.raised && tileOff == p.tileOff
+                    && stroke == p.stroke && strokeAlpha == p.strokeAlpha
+                    && text == p.text && textMuted == p.textMuted
+                    && accent == p.accent && mediaAccent == p.mediaAccent
+                    && softTile == p.softTile && softContent == p.softContent
+                    && onAccent == p.onAccent && ripple == p.ripple
+                    && defaultOpacity == p.defaultOpacity;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(surface, raised, tileOff, stroke, strokeAlpha, text, textMuted,
+                    accent, mediaAccent, softTile, softContent, onAccent, ripple, defaultOpacity);
+        }
     }
 
     final String id;
@@ -159,7 +209,11 @@ enum AtlasTheme {
         return isNight ? night : day;
     }
 
-    static AtlasTheme fromId(String id) {
+    Spec toSpec() {
+        return new Spec(id, title, subtitle, day, night, false);
+    }
+
+    static AtlasTheme findBuiltIn(String id) {
         if (id != null) {
             for (AtlasTheme theme : values()) {
                 if (theme.id.equals(id)) {
@@ -167,11 +221,16 @@ enum AtlasTheme {
                 }
             }
         }
-        return ATLAS;
+        return null;
+    }
+
+    static AtlasTheme fromId(String id) {
+        AtlasTheme found = findBuiltIn(id);
+        return found != null ? found : ATLAS;
     }
 
     @SuppressWarnings("deprecation")
-    private static SharedPreferences prefs(Context context) {
+    static SharedPreferences prefs(Context context) {
         // GestureFilterService runs in :gestures and must read settings written by SettingsActivity.
         return context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_MULTI_PROCESS);
     }
@@ -185,12 +244,43 @@ enum AtlasTheme {
     }
 
     static AtlasTheme get(Context context, boolean isNight) {
+        return fromId(selectedId(context, isNight));
+    }
+
+    static String selectedId(Context context, boolean isNight) {
         SharedPreferences p = prefs(context);
         String fallback = p.getString(KEY_COLOR_THEME, ATLAS.id);
         if (p.getBoolean(KEY_SEPARATE_DAY_NIGHT, false)) {
-            return fromId(p.getString(isNight ? KEY_COLOR_THEME_NIGHT : KEY_COLOR_THEME_DAY, fallback));
+            return p.getString(isNight ? KEY_COLOR_THEME_NIGHT : KEY_COLOR_THEME_DAY, fallback);
         }
-        return fromId(fallback);
+        return fallback;
+    }
+
+    static Spec resolve(Context context) {
+        return resolve(context, isConfigurationNight(context));
+    }
+
+    static Spec resolve(Context context, boolean isNight) {
+        return resolveById(context, selectedId(context, isNight));
+    }
+
+    static Spec resolveById(Context context, String id) {
+        AtlasTheme builtIn = findBuiltIn(id);
+        if (builtIn != null) {
+            return builtIn.toSpec();
+        }
+        Spec custom = CustomThemes.findById(context, id);
+        return custom != null ? custom : ATLAS.toSpec();
+    }
+
+    static List<Spec> all(Context context) {
+        List<Spec> custom = CustomThemes.list(context);
+        List<Spec> result = new ArrayList<>(custom.size() + values().length);
+        result.addAll(custom);
+        for (AtlasTheme theme : values()) {
+            result.add(theme.toSpec());
+        }
+        return result;
     }
 
     static int widgetOpacity(Context context) {
@@ -211,7 +301,7 @@ enum AtlasTheme {
 
     static int effectiveOpacity(Context context, boolean isNight) {
         int configured = widgetOpacity(context, isNight);
-        return configured >= 0 ? configured : get(context, isNight).palette(isNight).defaultOpacity;
+        return configured >= 0 ? configured : resolve(context, isNight).palette(isNight).defaultOpacity;
     }
 
     static boolean isConfigurationNight(Context context) {
@@ -221,11 +311,11 @@ enum AtlasTheme {
 
     static Palette palette(Context context) {
         boolean night = isConfigurationNight(context);
-        return get(context, night).palette(night);
+        return resolve(context, night).palette(night);
     }
 
     static Palette palette(Context context, boolean isNight) {
-        return get(context, isNight).palette(isNight);
+        return resolve(context, isNight).palette(isNight);
     }
 
     static int withAlpha(int color, int alpha) {
