@@ -433,6 +433,7 @@ public final class HomeActivity extends Activity {
             case AtlasTheme.KEY_SEPARATE_DAY_NIGHT:
             case AtlasTheme.KEY_COLOR_THEME_DAY:
             case AtlasTheme.KEY_COLOR_THEME_NIGHT:
+            case AtlasTheme.KEY_CUSTOM_THEMES:
             case AtlasTheme.KEY_WIDGET_OPACITY:
             case AtlasTheme.KEY_WIDGET_OPACITY_DAY:
             case AtlasTheme.KEY_WIDGET_OPACITY_NIGHT:

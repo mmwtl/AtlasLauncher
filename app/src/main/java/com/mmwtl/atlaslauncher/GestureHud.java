@@ -21,6 +21,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * Card over other apps that shows the value a gesture has just set: a title, a large value and
@@ -59,9 +60,9 @@ final class GestureHud {
     private float fillFraction;
     private ValueAnimator fillAnimator;
     private WindowManager.LayoutParams params;
-    // The mode and theme the card was built in.
+    // The mode and palette the card was built in.
     private boolean night;
-    private AtlasTheme theme;
+    private AtlasTheme.Palette palette;
 
     GestureHud(Context context) {
         base = context;
@@ -144,13 +145,13 @@ final class GestureHud {
     /** Builds the card, again after the day/night mode or colour theme has changed. */
     private void prepare() {
         boolean nightNow = ThemeMode.isNight(base);
-        AtlasTheme themeNow = AtlasTheme.get(base, nightNow);
-        if (card != null && nightNow == night && themeNow == theme) {
+        AtlasTheme.Palette paletteNow = AtlasTheme.palette(base, nightNow);
+        if (card != null && nightNow == night && Objects.equals(paletteNow, palette)) {
             return;
         }
         dismiss();
         night = nightNow;
-        theme = themeNow;
+        palette = paletteNow;
         // The service's own resources follow the head unit; a theme fixed in the settings overrides them.
         context = ThemeMode.withNight(base, night);
         create();
@@ -182,7 +183,7 @@ final class GestureHud {
     }
 
     private void create() {
-        AtlasTheme.Palette palette = (theme != null ? theme : AtlasTheme.ATLAS).palette(night);
+        AtlasTheme.Palette palette = this.palette != null ? this.palette : AtlasTheme.ATLAS.palette(night);
         int surface = palette.surface;
         int raised = night ? palette.raised : palette.tileOff;
         int text = palette.text;

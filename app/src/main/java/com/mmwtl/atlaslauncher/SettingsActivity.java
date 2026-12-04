@@ -80,11 +80,16 @@ public final class SettingsActivity extends ScaledActivity {
     static final int PAGE_VOLUME = 3;
     static final int PAGE_CONNECTIVITY = 4;
     static final int PAGE_TEXT = 5;
+    static final int PAGE_THEME_EDITOR = 6;
     // Swatches of the text widget's colors; any other color is entered as hex.
     private static final int[] TEXT_COLORS = {Color.BLACK, Color.WHITE, 0xFF9AA0A6, 0xFFE53935, 0xFFFB8C00,
             0xFFFDD835, 0xFF43A047, 0xFF1E88E5, 0xFF8E24AA};
     private static final String EXTRA_PAGE = "page";
     private static final String EXTRA_WIDGET = "widget";
+    private static final String EXTRA_THEME_ID = "theme_id";
+    private static final String EXTRA_BASE_THEME_ID = "base_theme_id";
+    private static final String EXTRA_THEME_PREF_KEY = "theme_pref_key";
+    private static final String EXTRA_THEME_NIGHT = "theme_night";
     static final String TAB = "settings_tab";
     private static final String EDIT_NIGHT = "edit_night";
     private static final String GESTURE_FINGERS = "gesture_fingers";
@@ -141,6 +146,7 @@ public final class SettingsActivity extends ScaledActivity {
     private int gestureFingers;
     private GestureMap.Gesture shortcutGesture;
     private Runnable connectivityChanged;
+    private Runnable refreshColorThemes;
     /** The clock, volume, Wi-Fi/Bluetooth or text widget whose page is open. */
     private int widgetId;
 
@@ -152,6 +158,15 @@ public final class SettingsActivity extends ScaledActivity {
         // A second tap before the settings cover HOME must not open them twice.
         context.startActivity(new Intent(context, SettingsActivity.class).putExtra(EXTRA_PAGE, page)
                 .putExtra(EXTRA_WIDGET, widgetId).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+
+    private void openThemeEditor(String editThemeId, String baseThemeId, String applyPrefKey, boolean night) {
+        startActivity(new Intent(this, SettingsActivity.class)
+                .putExtra(EXTRA_PAGE, PAGE_THEME_EDITOR)
+                .putExtra(EXTRA_THEME_ID, editThemeId)
+                .putExtra(EXTRA_BASE_THEME_ID, baseThemeId)
+                .putExtra(EXTRA_THEME_PREF_KEY, applyPrefKey)
+                .putExtra(EXTRA_THEME_NIGHT, night));
     }
 
     @Override
@@ -186,6 +201,13 @@ public final class SettingsActivity extends ScaledActivity {
         else if (page == PAGE_VOLUME) buildVolumePage(content);
         else if (page == PAGE_CONNECTIVITY) buildConnectivityPage(content);
         else if (page == PAGE_TEXT) buildTextPage(content);
+        else if (page == PAGE_THEME_EDITOR) {
+            ThemeEditor.build(this, content,
+                    getIntent().getStringExtra(EXTRA_THEME_ID),
+                    getIntent().getStringExtra(EXTRA_BASE_THEME_ID),
+                    getIntent().getStringExtra(EXTRA_THEME_PREF_KEY),
+                    getIntent().getBooleanExtra(EXTRA_THEME_NIGHT, ThemeMode.isNight(this)));
+        }
         else {
             buildAppearanceTab(page(content));
             buildDesktopTab(page(content));
@@ -210,6 +232,9 @@ public final class SettingsActivity extends ScaledActivity {
         super.onResume();
         // The accessibility service may have been enabled in Android settings.
         updateRedirectState();
+        if (refreshColorThemes != null) {
+            refreshColorThemes.run();
+        }
     }
 
     @Override
@@ -229,7 +254,8 @@ public final class SettingsActivity extends ScaledActivity {
         int title = page == PAGE_DOCK ? R.string.settings_dock : page == PAGE_CLOCK ? R.string.settings_clock
                 : page == PAGE_VOLUME ? R.string.settings_volume
                 : page == PAGE_CONNECTIVITY ? R.string.settings_connectivity
-                : page == PAGE_TEXT ? R.string.settings_text : R.string.app_name;
+                : page == PAGE_TEXT ? R.string.settings_text
+                : page == PAGE_THEME_EDITOR ? R.string.settings_theme_editor : R.string.app_name;
         titleRow.addView(Ui.heading(this, title, 24));
         TextView versionView = Ui.text(this, page == PAGE_MAIN ? version() : "", 12, Ui.TEXT_SECONDARY);
         versionView.setPadding(dp(8), dp(6), 0, 0);
@@ -1184,9 +1210,24 @@ public final class SettingsActivity extends ScaledActivity {
         selectedHeader.addView(headerChevron, chevronParams);
 
         LinearLayout listHost = column();
-        AtlasTheme[] themes = AtlasTheme.values();
-        LinearLayout[] rows = new LinearLayout[themes.length];
-        View[][] dotViews = new View[themes.length][3];
+
+        LinearLayout customActionsRow = new LinearLayout(this);
+        customActionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button editThemeBtn = Ui.button(this, "Редактировать");
+        Button shareThemeBtn = Ui.button(this, "Поделиться кодом");
+        LinearLayout.LayoutParams actHalf = new LinearLayout.LayoutParams(0, -2, 1);
+        actHalf.rightMargin = dp(8);
+        customActionsRow.addView(editThemeBtn, actHalf);
+        customActionsRow.addView(shareThemeBtn, new LinearLayout.LayoutParams(0, -2, 1));
+
+        LinearLayout createImportRow = new LinearLayout(this);
+        createImportRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button createThemeBtn = Ui.button(this, "Создать свою");
+        Button importThemeBtn = Ui.button(this, "Импорт по коду");
+        LinearLayout.LayoutParams ciHalf = new LinearLayout.LayoutParams(0, -2, 1);
+        ciHalf.rightMargin = dp(8);
+        createImportRow.addView(createThemeBtn, ciHalf);
+        createImportRow.addView(importThemeBtn, new LinearLayout.LayoutParams(0, -2, 1));
 
         LinearLayout opacityHead = new LinearLayout(this);
         opacityHead.setGravity(Gravity.CENTER_VERTICAL);
@@ -1205,6 +1246,7 @@ public final class SettingsActivity extends ScaledActivity {
         opacitySlider.setMax(20);
         opacitySlider.setContentDescription("Непрозрачность фона виджетов");
 
+        final Runnable[] syncRef = new Runnable[1];
         Runnable syncUi = () -> {
             boolean isSep = separate[0];
             boolean targetNight = isSep ? editThemeNight[0] : ThemeMode.isNight(this);
@@ -1212,7 +1254,7 @@ public final class SettingsActivity extends ScaledActivity {
             Ui.setSegmentSelected(this, daySegment, !editThemeNight[0]);
             Ui.setSegmentSelected(this, nightSegment, editThemeNight[0]);
 
-            AtlasTheme active = AtlasTheme.get(this, targetNight);
+            AtlasTheme.Spec active = AtlasTheme.resolve(this, targetNight);
             int strokeCol = targetNight ? 0x44FFFFFF : 0x33000000;
 
             GradientDrawable headerBg = Ui.rounded(Ui.SURFACE_RAISED, dp(8));
@@ -1230,24 +1272,53 @@ public final class SettingsActivity extends ScaledActivity {
                 circle.setStroke(dp(1), strokeCol);
                 headerDots[d].setBackground(circle);
             }
+
+            customActionsRow.setVisibility(active.custom ? View.VISIBLE : View.GONE);
+            createThemeBtn.setText(active.custom ? "Создать копию" : "Создать свою");
+
             listHost.setVisibility(listExpanded[0] ? View.VISIBLE : View.GONE);
+            listHost.removeAllViews();
+            if (listExpanded[0]) {
+                List<AtlasTheme.Spec> themes = AtlasTheme.all(this);
+                for (AtlasTheme.Spec item : themes) {
+                    LinearLayout row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(12), dp(10), dp(12), dp(10));
+                    row.setClickable(true);
+                    boolean selected = item.id.equals(active.id);
+                    GradientDrawable bg = Ui.rounded(Ui.SURFACE_RAISED, dp(8));
+                    if (selected) {
+                        bg.setStroke(dp(2), Ui.ACCENT);
+                    }
+                    row.setBackground(bg);
 
-            for (int i = 0; i < themes.length; i++) {
-                boolean selected = themes[i] == active;
-                GradientDrawable bg = Ui.rounded(Ui.SURFACE_RAISED, dp(8));
-                if (selected) {
-                    bg.setStroke(dp(2), Ui.ACCENT);
-                }
-                rows[i].setBackground(bg);
-
-                AtlasTheme.Palette preview = themes[i].palette(targetNight);
-                int[] dots = {preview.surface, preview.raised, preview.accent};
-                for (int d = 0; d < dots.length; d++) {
-                    GradientDrawable circle = new GradientDrawable();
-                    circle.setShape(GradientDrawable.OVAL);
-                    circle.setColor(dots[d]);
-                    circle.setStroke(dp(1), strokeCol);
-                    dotViews[i][d].setBackground(circle);
+                    AtlasTheme.Palette preview = item.palette(targetNight);
+                    int[] dots = {preview.surface, preview.raised, preview.accent};
+                    for (int d = 0; d < dots.length; d++) {
+                        View dot = new View(this);
+                        GradientDrawable circle = new GradientDrawable();
+                        circle.setShape(GradientDrawable.OVAL);
+                        circle.setColor(dots[d]);
+                        circle.setStroke(dp(1), strokeCol);
+                        dot.setBackground(circle);
+                        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(18), dp(18));
+                        dotParams.rightMargin = dp(d == 2 ? 10 : 5);
+                        row.addView(dot, dotParams);
+                    }
+                    LinearLayout texts = column();
+                    texts.addView(Ui.text(this, item.title, 15, Ui.TEXT));
+                    texts.addView(Ui.text(this, item.subtitle, 12, Ui.TEXT_SECONDARY));
+                    row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+                    row.setOnClickListener(v -> {
+                        String key = separate[0]
+                                ? (editThemeNight[0] ? AtlasTheme.KEY_COLOR_THEME_NIGHT : AtlasTheme.KEY_COLOR_THEME_DAY)
+                                : AtlasTheme.KEY_COLOR_THEME;
+                        prefs.edit().putString(key, item.id).apply();
+                        syncRef[0].run();
+                        ThemeProvider.notifyChanged(this);
+                    });
+                    listHost.addView(row, margin(8, -2));
                 }
             }
 
@@ -1262,6 +1333,8 @@ public final class SettingsActivity extends ScaledActivity {
             opacityValue.setText(configured < 0 ? "По теме (" + effective + "%)" : configured + "%");
             opacityReset.setVisibility(configured >= 0 ? View.VISIBLE : View.GONE);
         };
+        syncRef[0] = syncUi;
+        refreshColorThemes = syncUi;
 
         toggle(parent, "Разные темы для дня и ночи", separate[0], on -> {
             separate[0] = on;
@@ -1284,7 +1357,7 @@ public final class SettingsActivity extends ScaledActivity {
                 editThemeNight[0] = ThemeMode.isNight(this);
             } else {
                 boolean sourceNight = editThemeNight[0];
-                AtlasTheme kept = AtlasTheme.get(this, sourceNight);
+                AtlasTheme.Spec kept = AtlasTheme.resolve(this, sourceNight);
                 edit.putString(AtlasTheme.KEY_COLOR_THEME, kept.id);
                 int keptOpacity = AtlasTheme.widgetOpacity(this, sourceNight);
                 if (keptOpacity >= 0) {
@@ -1313,37 +1386,39 @@ public final class SettingsActivity extends ScaledActivity {
             syncUi.run();
         });
         parent.addView(selectedHeader, margin(8, -2));
-
-        for (int i = 0; i < themes.length; i++) {
-            AtlasTheme item = themes[i];
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(10), dp(12), dp(10));
-            row.setClickable(true);
-            for (int d = 0; d < 3; d++) {
-                View dot = new View(this);
-                LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(18), dp(18));
-                dotParams.rightMargin = dp(d == 2 ? 10 : 5);
-                row.addView(dot, dotParams);
-                dotViews[i][d] = dot;
-            }
-            LinearLayout texts = column();
-            texts.addView(Ui.text(this, item.title, 15, Ui.TEXT));
-            texts.addView(Ui.text(this, item.subtitle, 12, Ui.TEXT_SECONDARY));
-            row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-            row.setOnClickListener(v -> {
-                String key = separate[0]
-                        ? (editThemeNight[0] ? AtlasTheme.KEY_COLOR_THEME_NIGHT : AtlasTheme.KEY_COLOR_THEME_DAY)
-                        : AtlasTheme.KEY_COLOR_THEME;
-                prefs.edit().putString(key, item.id).apply();
-                syncUi.run();
-                ThemeProvider.notifyChanged(this);
-            });
-            rows[i] = row;
-            listHost.addView(row, margin(8, -2));
-        }
         parent.addView(listHost);
+
+        editThemeBtn.setOnClickListener(v -> {
+            boolean targetNight = separate[0] ? editThemeNight[0] : ThemeMode.isNight(this);
+            AtlasTheme.Spec active = AtlasTheme.resolve(this, targetNight);
+            String key = separate[0]
+                    ? (editThemeNight[0] ? AtlasTheme.KEY_COLOR_THEME_NIGHT : AtlasTheme.KEY_COLOR_THEME_DAY)
+                    : AtlasTheme.KEY_COLOR_THEME;
+            openThemeEditor(active.id, active.id, key, targetNight);
+        });
+        shareThemeBtn.setOnClickListener(v -> {
+            boolean targetNight = separate[0] ? editThemeNight[0] : ThemeMode.isNight(this);
+            ThemeEditor.showShareDialog(this, AtlasTheme.resolve(this, targetNight));
+        });
+        createThemeBtn.setOnClickListener(v -> {
+            boolean targetNight = separate[0] ? editThemeNight[0] : ThemeMode.isNight(this);
+            AtlasTheme.Spec active = AtlasTheme.resolve(this, targetNight);
+            String key = separate[0]
+                    ? (editThemeNight[0] ? AtlasTheme.KEY_COLOR_THEME_NIGHT : AtlasTheme.KEY_COLOR_THEME_DAY)
+                    : AtlasTheme.KEY_COLOR_THEME;
+            openThemeEditor(null, active.id, key, targetNight);
+        });
+        importThemeBtn.setOnClickListener(v -> ThemeEditor.showImportDialog(this, imported -> {
+            String key = separate[0]
+                    ? (editThemeNight[0] ? AtlasTheme.KEY_COLOR_THEME_NIGHT : AtlasTheme.KEY_COLOR_THEME_DAY)
+                    : AtlasTheme.KEY_COLOR_THEME;
+            prefs.edit().putString(key, imported.id).apply();
+            syncUi.run();
+            ThemeProvider.notifyChanged(this);
+            Toast.makeText(this, "Тема «" + imported.title + "» импортирована", Toast.LENGTH_SHORT).show();
+        }));
+        parent.addView(customActionsRow, margin(10, -2));
+        parent.addView(createImportRow, margin(8, -2));
 
         parent.addView(opacityHead, margin(14, -2));
         opacitySlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
