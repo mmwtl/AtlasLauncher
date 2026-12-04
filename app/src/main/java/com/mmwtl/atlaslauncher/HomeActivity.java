@@ -160,6 +160,7 @@ public final class HomeActivity extends Activity {
     static final String WIDGETS = "widgets";
     static final String WIDGET_PADDING_MIGRATED = "widget_padding_migrated";
     static final String WAS_DEFAULT_HOME = "was_default_home";
+    private static final long REDIRECT_WARNING_DELAY_MS = 3000;
     // Passed via AppWidgetManager.updateAppWidgetOptions when a widget is rebound after pm disable-user/enable.
     static final String EXTRA_RESTORED_FROM_ID = "atlas_restored_from_id";
     static final String WIDGET_SIDE_MARGIN = "widget_side_margin";
@@ -419,7 +420,9 @@ public final class HomeActivity extends Activity {
         }
     };
     private LinearLayout recoveryBanner;
-    private boolean recoveryBannerDismissed;
+    private boolean homeWarningDismissed;
+    private long redirectWarningAt;
+    private final Runnable refreshRecoveryBanner = this::updateRecoveryBanner;
     private final Runnable renderWidgets = this::showWidgets;
     private final Runnable slideshowStep = () -> advanceSlideshow(true);
     private final Runnable editByPress = this::startEditingByPress;
@@ -468,6 +471,8 @@ public final class HomeActivity extends Activity {
                 widgetRow.requestApplyInsets();
                 break;
             case CLUSTER_BRIGHTNESS: applyClusterBrightness(); break;
+            case StockHomeRedirectService.ENABLED: case StockHomeRedirectService.ALL_APPS_ENABLED:
+                updateRecoveryBanner(); break;
             case HIDE_BY_DOUBLE_TAP: case HIDE_BY_PANEL_HOME:
                 if (widgetsHidden && !prefs.getBoolean(HIDE_BY_DOUBLE_TAP, false)
                         && !prefs.getBoolean(HIDE_BY_PANEL_HOME, false)) setWidgetsHidden(false);
@@ -629,6 +634,7 @@ public final class HomeActivity extends Activity {
         registerWifiNetworkCallback();
         buildHome();
         getSharedPreferences(PREFS, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener);
+        StockHomeRedirectService.onConnected = refreshRecoveryBanner;
         if (state == null && getIntent().getBooleanExtra(StockHomeRedirectService.EXTRA_OPEN_ALL_APPS, false))
             AllAppsActivity.open(this);
     }
@@ -781,6 +787,8 @@ public final class HomeActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        StockHomeRedirectService.onConnected = null;
+        recoveryBanner.removeCallbacks(refreshRecoveryBanner);
         wallpaperGeneration++;
         setWallpaperPlaying(false);
         wallpaperView.removeCallbacks(slideshowStep);
@@ -3436,11 +3444,23 @@ public final class HomeActivity extends Activity {
         if (defaultHome && !prefs.getBoolean(WAS_DEFAULT_HOME, false)) {
             prefs.edit().putBoolean(WAS_DEFAULT_HOME, true).apply();
         }
-        boolean lostHome = prefs.getBoolean(WAS_DEFAULT_HOME, false) && !defaultHome;
+        boolean lostHome = prefs.getBoolean(WAS_DEFAULT_HOME, false) && !defaultHome && !homeWarningDismissed;
         boolean redirectWanted = prefs.getBoolean(StockHomeRedirectService.ENABLED, false)
                 || prefs.getBoolean(StockHomeRedirectService.ALL_APPS_ENABLED, false);
-        boolean lostRedirect = redirectWanted && !StockHomeRedirectService.isActive(this);
-        if ((!lostHome && !lostRedirect) || editingWidgets || recoveryBannerDismissed) {
+        if (!redirectWanted && prefs.contains(StockHomeRedirectService.WARNING_DISMISSED)) {
+            prefs.edit().remove(StockHomeRedirectService.WARNING_DISMISSED).apply();
+        }
+        boolean redirectMissing = redirectWanted && !prefs.getBoolean(StockHomeRedirectService.WARNING_DISMISSED, false)
+                && !StockHomeRedirectService.isActive(this);
+        // Give Android time to bind the service before showing a new warning.
+        long now = SystemClock.uptimeMillis();
+        if (!redirectMissing) redirectWarningAt = 0;
+        else if (redirectWarningAt == 0) redirectWarningAt = now + REDIRECT_WARNING_DELAY_MS;
+        long redirectWait = redirectWarningAt - now;
+        recoveryBanner.removeCallbacks(refreshRecoveryBanner);
+        if (redirectMissing && redirectWait > 0) recoveryBanner.postDelayed(refreshRecoveryBanner, redirectWait);
+        boolean lostRedirect = redirectMissing && redirectWait <= 0;
+        if ((!lostHome && !lostRedirect) || editingWidgets) {
             recoveryBanner.setVisibility(View.GONE);
             return;
         }
@@ -3476,8 +3496,9 @@ public final class HomeActivity extends Activity {
         close.setMinWidth(0);
         close.setMinimumHeight(dp(40));
         close.setOnClickListener(v -> {
-            recoveryBannerDismissed = true;
-            recoveryBanner.setVisibility(View.GONE);
+            if (lostHome) homeWarningDismissed = true;
+            if (lostRedirect) prefs.edit().putBoolean(StockHomeRedirectService.WARNING_DISMISSED, true).apply();
+            updateRecoveryBanner();
         });
         recoveryBanner.addView(close, new LinearLayout.LayoutParams(-2, -2));
         recoveryBanner.setVisibility(View.VISIBLE);

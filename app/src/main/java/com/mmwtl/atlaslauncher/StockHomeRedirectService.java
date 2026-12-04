@@ -34,6 +34,8 @@ import java.util.List;
 public final class StockHomeRedirectService extends AccessibilityService {
     static final String ENABLED = "stock_home_redirect";
     static final String ALL_APPS_ENABLED = "stock_all_apps_redirect";
+    static final String WARNING_DISMISSED = "stock_redirect_warning_dismissed";
+    static Runnable onConnected;
     static final String EXTRA_OPEN_ALL_APPS = "open_all_apps";
     static final String EXTRA_PANEL_HOME = "panel_home";
     private static final String STOCK_PACKAGE = "com.android.launcher3";
@@ -106,6 +108,8 @@ public final class StockHomeRedirectService extends AccessibilityService {
         prefs.registerOnSharedPreferenceChangeListener(prefsListener);
         isDefaultHome = checkDefaultHome();
         applyEnabled(prefs);
+        prefs.edit().remove(WARNING_DISMISSED).apply();
+        if (onConnected != null) onConnected.run();
     }
 
     @Override public boolean onUnbind(Intent intent) {

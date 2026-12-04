@@ -36,6 +36,7 @@ final class SettingsBackup {
     private static final Set<String> LOCAL = new HashSet<>(Arrays.asList(
             HomeActivity.WIDGETS, HomeActivity.WIDGET_PADDING_MIGRATED, HomeActivity.DOCK_WIDGET_MIGRATED,
             HomeActivity.WIDGETS_HIDDEN, HomeActivity.SOURCE_LIST_WIDGET, HomeActivity.WAS_DEFAULT_HOME,
+            StockHomeRedirectService.WARNING_DISMISSED,
             HomeActivity.SLIDESHOW_CHANGED_AT, HomeActivity.modeKey(HomeActivity.SLIDESHOW_CHANGED_AT, true),
             HomeActivity.SLIDESHOW_BOOT, HomeActivity.modeKey(HomeActivity.SLIDESHOW_BOOT, true),
             SettingsActivity.TAB, IMPORTED));
