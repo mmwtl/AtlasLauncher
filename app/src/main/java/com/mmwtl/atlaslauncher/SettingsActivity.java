@@ -92,6 +92,7 @@ public final class SettingsActivity extends ScaledActivity {
     private static final String EXTRA_THEME_NIGHT = "theme_night";
     static final String TAB = "settings_tab";
     private static final String EDIT_NIGHT = "edit_night";
+    private static final String THEME_DRAFT = "theme_draft";
     private static final String GESTURE_FINGERS = "gesture_fingers";
     private static final String SHORTCUT_GESTURE = "shortcut_gesture";
     private static final int[] TAB_LABELS = {R.string.settings_tab_appearance, R.string.settings_tab_desktop,
@@ -147,6 +148,7 @@ public final class SettingsActivity extends ScaledActivity {
     private GestureMap.Gesture shortcutGesture;
     private Runnable connectivityChanged;
     private Runnable refreshColorThemes;
+    private ThemeEditor.Draft themeDraft;
     /** The clock, volume, Wi-Fi/Bluetooth or text widget whose page is open. */
     private int widgetId;
 
@@ -202,11 +204,12 @@ public final class SettingsActivity extends ScaledActivity {
         else if (page == PAGE_CONNECTIVITY) buildConnectivityPage(content);
         else if (page == PAGE_TEXT) buildTextPage(content);
         else if (page == PAGE_THEME_EDITOR) {
-            ThemeEditor.build(this, content,
+            themeDraft = ThemeEditor.build(this, content,
                     getIntent().getStringExtra(EXTRA_THEME_ID),
                     getIntent().getStringExtra(EXTRA_BASE_THEME_ID),
                     getIntent().getStringExtra(EXTRA_THEME_PREF_KEY),
-                    getIntent().getBooleanExtra(EXTRA_THEME_NIGHT, ThemeMode.isNight(this)));
+                    getIntent().getBooleanExtra(EXTRA_THEME_NIGHT, ThemeMode.isNight(this)),
+                    savedInstanceState == null ? null : savedInstanceState.getBundle(THEME_DRAFT));
         }
         else {
             buildAppearanceTab(page(content));
@@ -225,6 +228,7 @@ public final class SettingsActivity extends ScaledActivity {
         state.putBoolean(EDIT_NIGHT, editNight);
         state.putInt(GESTURE_FINGERS, gestureFingers);
         if (shortcutGesture != null) state.putString(SHORTCUT_GESTURE, shortcutGesture.name());
+        if (themeDraft != null) state.putBundle(THEME_DRAFT, themeDraft.saveState());
     }
 
     @Override

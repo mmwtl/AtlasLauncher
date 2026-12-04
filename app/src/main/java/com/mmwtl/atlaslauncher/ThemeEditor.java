@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -79,21 +80,65 @@ final class ThemeEditor {
         }
     }
 
+    static final class Draft {
+        private final String id;
+        private final MutablePalette day;
+        private final MutablePalette night;
+        private String title;
+        private boolean editNight;
+        private boolean advancedOpen;
+
+        private Draft(String id, String title, AtlasTheme.Palette day, AtlasTheme.Palette night,
+                boolean editNight) {
+            this.id = id;
+            this.title = title;
+            this.day = new MutablePalette(day);
+            this.night = new MutablePalette(night);
+            this.editNight = editNight;
+        }
+
+        private Draft(Bundle state) {
+            this(state.getString("id"), state.getString("title"),
+                    (AtlasTheme.Palette) state.getSerializable("day"),
+                    (AtlasTheme.Palette) state.getSerializable("night"), state.getBoolean("edit_night"));
+            advancedOpen = state.getBoolean("advanced_open");
+        }
+
+        Bundle saveState() {
+            Bundle state = new Bundle();
+            state.putString("id", id);
+            state.putString("title", title);
+            state.putSerializable("day", day.freeze());
+            state.putSerializable("night", night.freeze());
+            state.putBoolean("edit_night", editNight);
+            state.putBoolean("advanced_open", advancedOpen);
+            return state;
+        }
+
+        private AtlasTheme.Spec toSpec(String name) {
+            return new AtlasTheme.Spec(id, name, CustomThemes.DEFAULT_SUBTITLE,
+                    day.freeze(), night.freeze(), true);
+        }
+
+        private MutablePalette palette() {
+            return editNight ? night : day;
+        }
+    }
+
     private ThemeEditor() { }
 
-    static void build(Activity activity, LinearLayout content, String editThemeId,
-            String baseThemeId, String applyPrefKey, boolean initialNight) {
+    static Draft build(Activity activity, LinearLayout content, String editThemeId,
+            String baseThemeId, String applyPrefKey, boolean initialNight, Bundle savedDraft) {
         AtlasTheme.Spec existing = CustomThemes.findById(activity, editThemeId);
-        AtlasTheme.Spec source = existing != null
-                ? existing
-                : AtlasTheme.resolveById(activity, baseThemeId);
-        final boolean isExisting = existing != null;
-        final String themeId = isExisting ? existing.id : CustomThemes.newId();
-        final String[] titleHolder = {isExisting ? existing.title : source.title + " (своя)"};
-        final MutablePalette day = new MutablePalette(source.day);
-        final MutablePalette night = new MutablePalette(source.night);
-        final boolean[] editNight = {initialNight};
-        final boolean[] advancedOpen = {false};
+        final Draft draft;
+        if (savedDraft != null) {
+            draft = new Draft(savedDraft);
+        } else {
+            AtlasTheme.Spec source = existing != null ? existing : AtlasTheme.resolveById(activity, baseThemeId);
+            String id = existing != null ? existing.id : CustomThemes.newId();
+            String title = existing != null ? existing.title : source.title + " (своя)";
+            draft = new Draft(id, title, source.day, source.night, initialNight);
+        }
 
         // ---- Preview card ----
         LinearLayout previewCard = Ui.card(activity);
@@ -160,7 +205,7 @@ final class ThemeEditor {
         metaCard.addView(Ui.heading(activity, "Название и основа", 18));
         EditText nameInput = new EditText(activity);
         nameInput.setSingleLine(true);
-        nameInput.setText(titleHolder[0]);
+        nameInput.setText(draft.title);
         nameInput.setHint("Название темы");
         nameInput.setTextColor(Ui.TEXT);
         nameInput.setHintTextColor(Ui.TEXT_SECONDARY);
@@ -170,7 +215,7 @@ final class ThemeEditor {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
             @Override public void afterTextChanged(Editable s) {
-                titleHolder[0] = s.toString();
+                draft.title = s.toString();
             }
         });
         metaCard.addView(nameInput, margin(activity, 10));
@@ -242,13 +287,13 @@ final class ThemeEditor {
         Button shareButton = Ui.button(activity, "Поделиться кодом");
         LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(0, -2, 1);
         secondaryActions.addView(shareButton, shareParams);
-        if (isExisting) {
+        if (existing != null) {
             Button deleteButton = Ui.button(activity, "Удалить");
             deleteButton.setTextColor(0xFFFF8A80);
             LinearLayout.LayoutParams delParams = new LinearLayout.LayoutParams(0, -2, 1);
             delParams.leftMargin = dp(activity, 10);
             secondaryActions.addView(deleteButton, delParams);
-            deleteButton.setOnClickListener(v -> confirmDelete(activity, themeId, titleHolder[0]));
+            deleteButton.setOnClickListener(v -> confirmDelete(activity, draft.id, draft.title));
         }
         actionsCard.addView(secondaryActions, margin(activity, 10));
         content.addView(actionsCard);
@@ -256,13 +301,13 @@ final class ThemeEditor {
         // ---- Sync UI ----
         final Runnable[] syncRef = new Runnable[1];
         Runnable sync = () -> {
-            MutablePalette p = editNight[0] ? night : day;
-            Ui.setSegmentSelected(activity, daySeg, !editNight[0]);
-            Ui.setSegmentSelected(activity, nightSeg, editNight[0]);
-            colorsTitle.setText(editNight[0] ? "Основные цвета (ночь)" : "Основные цвета (день)");
+            MutablePalette p = draft.palette();
+            Ui.setSegmentSelected(activity, daySeg, !draft.editNight);
+            Ui.setSegmentSelected(activity, nightSeg, draft.editNight);
+            colorsTitle.setText(draft.editNight ? "Основные цвета (ночь)" : "Основные цвета (день)");
 
             // Update preview
-            previewStage.setBackground(Ui.rounded(editNight[0] ? 0xFF0A0D12 : 0xFFCFD6DF, dp(activity, 12)));
+            previewStage.setBackground(Ui.rounded(draft.editNight ? 0xFF0A0D12 : 0xFFCFD6DF, dp(activity, 12)));
             int cardBg = AtlasTheme.withAlpha(p.surface, Math.round(p.defaultOpacity * 2.55f));
             GradientDrawable cardDrawable = Ui.rounded(cardBg, dp(activity, 18));
             if (p.strokeAlpha > 0) {
@@ -301,10 +346,10 @@ final class ThemeEditor {
             addColorRow(activity, mainRows, "Вторичный текст", () -> p.textMuted, c -> p.textMuted = c, false, syncRef[0]);
             addColorRow(activity, mainRows, "Контур карточки", () -> p.stroke, c -> p.stroke = c, false, syncRef[0]);
 
-            advChevron.setText(advancedOpen[0] ? "▴" : "▾");
-            advBody.setVisibility(advancedOpen[0] ? View.VISIBLE : View.GONE);
+            advChevron.setText(draft.advancedOpen ? "▴" : "▾");
+            advBody.setVisibility(draft.advancedOpen ? View.VISIBLE : View.GONE);
             advRows.removeAllViews();
-            if (advancedOpen[0]) {
+            if (draft.advancedOpen) {
                 addColorRow(activity, advRows, "Мягкая плитка", () -> p.softTile, c -> p.softTile = c, false, syncRef[0]);
                 addColorRow(activity, advRows, "Текст мягкой плитки", () -> p.softContent, c -> p.softContent = c, false, syncRef[0]);
                 addColorRow(activity, advRows, "Текст на акценте", () -> p.onAccent, c -> p.onAccent = c, false, syncRef[0]);
@@ -314,28 +359,27 @@ final class ThemeEditor {
         syncRef[0] = sync;
 
         daySeg.setOnClickListener(v -> {
-            editNight[0] = false;
+            draft.editNight = false;
             sync.run();
         });
         nightSeg.setOnClickListener(v -> {
-            editNight[0] = true;
+            draft.editNight = true;
             sync.run();
         });
         advHeader.setOnClickListener(v -> {
-            advancedOpen[0] = !advancedOpen[0];
+            draft.advancedOpen = !draft.advancedOpen;
             sync.run();
         });
         autoDerive.setOnClickListener(v -> {
-            MutablePalette p = editNight[0] ? night : day;
-            p.copyFrom(CustomThemes.deriveSecondary(p.freeze(), editNight[0]));
+            MutablePalette p = draft.palette();
+            p.copyFrom(CustomThemes.deriveSecondary(p.freeze(), draft.editNight));
             sync.run();
             Toast.makeText(activity, "Дополнительные цвета подобраны", Toast.LENGTH_SHORT).show();
         });
         strokeSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
                 if (!user) return;
-                MutablePalette p = editNight[0] ? night : day;
-                p.strokeAlpha = progress;
+                draft.palette().strokeAlpha = progress;
                 sync.run();
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
@@ -344,36 +388,28 @@ final class ThemeEditor {
         opacitySlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
                 if (!user) return;
-                MutablePalette p = editNight[0] ? night : day;
-                p.defaultOpacity = progress * 5;
+                draft.palette().defaultOpacity = progress * 5;
                 sync.run();
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        pickBase.setOnClickListener(v -> showBasePresetDialog(activity, editNight[0], (preset, both) -> {
+        pickBase.setOnClickListener(v -> showBasePresetDialog(activity, draft.editNight, (preset, both) -> {
             if (both) {
-                day.copyFrom(preset.day);
-                night.copyFrom(preset.night);
-            } else if (editNight[0]) {
-                night.copyFrom(preset.night);
+                draft.day.copyFrom(preset.day);
+                draft.night.copyFrom(preset.night);
             } else {
-                day.copyFrom(preset.day);
+                draft.palette().copyFrom(preset.palette(draft.editNight));
             }
             sync.run();
         }));
-        shareButton.setOnClickListener(v -> {
-            AtlasTheme.Spec draft = new AtlasTheme.Spec(themeId, titleHolder[0],
-                    CustomThemes.DEFAULT_SUBTITLE, day.freeze(), night.freeze(), true);
-            showShareDialog(activity, draft);
-        });
+        shareButton.setOnClickListener(v -> showShareDialog(activity, draft.toSpec(draft.title)));
         saveButton.setOnClickListener(v -> {
-            String finalTitle = titleHolder[0] == null ? "" : titleHolder[0].trim();
+            String finalTitle = draft.title.trim();
             if (finalTitle.isEmpty()) {
                 finalTitle = "Моя тема";
             }
-            AtlasTheme.Spec spec = new AtlasTheme.Spec(themeId, finalTitle,
-                    CustomThemes.DEFAULT_SUBTITLE, day.freeze(), night.freeze(), true);
+            AtlasTheme.Spec spec = draft.toSpec(finalTitle);
             CustomThemes.save(activity, spec);
             String targetKey = applyPrefKey == null || applyPrefKey.isEmpty()
                     ? AtlasTheme.KEY_COLOR_THEME : applyPrefKey;
@@ -387,6 +423,7 @@ final class ThemeEditor {
         });
 
         sync.run();
+        return draft;
     }
 
     private interface BasePresetPicked {
@@ -527,6 +564,7 @@ final class ThemeEditor {
                 hexInput.setText(hex);
                 hexInput.setSelection(hex.length());
             }
+            hexInput.setError(null);
             updating[0] = false;
         };
 
@@ -570,13 +608,9 @@ final class ThemeEditor {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
             @Override public void afterTextChanged(Editable s) {
                 if (updating[0]) return;
-                String hex = s.toString().trim().replaceFirst("^#", "");
-                int expectedLen = allowAlpha ? 8 : 6;
-                if (hex.length() != expectedLen || !hex.matches("[0-9A-Fa-f]+")) {
-                    return;
-                }
-                long parsed = Long.parseLong(hex, 16);
-                int color = allowAlpha ? (int) parsed : (0xFF000000 | (int) parsed);
+                Integer color = parseHexColor(s, allowAlpha);
+                if (color == null) return;
+                hexInput.setError(null);
                 Color.colorToHSV(color, hsv);
                 if (allowAlpha) {
                     alpha[0] = Color.alpha(color);
@@ -601,9 +635,26 @@ final class ThemeEditor {
                 .setTitle(title)
                 .setView(body)
                 .setNegativeButton("Отмена", null)
-                .setPositiveButton("Выбрать", (d, w) -> onChosen.accept(Color.HSVToColor(alpha[0], hsv)))
+                .setPositiveButton("Выбрать", null)
                 .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            Integer color = parseHexColor(hexInput.getText(), allowAlpha);
+            if (color == null) {
+                hexInput.requestFocus();
+                hexInput.setError("Формат: " + hexInput.getHint());
+                return;
+            }
+            onChosen.accept(color);
+            dialog.dismiss();
+        }));
         showSized(activity, dialog);
+    }
+
+    private static Integer parseHexColor(CharSequence input, boolean allowAlpha) {
+        String hex = input.toString().trim().replaceFirst("^#", "");
+        if (!hex.matches(allowAlpha ? "[0-9A-Fa-f]{8}" : "[0-9A-Fa-f]{6}")) return null;
+        int color = (int) Long.parseLong(hex, 16);
+        return allowAlpha ? color : 0xFF000000 | color;
     }
 
     private static SeekBar addSliderRow(Activity activity, LinearLayout parent, String label, int max) {

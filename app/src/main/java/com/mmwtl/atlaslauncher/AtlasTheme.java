@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.drawable.GradientDrawable;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -132,7 +133,9 @@ enum AtlasTheme {
         }
     }
 
-    static final class Palette {
+    static final class Palette implements Serializable {
+        private static final long serialVersionUID = 1L;
+
         final int surface;
         final int raised;
         final int tileOff;
