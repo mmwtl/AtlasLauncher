@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Local ADB-over-TCP (127.0.0.1:5555) for reading VHAL telemetry (RPM, speed, coolant, engine hours). -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Wi-Fi/Bluetooth widget: shows and switches the radios. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
@@ -104,5 +106,9 @@
             android:name=".GestureFilterService"
             android:exported="false"
             android:process=":gestures" />
+        <!-- Optional background engine-hours tracker over local ADB while other apps cover HOME. -->
+        <service
+            android:name=".EngineHoursService"
+            android:exported="false" />
     </application>
 </manifest>

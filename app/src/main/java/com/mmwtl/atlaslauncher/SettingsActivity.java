@@ -63,8 +63,12 @@ public final class SettingsActivity extends ScaledActivity {
     static final int PAGE_CLOCK = 2;
     static final int PAGE_VOLUME = 3;
     static final int PAGE_CONNECTIVITY = 4;
+    static final int PAGE_INFO = 5;
+    static final int PAGE_ENGINE_HOURS = 6;
+    static final int PAGE_SHORTCUT = 7;
     private static final String EXTRA_PAGE = "page";
     private static final String EXTRA_WIDGET = "widget";
+    private static final String EXTRA_COMPONENT = "component";
     private static final String TAB = "settings_tab";
     private static final String EDIT_NIGHT = "edit_night";
     private static final int[] TAB_LABELS = {R.string.settings_tab_wallpaper, R.string.settings_tab_desktop,
@@ -88,6 +92,7 @@ public final class SettingsActivity extends ScaledActivity {
     private static final int PICK_WALLPAPER = 1;
     private static final int PICK_SLIDESHOW = 2;
     private static final int PICK_VIDEO = 3;
+    private static final int PICK_SHORTCUT_ICON = 4;
     private static final int LOCATION_PERMISSION = 4;
 
     private final List<TextView> tabs = new ArrayList<>();
@@ -113,7 +118,9 @@ public final class SettingsActivity extends ScaledActivity {
     // Index of the finger count shown in the gesture table: two, three, four.
     private int gestureFingers;
     private Runnable connectivityChanged;
-    /** The clock, volume or Wi-Fi/Bluetooth widget whose page is open. */
+    private Runnable shortcutChanged;
+    private String shortcutComponent;
+    /** The built-in widget whose page is open. */
     private int widgetId;
 
     static void open(Context context, int page) {
@@ -126,12 +133,22 @@ public final class SettingsActivity extends ScaledActivity {
                 .putExtra(EXTRA_WIDGET, widgetId).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 
+    static void openShortcut(Context context, int widgetId, String component) {
+        context.startActivity(new Intent(context, SettingsActivity.class)
+                .putExtra(EXTRA_PAGE, PAGE_SHORTCUT)
+                .putExtra(EXTRA_WIDGET, widgetId)
+                .putExtra(EXTRA_COMPONENT, component)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences(HomeActivity.PREFS, MODE_PRIVATE);
         int page = getIntent().getIntExtra(EXTRA_PAGE, PAGE_MAIN);
         widgetId = getIntent().getIntExtra(EXTRA_WIDGET, 0);
+        shortcutComponent = savedInstanceState != null ? savedInstanceState.getString(EXTRA_COMPONENT)
+                : getIntent().getStringExtra(EXTRA_COMPONENT);
         // A file picked after the mode switched, which recreates this activity, still goes to the mode being edited.
         editNight = savedInstanceState != null ? savedInstanceState.getBoolean(EDIT_NIGHT)
                 : HomeActivity.nightWallpaper(this);
@@ -147,11 +164,14 @@ public final class SettingsActivity extends ScaledActivity {
         content.setPadding(dp(24), dp(8), dp(24), dp(24) + HomeActivity.CLIMATE_PANEL_PX);
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        // Dock, clock, volume and Wi-Fi/Bluetooth are widgets: their pages open only from the widget's own settings button.
+        // Built-in widgets open their own focused page from their edit-mode gear button.
         if (page == PAGE_DOCK) buildDockPage(content);
         else if (page == PAGE_CLOCK) buildClockPage(content);
         else if (page == PAGE_VOLUME) buildVolumePage(content);
         else if (page == PAGE_CONNECTIVITY) buildConnectivityPage(content);
+        else if (page == PAGE_INFO) buildInfoPage(content);
+        else if (page == PAGE_ENGINE_HOURS) buildEngineHoursPage(content);
+        else if (page == PAGE_SHORTCUT) buildShortcutPage(content);
         else {
             buildWallpaperTab(page(content));
             buildDesktopTab(page(content));
@@ -167,6 +187,7 @@ public final class SettingsActivity extends ScaledActivity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putBoolean(EDIT_NIGHT, editNight);
+        if (shortcutComponent != null) state.putString(EXTRA_COMPONENT, shortcutComponent);
     }
 
     @Override
@@ -192,7 +213,10 @@ public final class SettingsActivity extends ScaledActivity {
         titleRow.setBaselineAligned(false);
         int title = page == PAGE_DOCK ? R.string.settings_dock : page == PAGE_CLOCK ? R.string.settings_clock
                 : page == PAGE_VOLUME ? R.string.settings_volume
-                : page == PAGE_CONNECTIVITY ? R.string.settings_connectivity : R.string.app_name;
+                : page == PAGE_CONNECTIVITY ? R.string.settings_connectivity
+                : page == PAGE_INFO ? R.string.settings_info
+                : page == PAGE_ENGINE_HOURS ? R.string.settings_engine_hours
+                : page == PAGE_SHORTCUT ? R.string.settings_shortcut : R.string.app_name;
         titleRow.addView(Ui.heading(this, title, 24));
         TextView versionView = Ui.text(this, page == PAGE_MAIN ? version() : "", 12, Ui.TEXT_SECONDARY);
         versionView.setPadding(dp(8), dp(6), 0, 0);
@@ -364,6 +388,11 @@ public final class SettingsActivity extends ScaledActivity {
                 + drawerActionLabel(prefs.getString(HomeActivity.DRAWER_ACTIVITY, "")));
         refreshAction.run();
         action.setOnClickListener(v -> chooseDrawerAction(refreshAction));
+
+        LinearLayout shortcuts = card(page, "Ярлыки на рабочем столе",
+                "Общий вид ярлыков приложений, добавленных прямо на рабочий стол. Для любого ярлыка "
+                        + "можно задать индивидуальный стиль, свою иконку и подпись через ⚙ в режиме редактирования.");
+        addShortcutStyleControls(shortcuts, 0, () -> { });
     }
 
     private void buildGesturesTab(LinearLayout page) {
@@ -613,6 +642,75 @@ public final class SettingsActivity extends ScaledActivity {
                         + "Ползунок приборки по-прежнему работает, но до следующего изменения яркости экрана.");
         toggle(cluster, "Яркость как у экрана", HomeActivity.CLUSTER_BRIGHTNESS, false, () -> { });
 
+        LinearLayout carData = card(page, "Автомобиль и датчики",
+                "Источники для инфопанели: температура улицы и салона, топливо, запас хода и режим езды.");
+        toggle(carData, "Читать датчики без GInputBridge", TelemetryHub.KEY_CAR_DIRECT,
+                GestureFilterService.directByDefault(this), () -> { });
+        if (!DirectCar.available()) carData.addView(hint("На этом устройстве нет ECarX API: будет использоваться GInputBridge."));
+        Button fuelBtn = action(carData, "", () -> { });
+        Runnable refreshFuel = () -> {
+            float m = TelemetryHub.fuelMultiplier(prefs);
+            float o = TelemetryHub.fuelOffset(prefs);
+            int cap = FuelCalculator.capacityLiters(m, o);
+            fuelBtn.setText("Формула топлива: " + FuelCalculator.formatCoefficient(m) + "×x + "
+                    + FuelCalculator.formatCoefficient(o) + " (бак " + cap + " л)");
+        };
+        refreshFuel.run();
+        fuelBtn.setOnClickListener(v -> editFuelFormula(refreshFuel));
+
+        Button driveBtn = action(carData, "", () -> { });
+        Runnable refreshDrive = () -> {
+            String prop = prefs.getString(TelemetryHub.KEY_DRIVE_MODE_PROP_ID, "").trim();
+            driveBtn.setText("Режим езды (ID свойства): " + (prop.isEmpty() ? "не задан" : prop));
+        };
+        refreshDrive.run();
+        driveBtn.setOnClickListener(v -> editDriveModeConfig(refreshDrive));
+
+        LinearLayout adbCard = card(page, "Локальный ADB и VHAL",
+                "Чтение оборотов двигателя, скорости, температуры ОЖ и передачи напрямую из VHAL "
+                        + "через локальный ADB (127.0.0.1:5555). Используется также для учёта моточасов.");
+        toggle(adbCard, "Включить локальный ADB", TelemetryHub.KEY_ADB_ENABLED, false, () -> { });
+        adbCard.addView(label("Порт подключения"));
+        int currentPort = prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT);
+        String currentHost = prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST);
+        int portChoice = LocalAdbClient.DEFAULT_HOST.equals(currentHost) && currentPort == LocalAdbClient.DEFAULT_PORT ? 0
+                : LocalAdbClient.DEFAULT_HOST.equals(currentHost) && currentPort == LocalAdbClient.PREFACE_PORT ? 1 : 2;
+        TextView adbEndpointLabel = hint("Адрес: " + currentHost + ":" + currentPort);
+        choice(adbCard, new String[]{"Atlas (5555)", "Preface (7777)", "Свой…"}, portChoice, index -> {
+            if (index == 0) {
+                prefs.edit().putString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST)
+                        .putInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT).apply();
+                adbEndpointLabel.setText("Адрес: 127.0.0.1:5555");
+            } else if (index == 1) {
+                prefs.edit().putString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST)
+                        .putInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.PREFACE_PORT).apply();
+                adbEndpointLabel.setText("Адрес: 127.0.0.1:7777");
+            } else {
+                editAdbEndpoint(() -> adbEndpointLabel.setText("Адрес: "
+                        + prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST) + ":"
+                        + prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT)));
+            }
+        });
+        adbCard.addView(adbEndpointLabel);
+        adbCard.addView(label("Частота опроса VHAL на рабочем столе"));
+        int pollMs = prefs.getInt(TelemetryHub.KEY_ADB_POLL_MS, TelemetryHub.DEFAULT_ADB_POLL_MS);
+        int pollIndex = pollMs <= 1_000 ? 0 : pollMs <= 2_000 ? 1 : 2;
+        choice(adbCard, new String[]{"1 секунда", "2 секунды", "5 секунд"}, pollIndex, index -> {
+            int ms = index == 0 ? 1_000 : index == 1 ? 2_000 : 5_000;
+            prefs.edit().putInt(TelemetryHub.KEY_ADB_POLL_MS, ms).apply();
+        });
+        toggle(adbCard, "Считать моточасы в фоне", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
+        adbCard.addView(hint("Когда включено вместе с локальным ADB, служба опрашивает обороты раз в 5 секунд, "
+                + "даже если поверх рабочего стола открыт навигатор."));
+        TextView probeResult = hint("");
+        probeResult.setVisibility(View.GONE);
+        action(adbCard, "Проверить подключение и VHAL", () -> {
+            probeResult.setVisibility(View.VISIBLE);
+            probeResult.setText("Проверка подключения…");
+            TelemetryHub.get(this).probeAdbVhal((ok, message) -> probeResult.setText(message));
+        });
+        adbCard.addView(probeResult);
+
         LinearLayout redirect = card(page, "Панель климата",
                 "«Домой» и «Все приложения» на панели всегда открывают штатный Launcher3. AtlasLauncher может перехватывать "
                         + "их сразу по нажатию: «Домой» откроет рабочий стол Atlas, «Все приложения» — то же, что кнопка в доке, "
@@ -745,11 +843,11 @@ public final class SettingsActivity extends ScaledActivity {
         preview.addView(frame, margin(12, dp(96)));
         Runnable changed = () -> BuiltInWidgets.updateConnectivity(this, connectivity, previewPlacement);
         connectivityChanged = changed;
-        Switch[] shown = new Switch[3];
+        Switch[] shown = new Switch[4];
         String[] keys = {key(BuiltInWidgets.CONNECTIVITY_WIFI), key(BuiltInWidgets.CONNECTIVITY_BLUETOOTH),
-                key(BuiltInWidgets.CONNECTIVITY_HOTSPOT)};
-        String[] names = {"Wi-Fi", "Bluetooth", "Точка доступа"};
-        for (int i = 0; i < 3; i++) {
+                key(BuiltInWidgets.CONNECTIVITY_HOTSPOT), key(BuiltInWidgets.CONNECTIVITY_GPS)};
+        String[] names = {"Wi-Fi", "Bluetooth", "Точка доступа", "GPS"};
+        for (int i = 0; i < 4; i++) {
             int index = i;
             shown[i] = toggle(preview, names[i], prefs.getBoolean(keys[i], i < 2), checked -> {
                 // At least one tile stays: an empty widget could not be found to remove.
@@ -759,6 +857,10 @@ public final class SettingsActivity extends ScaledActivity {
                 }
                 prefs.edit().putBoolean(keys[index], checked).apply();
                 changed.run();
+                if (index == 3 && checked
+                        && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
+                }
             });
         }
         preview.addView(label("Подпись"));
@@ -769,10 +871,427 @@ public final class SettingsActivity extends ScaledActivity {
                             && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
                         requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
                 });
-        preview.addView(Ui.text(this, "Название сети Wi-Fi Android показывает только с доступом к местоположению "
-                + "и при включённой геолокации; без них плитка пишет «Подключено». Точке доступа нужно разрешение "
-                + "на изменение системных настроек: его попросят при первом нажатии.", 13, Ui.TEXT_SECONDARY), margin(10, -2));
+        preview.addView(Ui.text(this, "Название сети Wi-Fi и число спутников GPS Android показывает только с доступом "
+                + "к местоположению и при включённой геолокации. Нажатие на плитку GPS открывает настройки геолокации. "
+                + "Точке доступа нужно разрешение на изменение системных настроек.", 13, Ui.TEXT_SECONDARY), margin(10, -2));
         opacitySlider(preview, key(BuiltInWidgets.CONNECTIVITY_OPACITY), changed);
+    }
+
+    private void buildInfoPage(LinearLayout content) {
+        LinearLayout preview = card(content, "Предпросмотр (демо-данные)",
+                "Виджет автоматически подстраивает сетку под свой размер и следует дневной и ночной теме лаунчера.");
+        HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 384, 144);
+        TelemetryHub.Snapshot demo = InfoWidgets.demoSnapshot();
+        View infoView = InfoWidgets.createInfo(this, previewPlacement, demo);
+        preview.addView(infoView, margin(12, dp(136)));
+        Runnable changed = () -> InfoWidgets.updateInfo(this, infoView, previewPlacement, demo);
+
+        LinearLayout metricsCard = card(content, "Показатели",
+                "Выберите, какие показатели отображать в этом экземпляре инфопанели. Можно добавить несколько "
+                        + "инфопанелей на рабочий стол с разным набором данных.");
+        int count = InfoWidgets.INFO_METRIC_KEYS.length;
+        Switch[] switches = new Switch[count];
+        for (int i = 0; i < count; i++) {
+            int idx = i;
+            String k = key(InfoWidgets.INFO_METRIC_KEYS[i]);
+            switches[i] = toggle(metricsCard, InfoWidgets.INFO_METRIC_NAMES[i],
+                    prefs.getBoolean(k, InfoWidgets.INFO_METRIC_DEFAULTS[i]), checked -> {
+                        if (!checked && Arrays.stream(switches).noneMatch(Switch::isChecked)) {
+                            switches[idx].setChecked(true);
+                            return;
+                        }
+                        prefs.edit().putBoolean(k, checked).apply();
+                        changed.run();
+                    });
+        }
+
+        LinearLayout lookCard = card(content, "Внешний вид",
+                "Источники данных (GIB / без GIB, формула топлива, локальный ADB для VHAL и ID режима езды) "
+                        + "настраиваются на вкладке «Система» общих настроек.");
+        toggle(lookCard, "Одним блоком", key(InfoWidgets.INFO_JOINED), true, changed);
+        toggle(lookCard, "Показывать шкалы (топливо, CPU, RAM, обороты)", key(InfoWidgets.INFO_SHOW_BARS), true, changed);
+        opacitySlider(lookCard, key(InfoWidgets.INFO_OPACITY), changed);
+    }
+
+    private void buildEngineHoursPage(LinearLayout content) {
+        LinearLayout preview = card(content, "Предпросмотр",
+                "Моточасы считаются по оборотам двигателя (≥ 300 об/мин), получаемым из VHAL через локальный ADB.");
+        HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 320, 160);
+        View ehView = InfoWidgets.createEngineHours(this, previewPlacement, InfoWidgets.demoSnapshot());
+        preview.addView(ehView, margin(12, dp(148)));
+        Runnable changed = () -> InfoWidgets.updateEngineHours(this, ehView, previewPlacement, InfoWidgets.demoSnapshot());
+
+        preview.addView(label("Основной счётчик"));
+        choice(preview, key(InfoWidgets.EH_PRIMARY), new String[]{"С последнего ТО", "Общие моточасы"}, 0, changed);
+        toggle(preview, "Показывать шкалу до ТО", key(InfoWidgets.EH_SHOW_BAR), true, changed);
+        toggle(preview, "Показывать общие часы и поездку", key(InfoWidgets.EH_SHOW_SESSION), true, changed);
+        opacitySlider(preview, key(InfoWidgets.EH_OPACITY), changed);
+
+        LinearLayout counters = card(content, "Счётчики и интервал ТО",
+                "Настройки счётчиков общие для всех виджетов моточасов.");
+        EngineHoursTracker tracker = TelemetryHub.get(this).engineHours();
+        TextView statsText = hint("");
+        Runnable refreshStats = () -> {
+            EngineHoursTracker.Snapshot s = tracker.snapshot();
+            statsText.setText("С последнего ТО: " + EngineHoursTracker.formatHoursDecimal(s.serviceSeconds)
+                    + " из " + s.serviceIntervalHours + " ч\n"
+                    + "Всего: " + EngineHoursTracker.formatHoursDecimal(s.totalSeconds)
+                    + "  ·  Поездка: " + EngineHoursTracker.formatDuration(s.sessionSeconds));
+            changed.run();
+        };
+        counters.addView(statsText);
+        refreshStats.run();
+
+        LinearLayout intHead = new LinearLayout(this);
+        intHead.addView(Ui.text(this, "Интервал ТО (моточасы)", 14, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView intVal = Ui.text(this, "", 14, Ui.TEXT_SECONDARY);
+        intHead.addView(intVal);
+        counters.addView(intHead, margin(14, -2));
+        SeekBar intSlider = new SeekBar(this);
+        intSlider.setMax((EngineHoursTracker.MAX_SERVICE_INTERVAL_HOURS - EngineHoursTracker.MIN_SERVICE_INTERVAL_HOURS) / 10);
+        int savedInterval = EngineHoursTracker.clampInterval(prefs.getInt(EngineHoursTracker.KEY_SERVICE_INTERVAL,
+                EngineHoursTracker.DEFAULT_SERVICE_INTERVAL_HOURS));
+        intSlider.setProgress((savedInterval - EngineHoursTracker.MIN_SERVICE_INTERVAL_HOURS) / 10);
+        intVal.setText(savedInterval + " ч");
+        intSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                int hours = EngineHoursTracker.MIN_SERVICE_INTERVAL_HOURS + progress * 10;
+                intVal.setText(hours + " ч");
+                if (!user) return;
+                prefs.edit().putInt(EngineHoursTracker.KEY_SERVICE_INTERVAL, hours).apply();
+                tracker.reloadConfig(prefs);
+                refreshStats.run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        counters.addView(intSlider, margin(4, -2));
+
+        toggle(counters, "Считать моточасы в фоне (локальный ADB)", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
+        action(counters, "Задать начальные общие моточасы…", () -> promptEngineHours(
+                "Общие моточасы", tracker.snapshot().totalSeconds / 3600.0, hours -> {
+                    tracker.setTotalHours(hours, prefs);
+                    refreshStats.run();
+                }));
+        action(counters, "Задать моточасы с последнего ТО…", () -> promptEngineHours(
+                "Моточасы с последнего ТО", tracker.snapshot().serviceSeconds / 3600.0, hours -> {
+                    tracker.setServiceHours(hours, prefs);
+                    refreshStats.run();
+                }));
+        action(counters, "Сбросить счётчик ТО", () -> show(new AlertDialog.Builder(this)
+                .setTitle("Сбросить счётчик ТО?")
+                .setMessage("Счётчик моточасов с последнего ТО будет обнулён. Общие моточасы сохранятся.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сбросить", (d, w) -> {
+                    tracker.resetService(prefs);
+                    refreshStats.run();
+                })));
+        action(counters, "Сбросить текущую поездку", () -> {
+            tracker.resetSession(prefs);
+            refreshStats.run();
+        });
+    }
+
+    private void buildShortcutPage(LinearLayout content) {
+        LinearLayout preview = card(content, "Предпросмотр",
+                "Ярлык размещается прямо на сетке рабочего стола без сторонних виджетов.");
+        HomeActivity.WidgetPlacement sample = new HomeActivity.WidgetPlacement(widgetId, 0, 0,
+                HomeActivity.WIDGET_CELL_DP + 32, HomeActivity.WIDGET_CELL_DP + 32);
+        sample.component = shortcutComponent;
+        FrameLayout previewBox = new FrameLayout(this);
+        previewBox.setBackground(Ui.rounded(Ui.SURFACE_RAISED, dp(16)));
+        View tile = DesktopShortcuts.createView(this, sample, apps(), null);
+        previewBox.addView(tile, new FrameLayout.LayoutParams(dp(128), dp(128), Gravity.CENTER));
+        preview.addView(previewBox, margin(12, dp(148)));
+
+        Button clearIconBtn = Ui.button(this, "Вернуть стандартную иконку");
+        Runnable refresh = () -> {
+            sample.component = shortcutComponent;
+            DesktopShortcuts.updateView(this, tile, sample, apps(), null);
+            clearIconBtn.setVisibility(DesktopShortcuts.hasCustomIcon(prefs, widgetId) ? View.VISIBLE : View.GONE);
+        };
+        shortcutChanged = refresh;
+
+        LinearLayout targetCard = card(content, "Приложение и иконка", null);
+        TextView appInfo = hint("Приложение: " + DesktopShortcuts.resolveTarget(this, shortcutComponent, apps()).label);
+        targetCard.addView(appInfo);
+        action(targetCard, "Сменить приложение", () -> {
+            List<HomeActivity.AppEntry> entries = apps();
+            String[] names = new String[entries.size()];
+            for (int i = 0; i < entries.size(); i++) names[i] = entries.get(i).label;
+            show(new AlertDialog.Builder(this).setTitle("Выберите приложение")
+                    .setItems(names, (d, which) -> {
+                        shortcutComponent = entries.get(which).component.flattenToString();
+                        prefs.edit().putString(HomeActivity.SHORTCUT_TARGET_PREFIX + widgetId, shortcutComponent).apply();
+                        appInfo.setText("Приложение: " + entries.get(which).label);
+                        refresh.run();
+                    }));
+        });
+        action(targetCard, "Своя подпись…", () -> {
+            EditText input = new EditText(this);
+            input.setSingleLine(true);
+            input.setHint("Оставьте пустым для названия приложения");
+            input.setText(prefs.getString(DesktopShortcuts.perKey(DesktopShortcuts.CUSTOM_LABEL, widgetId), ""));
+            input.setPadding(dp(24), dp(16), dp(24), dp(16));
+            show(new AlertDialog.Builder(this).setTitle("Подпись ярлыка").setView(input)
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Сохранить", (d, w) -> {
+                        String val = input.getText().toString().trim();
+                        SharedPreferences.Editor ed = prefs.edit();
+                        if (val.isEmpty()) ed.remove(DesktopShortcuts.perKey(DesktopShortcuts.CUSTOM_LABEL, widgetId));
+                        else ed.putString(DesktopShortcuts.perKey(DesktopShortcuts.CUSTOM_LABEL, widgetId), val);
+                        ed.apply();
+                        refresh.run();
+                    }));
+        });
+        action(targetCard, "Выбрать свою иконку", () -> pickMedia(PICK_SHORTCUT_ICON, false));
+        clearIconBtn.setOnClickListener(v -> {
+            DesktopShortcuts.clearCustomIcon(this, widgetId);
+            refresh.run();
+        });
+        targetCard.addView(clearIconBtn, margin(10, -2));
+
+        LinearLayout styleCard = card(content, "Вид иконки",
+                "По умолчанию ярлык следует общему стилю со вкладки «Рабочий стол».");
+        LinearLayout ownControls = column();
+        boolean own = prefs.getBoolean(DesktopShortcuts.perKey(DesktopShortcuts.OWN_STYLE, widgetId), false);
+        toggle(styleCard, "Индивидуальный стиль для этого ярлыка", own, checked -> {
+            if (checked) {
+                DesktopShortcuts.copyGlobalToOwn(prefs, widgetId);
+                ownControls.removeAllViews();
+                addShortcutStyleControls(ownControls, widgetId, refresh);
+                ownControls.setVisibility(View.VISIBLE);
+            } else {
+                prefs.edit().putBoolean(DesktopShortcuts.perKey(DesktopShortcuts.OWN_STYLE, widgetId), false).apply();
+                ownControls.setVisibility(View.GONE);
+            }
+            refresh.run();
+        });
+        styleCard.addView(ownControls);
+        if (own) {
+            addShortcutStyleControls(ownControls, widgetId, refresh);
+        } else {
+            ownControls.setVisibility(View.GONE);
+        }
+        refresh.run();
+    }
+
+    private void addShortcutStyleControls(LinearLayout parent, int targetWidgetId, Runnable changed) {
+        String kSize = targetWidgetId == 0 ? DesktopShortcuts.ICON_SIZE : DesktopShortcuts.perKey(DesktopShortcuts.ICON_SIZE, targetWidgetId);
+        String kShape = targetWidgetId == 0 ? DesktopShortcuts.ICON_SHAPE : DesktopShortcuts.perKey(DesktopShortcuts.ICON_SHAPE, targetWidgetId);
+        String kShowLabel = targetWidgetId == 0 ? DesktopShortcuts.SHOW_LABEL : DesktopShortcuts.perKey(DesktopShortcuts.SHOW_LABEL, targetWidgetId);
+        String kLabelSize = targetWidgetId == 0 ? DesktopShortcuts.LABEL_SIZE : DesktopShortcuts.perKey(DesktopShortcuts.LABEL_SIZE, targetWidgetId);
+        String kLabelShadow = targetWidgetId == 0 ? DesktopShortcuts.LABEL_SHADOW : DesktopShortcuts.perKey(DesktopShortcuts.LABEL_SHADOW, targetWidgetId);
+        String kCard = targetWidgetId == 0 ? DesktopShortcuts.CARD_ENABLED : DesktopShortcuts.perKey(DesktopShortcuts.CARD_ENABLED, targetWidgetId);
+        String kOpacity = targetWidgetId == 0 ? DesktopShortcuts.CARD_OPACITY : DesktopShortcuts.perKey(DesktopShortcuts.CARD_OPACITY, targetWidgetId);
+
+        parent.addView(label("Форма иконки"));
+        choice(parent, kShape, new String[]{"Оригинал", "Скруглённая", "Круг", "Квадрат"},
+                DesktopShortcuts.SHAPE_ROUNDED, changed);
+
+        int savedSize = prefs.getInt(kSize, DesktopShortcuts.DEFAULT_ICON_DP);
+        LinearLayout manualSizeBox = column();
+        LinearLayout sizeHead = new LinearLayout(this);
+        sizeHead.addView(Ui.text(this, "Размер иконки", 14, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        int sliderDp = savedSize == DesktopShortcuts.ICON_SIZE_AUTO ? DesktopShortcuts.DEFAULT_ICON_DP
+                : Math.max(DesktopShortcuts.MIN_ICON_DP, Math.min(DesktopShortcuts.MAX_ICON_DP, savedSize));
+        TextView sizeVal = Ui.text(this, sliderDp + " dp", 14, Ui.TEXT_SECONDARY);
+        sizeHead.addView(sizeVal);
+        manualSizeBox.addView(sizeHead, margin(10, -2));
+        SeekBar sizeSlider = new SeekBar(this);
+        sizeSlider.setMax((DesktopShortcuts.MAX_ICON_DP - DesktopShortcuts.MIN_ICON_DP) / 4);
+        sizeSlider.setProgress((sliderDp - DesktopShortcuts.MIN_ICON_DP) / 4);
+        sizeSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                int dpVal = DesktopShortcuts.MIN_ICON_DP + progress * 4;
+                sizeVal.setText(dpVal + " dp");
+                if (!user) return;
+                prefs.edit().putInt(kSize, dpVal).apply();
+                changed.run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        manualSizeBox.addView(sizeSlider, margin(4, -2));
+        toggle(parent, "Размер иконки по размеру ячейки", savedSize == DesktopShortcuts.ICON_SIZE_AUTO, auto -> {
+            int nextSize = auto ? DesktopShortcuts.ICON_SIZE_AUTO
+                    : DesktopShortcuts.MIN_ICON_DP + sizeSlider.getProgress() * 4;
+            prefs.edit().putInt(kSize, nextSize).apply();
+            manualSizeBox.setVisibility(auto ? View.GONE : View.VISIBLE);
+            changed.run();
+        });
+        manualSizeBox.setVisibility(savedSize == DesktopShortcuts.ICON_SIZE_AUTO ? View.GONE : View.VISIBLE);
+        parent.addView(manualSizeBox);
+
+        toggle(parent, "Подложка в теме лаунчера", kCard, false, changed);
+        opacitySlider(parent, kOpacity, changed);
+
+        toggle(parent, "Показывать подпись", kShowLabel, true, changed);
+        toggle(parent, "Тень подписи на обоях", kLabelShadow, true, changed);
+        LinearLayout lblHead = new LinearLayout(this);
+        lblHead.addView(Ui.text(this, "Размер подписи", 14, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        int savedLbl = Math.max(DesktopShortcuts.MIN_LABEL_SP, Math.min(DesktopShortcuts.MAX_LABEL_SP,
+                prefs.getInt(kLabelSize, DesktopShortcuts.DEFAULT_LABEL_SP)));
+        TextView lblVal = Ui.text(this, savedLbl + " sp", 14, Ui.TEXT_SECONDARY);
+        lblHead.addView(lblVal);
+        parent.addView(lblHead, margin(10, -2));
+        SeekBar lblSlider = new SeekBar(this);
+        lblSlider.setMax(DesktopShortcuts.MAX_LABEL_SP - DesktopShortcuts.MIN_LABEL_SP);
+        lblSlider.setProgress(savedLbl - DesktopShortcuts.MIN_LABEL_SP);
+        lblSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                int spVal = DesktopShortcuts.MIN_LABEL_SP + progress;
+                lblVal.setText(spVal + " sp");
+                if (!user) return;
+                prefs.edit().putInt(kLabelSize, spVal).apply();
+                changed.run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        parent.addView(lblSlider, margin(4, -2));
+    }
+
+    private void editFuelFormula(Runnable onSaved) {
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), dp(8));
+        box.addView(Ui.text(this, "литры = значение_датчика × множитель + смещение", 13, Ui.TEXT_SECONDARY));
+        EditText multInput = new EditText(this);
+        multInput.setSingleLine(true);
+        multInput.setHint("Множитель (по умолчанию 0.5)");
+        multInput.setText(FuelCalculator.formatCoefficient(TelemetryHub.fuelMultiplier(prefs)));
+        box.addView(multInput, margin(10, -2));
+        EditText offsetInput = new EditText(this);
+        offsetInput.setSingleLine(true);
+        offsetInput.setHint("Смещение (по умолчанию 4)");
+        offsetInput.setText(FuelCalculator.formatCoefficient(TelemetryHub.fuelOffset(prefs)));
+        box.addView(offsetInput, margin(8, -2));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Формула топлива")
+                .setView(box)
+                .setNeutralButton("Сбросить", (d, w) -> {
+                    prefs.edit().remove(TelemetryHub.KEY_FUEL_MULTIPLIER)
+                            .remove(TelemetryHub.KEY_FUEL_OFFSET).apply();
+                    onSaved.run();
+                })
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить", null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                float m = Float.parseFloat(multInput.getText().toString().trim().replace(',', '.'));
+                float o = Float.parseFloat(offsetInput.getText().toString().trim().replace(',', '.'));
+                if (!FuelCalculator.isValid(m, o)) throw new NumberFormatException();
+                prefs.edit().putFloat(TelemetryHub.KEY_FUEL_MULTIPLIER, m)
+                        .putFloat(TelemetryHub.KEY_FUEL_OFFSET, o).apply();
+                onSaved.run();
+                dialog.dismiss();
+            } catch (NumberFormatException e) {
+                Toast.makeText(this, "Некорректные числа", Toast.LENGTH_SHORT).show();
+            }
+        }));
+        dialog.show();
+        sized(dialog);
+    }
+
+    private void editDriveModeConfig(Runnable onSaved) {
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), dp(8));
+        box.addView(Ui.text(this, "Укажите числовой ID свойства режима езды из GIB / ECarX (десятичный или 0x…), "
+                + "необязательную зону и подписи кодов вида 0=Eco,1=Comfort,2=Sport.", 13, Ui.TEXT_SECONDARY));
+        EditText idInput = new EditText(this);
+        idInput.setSingleLine(true);
+        idInput.setHint("Property ID (например 570491136)");
+        idInput.setText(prefs.getString(TelemetryHub.KEY_DRIVE_MODE_PROP_ID, ""));
+        box.addView(idInput, margin(10, -2));
+        EditText areaInput = new EditText(this);
+        areaInput.setSingleLine(true);
+        areaInput.setHint("Зона (пусто = глобальная)");
+        areaInput.setText(prefs.getString(TelemetryHub.KEY_DRIVE_MODE_AREA, ""));
+        box.addView(areaInput, margin(8, -2));
+        EditText labelsInput = new EditText(this);
+        labelsInput.setHint("Подписи: 0=Eco,1=Comfort,2=Sport");
+        labelsInput.setText(prefs.getString(TelemetryHub.KEY_DRIVE_MODE_LABELS, ""));
+        box.addView(labelsInput, margin(8, -2));
+        show(new AlertDialog.Builder(this)
+                .setTitle("Режим езды (GIB / ECarX)")
+                .setView(box)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить", (d, w) -> {
+                    prefs.edit()
+                            .putString(TelemetryHub.KEY_DRIVE_MODE_PROP_ID, idInput.getText().toString().trim())
+                            .putString(TelemetryHub.KEY_DRIVE_MODE_AREA, areaInput.getText().toString().trim())
+                            .putString(TelemetryHub.KEY_DRIVE_MODE_LABELS, labelsInput.getText().toString().trim())
+                            .apply();
+                    onSaved.run();
+                }));
+    }
+
+    private void editAdbEndpoint(Runnable onSaved) {
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), dp(8));
+        EditText hostInput = new EditText(this);
+        hostInput.setSingleLine(true);
+        hostInput.setHint("Хост (127.0.0.1)");
+        hostInput.setText(prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST));
+        box.addView(hostInput, margin(4, -2));
+        EditText portInput = new EditText(this);
+        portInput.setSingleLine(true);
+        portInput.setHint("Порт (5555)");
+        portInput.setText(String.valueOf(prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT)));
+        box.addView(portInput, margin(8, -2));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Адрес локального ADB")
+                .setView(box)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить", null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String host = hostInput.getText().toString().trim();
+            int port;
+            try {
+                port = Integer.parseInt(portInput.getText().toString().trim());
+            } catch (NumberFormatException e) {
+                port = -1;
+            }
+            if (!LocalAdbClient.isValidHost(host) || !LocalAdbClient.isValidPort(port)) {
+                Toast.makeText(this, "Некорректный адрес или порт", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            prefs.edit().putString(TelemetryHub.KEY_ADB_HOST, host)
+                    .putInt(TelemetryHub.KEY_ADB_PORT, port).apply();
+            onSaved.run();
+            dialog.dismiss();
+        }));
+        dialog.show();
+        sized(dialog);
+    }
+
+    private void promptEngineHours(String title, double currentHours, Consumer<Double> onValue) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Например: 120.5");
+        input.setText(String.format(Locale.US, "%.1f", currentHours));
+        input.setPadding(dp(24), dp(16), dp(24), dp(16));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage("Введите значение в часах:")
+                .setView(input)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить", null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                double val = Double.parseDouble(input.getText().toString().trim().replace(',', '.'));
+                if (!Double.isFinite(val) || val < 0 || val > 100_000) throw new NumberFormatException();
+                onValue.accept(val);
+                dialog.dismiss();
+            } catch (NumberFormatException e) {
+                input.setError("Введите неотрицательное число");
+            }
+        }));
+        dialog.show();
+        sized(dialog);
     }
 
     /** Opacity of the widget cards in steps of 5%. */
@@ -942,6 +1461,16 @@ public final class SettingsActivity extends ScaledActivity {
             } catch (SecurityException e) {
                 Toast.makeText(this, "Нет доступа к файлу", Toast.LENGTH_SHORT).show();
             }
+        } else if (request == PICK_SHORTCUT_ICON && data.getData() != null) {
+            Uri uri = data.getData();
+            imageLoader.execute(() -> {
+                boolean ok = DesktopShortcuts.importCustomIcon(this, widgetId, uri);
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    if (!ok) Toast.makeText(this, "Не удалось загрузить иконку", Toast.LENGTH_SHORT).show();
+                    else if (shortcutChanged != null) shortcutChanged.run();
+                });
+            });
         } else if (request == PICK_SLIDESHOW) {
             ClipData clip = data.getClipData();
             int count = clip != null ? clip.getItemCount() : data.getData() != null ? 1 : 0;

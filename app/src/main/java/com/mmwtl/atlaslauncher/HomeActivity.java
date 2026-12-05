@@ -50,6 +50,7 @@ import android.os.Parcel;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.location.LocationManager;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.text.TextUtils;
@@ -116,7 +117,12 @@ public final class HomeActivity extends Activity {
     private static final int DOCK_WIDGET_ID = -3;
     private static final int VOLUME_WIDGET_ID = -4;
     private static final int CONNECTIVITY_WIDGET_ID = -5;
-    // Clocks, volume and Wi-Fi/Bluetooth may be added again: the n-th copy of a kind gets ID kind - 10 * n.
+    static final int INFO_WIDGET_ID = -6;
+    static final int ENGINE_HOURS_WIDGET_ID = -7;
+    static final int SHORTCUT_WIDGET_ID = -8;
+    static final String EXTRA_ADD_SHORTCUT = "add_shortcut_component";
+    static final String SHORTCUT_TARGET_PREFIX = "shortcut_target_";
+    // Clocks, volume, connectivity, info, engine hours and shortcuts may be added again: the n-th copy gets kind - 10 * n.
     static final int BUILT_IN_STEP = 10;
     static final int WIDGET_CELL_DP = 96;
     // The OneOS climate panel overlays the bottom of HOME; physical pixels, not dp.
@@ -399,8 +405,32 @@ public final class HomeActivity extends Activity {
             case BuiltInWidgets.VOLUME_OPACITY:
                 updateDesktopVolume(); break;
             case BuiltInWidgets.CONNECTIVITY_WIFI: case BuiltInWidgets.CONNECTIVITY_BLUETOOTH: case BuiltInWidgets.CONNECTIVITY_HOTSPOT:
-            case BuiltInWidgets.CONNECTIVITY_STYLE: case BuiltInWidgets.CONNECTIVITY_OPACITY:
-                updateDesktopConnectivity(); break;
+            case BuiltInWidgets.CONNECTIVITY_GPS: case BuiltInWidgets.CONNECTIVITY_STYLE: case BuiltInWidgets.CONNECTIVITY_OPACITY:
+                updateDesktopConnectivity();
+                syncTelemetryDemand();
+                break;
+            default:
+                if (key.startsWith(SHORTCUT_TARGET_PREFIX)) {
+                    applyShortcutTargetChange(prefs, key);
+                } else if (DesktopShortcuts.isShortcutPrefKey(key)) {
+                    updateDesktopShortcuts();
+                } else if (InfoWidgets.isInfoPrefKey(BuiltInWidgets.baseKey(key))) {
+                    updateDesktopInfo();
+                    syncTelemetryDemand();
+                } else if (InfoWidgets.isEngineHoursPrefKey(BuiltInWidgets.baseKey(key))) {
+                    TelemetryHub.get(this).onSettingsChanged();
+                    EngineHoursService.sync(this);
+                    updateDesktopEngineHours();
+                    updateDesktopInfo();
+                    syncTelemetryDemand();
+                } else if (key.startsWith("telemetry_")) {
+                    TelemetryHub.get(this).onSettingsChanged();
+                    EngineHoursService.sync(this);
+                    updateDesktopInfo();
+                    updateDesktopEngineHours();
+                    syncTelemetryDemand();
+                }
+                break;
         }
     };
     private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
@@ -429,11 +459,23 @@ public final class HomeActivity extends Activity {
         }
     };
 
+    private TelemetryHub.Snapshot latestTelemetry;
+    private final TelemetryHub.Listener telemetryListener = snapshot -> {
+        latestTelemetry = snapshot;
+        updateDesktopInfo();
+        updateDesktopEngineHours();
+        if (hasGpsConnectivityWidget()) updateDesktopConnectivity();
+    };
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         startDimService();
         applyGestures();
         applyClusterBrightness();
+        EngineHoursService.sync(this);
+        TelemetryHub telemetryHub = TelemetryHub.get(this);
+        latestTelemetry = telemetryHub.snapshot();
+        telemetryHub.addListener(telemetryListener);
         startupPending = true;
         widgetManager = AppWidgetManager.getInstance(this);
         widgetHost = new AppWidgetHost(this, HOST_ID) {
@@ -473,11 +515,16 @@ public final class HomeActivity extends Activity {
         connectivity.addAction(BuiltInWidgets.WIFI_AP_STATE_CHANGED);
         connectivity.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
         connectivity.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+        connectivity.addAction(LocationManager.PROVIDERS_CHANGED_ACTION);
         registerReceiver(connectivityReceiver, connectivity);
         buildHome();
         getSharedPreferences(PREFS, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener);
         if (state == null && getIntent().getBooleanExtra(StockHomeRedirectService.EXTRA_OPEN_ALL_APPS, false))
             AllAppsActivity.open(this);
+        String addShortcut = state == null ? getIntent().getStringExtra(EXTRA_ADD_SHORTCUT) : null;
+        if (addShortcut != null && !addShortcut.isEmpty()) {
+            widgetRow.post(() -> addShortcutWidget(addShortcut));
+        }
     }
 
     // Only stock Launcher3 starts the DIM service; without it the cluster gets no media/phone info after boot.
@@ -506,6 +553,7 @@ public final class HomeActivity extends Activity {
         if (slideshowDelay() == 0) advanceSlideshow(false);
         else scheduleSlideshow();
         widgetHost.startListening();
+        syncTelemetryDemand();
     }
 
     @Override public void onResume() {
@@ -576,7 +624,10 @@ public final class HomeActivity extends Activity {
         boolean onMainPage = currentPage == 0;
         if (editingWidgets) setEditingWidgets(false);
         if (intent.getBooleanExtra(StockHomeRedirectService.EXTRA_OPEN_ALL_APPS, false)) AllAppsActivity.open(this);
-        else if (intent.getBooleanExtra(StockHomeRedirectService.EXTRA_PANEL_HOME, false)
+        else if (intent.hasExtra(EXTRA_ADD_SHORTCUT)) {
+            String component = intent.getStringExtra(EXTRA_ADD_SHORTCUT);
+            if (component != null && !component.isEmpty()) widgetRow.post(() -> addShortcutWidget(component));
+        } else if (intent.getBooleanExtra(StockHomeRedirectService.EXTRA_PANEL_HOME, false)
                 && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(HIDE_BY_PANEL_HOME, false)) {
             // As in Launcher3: first return to the main desktop, then toggle its widgets on another press.
             boolean popup = sourceListPopup != null && sourceListPopup.isShowing();
@@ -595,6 +646,7 @@ public final class HomeActivity extends Activity {
     @Override public void onStop() {
         if (sourceListPopup != null) sourceListPopup.dismiss();
         widgetHost.stopListening();
+        TelemetryHub.get(this).setDesktopVisible(false, 0);
         homeVisible = false;
         setWallpaperPlaying(false);
         super.onStop();
@@ -611,6 +663,7 @@ public final class HomeActivity extends Activity {
         unregisterReceiver(packageReceiver);
         unregisterReceiver(volumeReceiver);
         unregisterReceiver(connectivityReceiver);
+        TelemetryHub.get(this).removeListener(telemetryListener);
         getSharedPreferences(PREFS, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefsListener);
         super.onDestroy();
     }
@@ -768,6 +821,7 @@ public final class HomeActivity extends Activity {
                 apps.addAll(loaded);
                 loadedApps = loaded;
                 showFavorites();
+                updateDesktopShortcuts();
             });
         });
     }
@@ -1412,18 +1466,22 @@ public final class HomeActivity extends Activity {
         WidgetGrid cells = widgetGrid();
         Bitmap[] previews = new Bitmap[providers.size()];
         BaseAdapter adapter = new BaseAdapter() {
-            @Override public int getCount() { return providers.size() + 4; }
+            private static final int BUILT_IN_COUNT = 7;
+            @Override public int getCount() { return providers.size() + BUILT_IN_COUNT; }
             @Override public Object getItem(int position) { return position; }
             @Override public long getItemId(int position) { return position; }
             @Override public View getView(int position, View old, ViewGroup parent) {
                 if (position == 0) return widgetPreviewTile(clockPreview(), "Часы", "AtlasLauncher");
                 if (position == 1) return widgetPreviewTile(dockPreview(), "Док приложений", "AtlasLauncher");
                 if (position == 2) return widgetPreviewTile(volumePreview(), "Громкость", "AtlasLauncher");
-                if (position == 3) return widgetPreviewTile(connectivityPreview(), "Wi-Fi и Bluetooth", "AtlasLauncher");
-                AppWidgetProviderInfo provider = providers.get(position - 4);
+                if (position == 3) return widgetPreviewTile(connectivityPreview(), "Подключения", "AtlasLauncher · Wi-Fi, BT, GPS");
+                if (position == 4) return widgetPreviewTile(infoPreview(), "Инфопанель", "AtlasLauncher · датчики и система");
+                if (position == 5) return widgetPreviewTile(engineHoursPreview(), "Моточасы", "AtlasLauncher · ADB VHAL");
+                if (position == 6) return widgetPreviewTile(shortcutPreview(), "Ярлык приложения", "AtlasLauncher · 1×1");
+                AppWidgetProviderInfo provider = providers.get(position - BUILT_IN_COUNT);
                 ImageView image = new ImageView(HomeActivity.this);
                 image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                image.setImageBitmap(previews[position - 4]);
+                image.setImageBitmap(previews[position - BUILT_IN_COUNT]);
                 String details = provider.provider.getPackageName();
                 try {
                     CharSequence appLabel = pm.getApplicationLabel(pm.getApplicationInfo(details, 0));
@@ -1446,8 +1504,11 @@ public final class HomeActivity extends Activity {
             if (position == 0) addClockWidget();
             else if (position == 1) addDockWidget();
             else if (position == 2) addButtonsWidget(VOLUME_WIDGET_ID, 3, "Недостаточно места для громкости");
-            else if (position == 3) addButtonsWidget(CONNECTIVITY_WIDGET_ID, 4, "Недостаточно места для Wi-Fi и Bluetooth");
-            else addProviderWidget(providers.get(position - 4));
+            else if (position == 3) addButtonsWidget(CONNECTIVITY_WIDGET_ID, 4, "Недостаточно места для подключений");
+            else if (position == 4) addButtonsWidget(INFO_WIDGET_ID, 4, "Недостаточно места для инфопанели");
+            else if (position == 5) addButtonsWidget(ENGINE_HOURS_WIDGET_ID, 3, "Недостаточно места для моточасов");
+            else if (position == 6) pickAppForShortcut();
+            else addProviderWidget(providers.get(position - 7));
         });
         // Preview images can be large bitmaps, so decode and downscale them off the UI thread.
         ExecutorService loader = Executors.newSingleThreadExecutor();
@@ -1570,6 +1631,33 @@ public final class HomeActivity extends Activity {
         return buttonsPreview(BuiltInWidgets.createConnectivity(this, new WidgetPlacement(newBuiltInId(CONNECTIVITY_WIDGET_ID), 0, 0, 240, 80)));
     }
 
+    private View infoPreview() {
+        View view = InfoWidgets.createInfo(this,
+                new WidgetPlacement(newBuiltInId(INFO_WIDGET_ID), 0, 0, 240, 120),
+                InfoWidgets.demoSnapshot());
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(view, new FrameLayout.LayoutParams(-1, dp(116), Gravity.CENTER));
+        return frame;
+    }
+
+    private View engineHoursPreview() {
+        View view = InfoWidgets.createEngineHours(this,
+                new WidgetPlacement(newBuiltInId(ENGINE_HOURS_WIDGET_ID), 0, 0, 240, 96),
+                InfoWidgets.demoSnapshot());
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(view, new FrameLayout.LayoutParams(-1, dp(96), Gravity.CENTER));
+        return frame;
+    }
+
+    private View shortcutPreview() {
+        WidgetPlacement sample = new WidgetPlacement(0, 0, 0, WIDGET_CELL_DP, WIDGET_CELL_DP);
+        if (!apps.isEmpty()) sample.component = apps.get(0).component.flattenToString();
+        View view = DesktopShortcuts.createView(this, sample, apps, null);
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(view, new FrameLayout.LayoutParams(dp(96), dp(96), Gravity.CENTER));
+        return frame;
+    }
+
     private View buttonsPreview(View view) {
         LinearLayout panel = (LinearLayout) view;
         // The tile itself picks the widget.
@@ -1689,7 +1777,7 @@ public final class HomeActivity extends Activity {
         showWidgets();
     }
 
-    /** Adds a one-row widget of built-in buttons: volume or Wi-Fi/Bluetooth. */
+    /** Adds a one-row widget of built-in buttons or info cards. */
     private void addButtonsWidget(int kind, int columns, String noRoom) {
         WidgetGrid grid = widgetGrid();
         if (grid == null) return;
@@ -1705,6 +1793,62 @@ public final class HomeActivity extends Activity {
         widgets.add(placement);
         saveWidgets();
         showWidgets();
+    }
+
+    private void pickAppForShortcut() {
+        List<AppEntry> entries = apps.isEmpty() ? queryApps(this) : apps;
+        if (entries.isEmpty()) {
+            Toast.makeText(this, "Приложения ещё загружаются", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = new String[entries.size()];
+        for (int i = 0; i < entries.size(); i++) labels[i] = entries.get(i).label;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Выберите приложение для ярлыка")
+                .setItems(labels, (d, which) -> addShortcutWidget(entries.get(which).component.flattenToString()))
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void addShortcutWidget(String component) {
+        WidgetGrid grid = widgetGrid();
+        if (grid == null) {
+            widgetRow.post(() -> addShortcutWidget(component));
+            return;
+        }
+        Point slot = findGridSlot(grid, 0, 0, 1, 1, onPage(widgets, currentPage));
+        if (slot == null) {
+            Toast.makeText(this, "Недостаточно места для ярлыка", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        WidgetPlacement placement = new WidgetPlacement(newBuiltInId(SHORTCUT_WIDGET_ID), 0, 0, 0, 0);
+        placement.component = component;
+        setGridPlacement(placement, grid, slot, 1, 1);
+        placement.page = currentPage;
+        widgets.add(placement);
+        saveWidgets();
+        showWidgets();
+        Toast.makeText(this, "Ярлык добавлен на рабочий стол", Toast.LENGTH_SHORT).show();
+    }
+
+    private void launchShortcutComponent(String flattened) {
+        if (flattened == null || flattened.isEmpty()) return;
+        AppEntry found = findApp(flattened);
+        if (found != null) {
+            launch(found);
+            return;
+        }
+        ComponentName component = ComponentName.unflattenFromString(flattened);
+        if (component == null) return;
+        try {
+            Intent intent = new Intent(Intent.ACTION_MAIN);
+            intent.addCategory(Intent.CATEGORY_LAUNCHER);
+            intent.setComponent(component);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, "Приложение недоступно", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void finishAddingWidget() {
@@ -1783,8 +1927,11 @@ public final class HomeActivity extends Activity {
             boolean dockWidget = placement.id == DOCK_WIDGET_ID;
             boolean volumeWidget = isBuiltIn(placement.id, VOLUME_WIDGET_ID);
             boolean connectivityWidget = isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID);
+            boolean infoWidget = isBuiltIn(placement.id, INFO_WIDGET_ID);
+            boolean engineHoursWidget = isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID);
+            boolean shortcutWidget = isBuiltIn(placement.id, SHORTCUT_WIDGET_ID);
             boolean buttonsWidget = volumeWidget || connectivityWidget;
-            boolean builtIn = clockWidget || dockWidget || buttonsWidget;
+            boolean builtIn = clockWidget || dockWidget || buttonsWidget || infoWidget || engineHoursWidget || shortcutWidget;
             AppWidgetProviderInfo info = builtIn ? null : fitFixedWidget(widgetManager.getAppWidgetInfo(placement.id));
             if (!builtIn && info == null) {
                 widgetHost.deleteAppWidgetId(placement.id);
@@ -1799,11 +1946,12 @@ public final class HomeActivity extends Activity {
             int oldWidth = placement.width, oldHeight = placement.height;
             if (placement.width == 0 || placement.height == 0) {
                 placement.width = Math.min(availableWidth, clockWidget ? 4 * WIDGET_CELL_DP
-                        : dockWidget || volumeWidget ? 3 * WIDGET_CELL_DP
-                        : connectivityWidget ? 4 * WIDGET_CELL_DP
+                        : dockWidget || volumeWidget || engineHoursWidget ? 3 * WIDGET_CELL_DP
+                        : connectivityWidget || infoWidget ? 4 * WIDGET_CELL_DP
+                        : shortcutWidget ? WIDGET_CELL_DP
                         : pxToDp(Math.max(info.minWidth, info.minResizeWidth)) + padding.x);
                 placement.height = Math.min(availableHeight, clockWidget ? 2 * WIDGET_CELL_DP
-                        : buttonsWidget ? WIDGET_CELL_DP
+                        : buttonsWidget || infoWidget || engineHoursWidget || shortcutWidget ? WIDGET_CELL_DP
                         : dockWidget ? grid.span(dockRequiredHeight(prefs), grid.cellHeight, grid.rows) * grid.cellHeight
                         : pxToDp(Math.max(info.minHeight, info.minResizeHeight)) + padding.y);
                 changed = true;
@@ -1819,9 +1967,11 @@ public final class HomeActivity extends Activity {
             int fallbackX = placement.x, fallbackY = placement.y;
             int fallbackWidth = placement.width, fallbackHeight = placement.height;
             Point minSize = info == null ? null : minWidgetSizeDp(info);
-            int minColumns = clockWidget || buttonsWidget ? 1 : dockWidget ? Math.min(2, grid.columns)
+            int minColumns = clockWidget || buttonsWidget || infoWidget || engineHoursWidget || shortcutWidget ? 1
+                    : dockWidget ? Math.min(2, grid.columns)
                     : grid.span(minSize.x, grid.cellWidth, grid.columns);
-            int minRows = clockWidget || buttonsWidget ? 1 : dockWidget ? grid.span(dockRequiredHeight(prefs), grid.cellHeight, grid.rows)
+            int minRows = clockWidget || buttonsWidget || infoWidget || engineHoursWidget || shortcutWidget ? 1
+                    : dockWidget ? grid.span(dockRequiredHeight(prefs), grid.cellHeight, grid.rows)
                     : grid.span(minSize.y, grid.cellHeight, grid.rows);
             int columns = Math.max(minColumns, grid.span(placement.width, grid.cellWidth, grid.columns));
             int rows = Math.max(minRows, grid.span(placement.height, grid.cellHeight, grid.rows));
@@ -1853,6 +2003,17 @@ public final class HomeActivity extends Activity {
                 hostView.setTag(placement.id);
             } else if (connectivityWidget) {
                 hostView = BuiltInWidgets.createConnectivity(this, placement);
+                BuiltInWidgets.updateConnectivity(this, hostView, placement, latestTelemetry);
+                hostView.setTag(placement.id);
+            } else if (infoWidget) {
+                hostView = InfoWidgets.createInfo(this, placement, latestTelemetry);
+                hostView.setTag(placement.id);
+            } else if (engineHoursWidget) {
+                hostView = InfoWidgets.createEngineHours(this, placement, latestTelemetry);
+                hostView.setTag(placement.id);
+            } else if (shortcutWidget) {
+                hostView = DesktopShortcuts.createView(this, placement, apps,
+                        () -> launchShortcutComponent(placement.component));
                 hostView.setTag(placement.id);
             } else {
                 AppWidgetHostView widgetView = widgetHost.createView(this, placement.id, info);
@@ -1865,8 +2026,8 @@ public final class HomeActivity extends Activity {
                     })
                     : new FrameLayout(this);
             FrameLayout.LayoutParams hostParams = new FrameLayout.LayoutParams(-1, -1);
-            if (dockWidget || buttonsWidget) {
-                // Inset the dock and the buttons like AppWidgetHostView insets regular widgets.
+            if (dockWidget || buttonsWidget || infoWidget || engineHoursWidget || shortcutWidget) {
+                // Inset built-in widgets like AppWidgetHostView insets regular widgets.
                 Rect inset = dockInset();
                 hostParams.setMargins(inset.left, inset.top, inset.right, inset.bottom);
             }
@@ -1894,6 +2055,7 @@ public final class HomeActivity extends Activity {
             pages.get(i).addView(empty, new FrameLayout.LayoutParams(dp(220), dp(64), Gravity.CENTER));
         }
         updateIndicator(false);
+        syncTelemetryDemand();
     }
 
     private int pageCount() {
@@ -2026,6 +2188,7 @@ public final class HomeActivity extends Activity {
             }
         }
         updateIndicator(false);
+        syncTelemetryDemand();
     }
 
     private static boolean isMediaWidget(AppWidgetProviderInfo info) {
@@ -2145,6 +2308,70 @@ public final class HomeActivity extends Activity {
         updateDesktopBuiltIns(CONNECTIVITY_WIDGET_ID);
     }
 
+    private void updateDesktopInfo() {
+        updateDesktopBuiltIns(INFO_WIDGET_ID);
+    }
+
+    private void updateDesktopEngineHours() {
+        updateDesktopBuiltIns(ENGINE_HOURS_WIDGET_ID);
+    }
+
+    private void updateDesktopShortcuts() {
+        updateDesktopBuiltIns(SHORTCUT_WIDGET_ID);
+    }
+
+    private void applyShortcutTargetChange(SharedPreferences prefs, String key) {
+        String rawId = key.substring(SHORTCUT_TARGET_PREFIX.length());
+        int id;
+        try {
+            id = Integer.parseInt(rawId);
+        } catch (NumberFormatException ignored) {
+            return;
+        }
+        String newComponent = prefs.getString(key, null);
+        if (newComponent == null || newComponent.isEmpty()) return;
+        for (WidgetPlacement placement : widgets) {
+            if (placement.id == id && isBuiltIn(placement.id, SHORTCUT_WIDGET_ID)) {
+                placement.component = newComponent;
+                saveWidgets();
+                updateDesktopShortcuts();
+                break;
+            }
+        }
+        prefs.edit().remove(key).apply();
+    }
+
+    private boolean hasGpsConnectivityWidget() {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        for (WidgetPlacement placement : widgets) {
+            if (isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID)
+                    && prefs.getBoolean(BuiltInWidgets.key(BuiltInWidgets.CONNECTIVITY_GPS, placement.id), false)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void syncTelemetryDemand() {
+        if (!homeVisible) {
+            TelemetryHub.get(this).setDesktopVisible(false, 0);
+            return;
+        }
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        int demand = 0;
+        for (WidgetPlacement placement : widgets) {
+            if (isBuiltIn(placement.id, INFO_WIDGET_ID)) {
+                demand |= InfoWidgets.demandForInfoWidget(prefs, placement.id);
+            } else if (isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID)) {
+                demand |= TelemetryHub.NEED_VHAL_RPM;
+            } else if (isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID)
+                    && prefs.getBoolean(BuiltInWidgets.key(BuiltInWidgets.CONNECTIVITY_GPS, placement.id), false)) {
+                demand |= TelemetryHub.NEED_GNSS;
+            }
+        }
+        TelemetryHub.get(this).setDesktopVisible(true, demand);
+    }
+
     private void updateDesktopBuiltIns(int kind) {
         for (WidgetPlacement placement : widgets) {
             View view = isBuiltIn(placement.id, kind) ? widgetRow.findViewWithTag(placement.id) : null;
@@ -2152,11 +2379,19 @@ public final class HomeActivity extends Activity {
         }
     }
 
-    /** Rebuilds a clock, volume or Wi-Fi/Bluetooth widget for its settings and size. */
+    /** Rebuilds a built-in widget for its settings, data and size. */
     private void updateBuiltIn(View view, WidgetPlacement placement) {
         if (isBuiltIn(placement.id, CLOCK_WIDGET_ID)) BuiltInWidgets.updateClock(this, view, placement);
         else if (isBuiltIn(placement.id, VOLUME_WIDGET_ID)) BuiltInWidgets.updateVolume(this, view, placement);
-        else if (isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID)) BuiltInWidgets.updateConnectivity(this, view, placement);
+        else if (isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID))
+            BuiltInWidgets.updateConnectivity(this, view, placement, latestTelemetry);
+        else if (isBuiltIn(placement.id, INFO_WIDGET_ID))
+            InfoWidgets.updateInfo(this, view, placement, latestTelemetry);
+        else if (isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID))
+            InfoWidgets.updateEngineHours(this, view, placement, latestTelemetry);
+        else if (isBuiltIn(placement.id, SHORTCUT_WIDGET_ID))
+            DesktopShortcuts.updateView(this, view, placement, apps,
+                    () -> launchShortcutComponent(placement.component));
     }
 
     private static boolean isBuiltIn(int id, int kind) {
@@ -2254,7 +2489,10 @@ public final class HomeActivity extends Activity {
         View dragSurface = new View(this);
         String title = isBuiltIn(placement.id, CLOCK_WIDGET_ID) ? "часы" : placement.id == DOCK_WIDGET_ID
                 ? "док приложений" : isBuiltIn(placement.id, VOLUME_WIDGET_ID) ? "громкость"
-                : isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID) ? "Wi-Fi и Bluetooth"
+                : isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID) ? "подключения"
+                : isBuiltIn(placement.id, INFO_WIDGET_ID) ? "инфопанель"
+                : isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID) ? "моточасы"
+                : isBuiltIn(placement.id, SHORTCUT_WIDGET_ID) ? "ярлык"
                 : String.valueOf(info.loadLabel(getPackageManager()));
         dragSurface.setContentDescription("Перетащить " + title);
         dragSurface.setOnTouchListener(widgetTouch(container, hostView, placement, info, false));
@@ -2268,6 +2506,12 @@ public final class HomeActivity extends Activity {
                 else if (isBuiltIn(placement.id, VOLUME_WIDGET_ID)) SettingsActivity.open(this, SettingsActivity.PAGE_VOLUME, placement.id);
                 else if (isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID))
                     SettingsActivity.open(this, SettingsActivity.PAGE_CONNECTIVITY, placement.id);
+                else if (isBuiltIn(placement.id, INFO_WIDGET_ID))
+                    SettingsActivity.open(this, SettingsActivity.PAGE_INFO, placement.id);
+                else if (isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID))
+                    SettingsActivity.open(this, SettingsActivity.PAGE_ENGINE_HOURS, placement.id);
+                else if (isBuiltIn(placement.id, SHORTCUT_WIDGET_ID))
+                    SettingsActivity.openShortcut(this, placement.id, placement.component);
                 else reconfigureWidget(placement);
             });
             container.addView(settings, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.LEFT));
@@ -2277,6 +2521,7 @@ public final class HomeActivity extends Activity {
         delete.setOnClickListener(v -> {
             widgets.remove(placement);
             if (info != null) widgetHost.deleteAppWidgetId(placement.id);
+            else if (isBuiltIn(placement.id, SHORTCUT_WIDGET_ID)) DesktopShortcuts.deleteShortcutData(this, placement.id);
             saveWidgets();
             showWidgets();
         });
@@ -2474,6 +2719,7 @@ public final class HomeActivity extends Activity {
                     placement.clockSize = item.optInt("clockSize", 0);
                     placement.page = item.optInt("page", 0);
                     placement.pinned = item.optBoolean("pinned", false);
+                    placement.component = item.optString("component", null);
                     widgets.add(placement);
                 } else {
                     int id = savedWidgets.getInt(i);
@@ -2520,6 +2766,8 @@ public final class HomeActivity extends Activity {
                 item.put("page", widget.page);
                 if (widget.pinned) item.put("pinned", true);
                 if (isBuiltIn(widget.id, CLOCK_WIDGET_ID)) item.put("clockSize", widget.clockSize);
+                if (isBuiltIn(widget.id, SHORTCUT_WIDGET_ID) && widget.component != null)
+                    item.put("component", widget.component);
                 saved.put(item);
             } catch (JSONException e) { throw new IllegalStateException(e); }
         }
@@ -2772,6 +3020,8 @@ public final class HomeActivity extends Activity {
         int page;
         // Stays in view while the other widgets are hidden.
         boolean pinned;
+        // Flattened ComponentName for a desktop app shortcut widget.
+        String component;
 
         WidgetPlacement(int id, int x, int y, int width, int height) {
             this.id = id;

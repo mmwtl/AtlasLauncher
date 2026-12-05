@@ -127,6 +127,20 @@ public final class AllAppsActivity extends Activity {
         };
         grid.setAdapter(adapter);
         grid.setOnItemClickListener((parent, view, position, id) -> launch(visible.get(position)));
+        grid.setOnItemLongClickListener((parent, view, position, id) -> {
+            HomeActivity.AppEntry app = visible.get(position);
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle(app.label)
+                    .setItems(new String[]{"Добавить на рабочий стол"}, (d, which) -> {
+                        Intent add = new Intent(this, HomeActivity.class)
+                                .putExtra(HomeActivity.EXTRA_ADD_SHORTCUT, app.component.flattenToString())
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        startActivity(add);
+                        finish();
+                    })
+                    .show();
+            return true;
+        });
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { filter(); }

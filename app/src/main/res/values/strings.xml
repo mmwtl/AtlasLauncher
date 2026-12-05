@@ -10,7 +10,10 @@
     <string name="settings_dock">Док приложений</string>
     <string name="settings_clock">Часы</string>
     <string name="settings_volume">Громкость</string>
-    <string name="settings_connectivity">Wi-Fi и Bluetooth</string>
+    <string name="settings_connectivity">Подключения</string>
+    <string name="settings_info">Инфопанель</string>
+    <string name="settings_engine_hours">Моточасы</string>
+    <string name="settings_shortcut">Ярлык приложения</string>
 
     <string name="gstore_url" translatable="false">https://disk.yandex.ru/d/bJoMhjqGw8rMtg</string>
     <string name="gstore_title">Обновления через GStore</string>

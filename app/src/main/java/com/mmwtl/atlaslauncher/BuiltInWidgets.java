@@ -4,17 +4,21 @@ import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.appwidget.AppWidgetHostView;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.location.LocationManager;
+import android.Manifest;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.net.wifi.SupplicantState;
@@ -54,6 +58,7 @@ final class BuiltInWidgets {
     static final String CONNECTIVITY_WIFI = "connectivity_wifi";
     static final String CONNECTIVITY_BLUETOOTH = "connectivity_bluetooth";
     static final String CONNECTIVITY_HOTSPOT = "connectivity_hotspot";
+    static final String CONNECTIVITY_GPS = "connectivity_gps";
     static final String CONNECTIVITY_STYLE = "connectivity_style";
     // Opacity of the volume and Wi-Fi/Bluetooth cards in percent; switched-on tiles stay opaque. Each kind has its own
     // key: the first widget of every kind keeps the plain one.
@@ -88,7 +93,11 @@ final class BuiltInWidgets {
 
     /** The card color of a widget with its opacity setting. */
     static int surface(Context context, int colorRes, SharedPreferences prefs, String opacityKey, int widgetId) {
-        int opacity = Math.max(0, Math.min(100, prefs.getInt(key(opacityKey, widgetId), 100)));
+        return surface(context, colorRes, prefs.getInt(key(opacityKey, widgetId), 100));
+    }
+
+    static int surface(Context context, int colorRes, int opacityPercent) {
+        int opacity = Math.max(0, Math.min(100, opacityPercent));
         int color = context.getColor(colorRes);
         return Color.argb(Color.alpha(color) * opacity / 100, Color.red(color), Color.green(color), Color.blue(color));
     }
@@ -262,10 +271,15 @@ final class BuiltInWidgets {
      * Rebuilds the Wi-Fi, Bluetooth and hotspot tiles: in a row for a wide widget, in a column for a tall one. A wide tile
      * puts its text beside the icon, a narrow one under it.
      */
+    static void updateConnectivity(Context context, View hostView, HomeActivity.WidgetPlacement placement) {
+        updateConnectivity(context, hostView, placement, null);
+    }
+
     // BLUETOOTH_CONNECT exists from API 31; with targetSdk 28 the BLUETOOTH and BLUETOOTH_ADMIN grants apply.
     @SuppressLint("MissingPermission")
     @SuppressWarnings("deprecation")
-    static void updateConnectivity(Context context, View hostView, HomeActivity.WidgetPlacement placement) {
+    static void updateConnectivity(Context context, View hostView, HomeActivity.WidgetPlacement placement,
+                                   TelemetryHub.Snapshot telemetry) {
         LinearLayout panel = (LinearLayout) hostView;
         panel.removeAllViews();
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
@@ -273,8 +287,10 @@ final class BuiltInWidgets {
                 ? context.getApplicationContext().getSystemService(WifiManager.class) : null;
         BluetoothAdapter bluetooth = prefs.getBoolean(key(CONNECTIVITY_BLUETOOTH, placement.id), true) ? BluetoothAdapter.getDefaultAdapter() : null;
         boolean hotspot = prefs.getBoolean(key(CONNECTIVITY_HOTSPOT, placement.id), false);
+        boolean gps = prefs.getBoolean(key(CONNECTIVITY_GPS, placement.id), false);
+        LocationManager locationManager = gps ? context.getSystemService(LocationManager.class) : null;
         int style = prefs.getInt(key(CONNECTIVITY_STYLE, placement.id), STYLE_STATE);
-        int tiles = (wifi == null ? 0 : 1) + (bluetooth == null ? 0 : 1) + (hotspot ? 1 : 0);
+        int tiles = (wifi == null ? 0 : 1) + (bluetooth == null ? 0 : 1) + (hotspot ? 1 : 0) + (gps ? 1 : 0);
         if (tiles == 0) return;
         int width = placement.width;
         int height = placement.height;
@@ -300,10 +316,11 @@ final class BuiltInWidgets {
         boolean below = style != STYLE_ICONS && !beside;
         int offSurface = surface(context, R.color.tile_off, prefs, CONNECTIVITY_OPACITY, placement.id);
         int iconSize = beside ? besideIcon : Math.max(16, Math.min(48, below ? tileSize / 3 : tileSize * 2 / 5));
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             boolean isWifi = i == 0;
             boolean isHotspot = i == 2;
-            if (isWifi ? wifi == null : isHotspot ? !hotspot : bluetooth == null) continue;
+            boolean isGps = i == 3;
+            if (isWifi ? wifi == null : isHotspot ? !hotspot : isGps ? !gps : bluetooth == null) continue;
             boolean on, off, turningOn;
             if (isWifi) {
                 int state = wifi.getWifiState();
@@ -317,17 +334,25 @@ final class BuiltInWidgets {
                 on = state == WIFI_AP_STATE_ENABLED;
                 turningOn = state == WIFI_AP_STATE_ENABLING;
                 off = !on && !turningOn && state != WIFI_AP_STATE_DISABLING;
+            } else if (isGps) {
+                boolean enabled = locationManager != null
+                        && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);
+                on = enabled;
+                off = !enabled;
+                turningOn = false;
             } else {
                 int state = bluetooth.getState();
                 on = state == BluetoothAdapter.STATE_ON;
                 off = state == BluetoothAdapter.STATE_OFF;
                 turningOn = state == BluetoothAdapter.STATE_TURNING_ON;
             }
-            String name = isWifi ? "Wi-Fi" : isHotspot ? "Точка доступа" : "Bluetooth";
+            String name = isWifi ? "Wi-Fi" : isHotspot ? "Точка доступа" : isGps ? "GPS" : "Bluetooth";
             String status = off ? "Выкл"
                     : !on ? turningOn ? "Включается…" : "Выключается…"
                     : style != STYLE_NETWORK || isHotspot ? "Вкл"
-                    : isWifi ? wifiNetwork(wifi) : bluetoothDevice(bluetooth);
+                    : isWifi ? wifiNetwork(wifi)
+                    : isGps ? gpsStatusText(context, telemetry)
+                    : bluetoothDevice(bluetooth);
             LinearLayout button = new LinearLayout(context);
             button.setOrientation(below ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
             button.setGravity(beside ? Gravity.START | Gravity.CENTER_VERTICAL : Gravity.CENTER);
@@ -340,6 +365,15 @@ final class BuiltInWidgets {
                     Ui.rounded(surface, radius), Ui.rounded(Color.WHITE, radius)));
             button.setContentDescription(name + ": " + status);
             button.setOnClickListener(v -> {
+                if (isGps) {
+                    try {
+                        context.startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (ActivityNotFoundException e) {
+                        Toast.makeText(context, "Настройки геолокации недоступны", Toast.LENGTH_SHORT).show();
+                    }
+                    return;
+                }
                 if (!on && !off) return;
                 if (isHotspot) {
                     setHotspotEnabled(context, !on);
@@ -351,7 +385,8 @@ final class BuiltInWidgets {
                             : "Не удалось переключить Bluetooth", Toast.LENGTH_SHORT).show();
             });
             ImageView image = new ImageView(context);
-            image.setImageResource(isWifi ? R.drawable.ic_wifi : isHotspot ? R.drawable.ic_hotspot : R.drawable.ic_bluetooth);
+            image.setImageResource(isWifi ? R.drawable.ic_wifi : isHotspot ? R.drawable.ic_hotspot
+                    : isGps ? R.drawable.ic_gps : R.drawable.ic_bluetooth);
             image.setAlpha(on || off ? 1f : 0.5f);
             image.setImageTintList(ColorStateList.valueOf(textColor));
             button.addView(image, new LinearLayout.LayoutParams(Ui.dp(context, iconSize), Ui.dp(context, iconSize)));
@@ -374,6 +409,18 @@ final class BuiltInWidgets {
             params.setMargins(margin, margin, margin, margin);
             panel.addView(button, params);
         }
+    }
+
+    private static String gpsStatusText(Context context, TelemetryHub.Snapshot telemetry) {
+        if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED) {
+            return "Вкл";
+        }
+        if (telemetry == null) return "Вкл";
+        if (telemetry.gnssVisible > 0) {
+            return telemetry.gnssUsed + "/" + telemetry.gnssVisible + " спут.";
+        }
+        return "Поиск…";
     }
 
     /**

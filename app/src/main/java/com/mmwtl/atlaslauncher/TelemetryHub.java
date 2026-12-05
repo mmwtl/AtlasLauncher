@@ -1,0 +1,798 @@
+package com.mmwtl.atlaslauncher;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.location.GnssStatus;
+import android.location.LocationManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+
+import java.io.IOException;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
+
+/**
+ * Process-local telemetry hub for built-in info widgets, connectivity GPS status and engine-hours
+ * tracking. Reads:
+ * <ul>
+ *   <li>ambient/cabin temperature, fuel percentage and fuel range via GInputBridge or ECarX {@code ISensor};</li>
+ *   <li>optional drive-mode property via GInputBridge or ECarX {@code ICarFunction} when its property ID is configured;</li>
+ *   <li>CPU and RAM via {@link SystemMetricsSampler};</li>
+ *   <li>RPM, speed, coolant/oil temperature and gear via {@link LocalAdbClient} + {@link VhalTelemetry};</li>
+ *   <li>GPS/GNSS satellite count via {@link LocationManager}.</li>
+ * </ul>
+ * Polls only what active desktop widgets (or the optional background engine-hours service) actually need.
+ */
+final class TelemetryHub {
+    private static final String TAG = "AtlasTelemetry";
+
+    // Demand bitmask passed by HomeActivity / EngineHoursService.
+    static final int NEED_CAR_SENSORS = 1;
+    static final int NEED_SYSTEM_METRICS = 1 << 1;
+    static final int NEED_VHAL_RPM = 1 << 2;
+    static final int NEED_VHAL_SPEED = 1 << 3;
+    static final int NEED_VHAL_COOLANT = 1 << 4;
+    static final int NEED_VHAL_OIL = 1 << 5;
+    static final int NEED_VHAL_GEAR = 1 << 6;
+    static final int NEED_DRIVE_MODE = 1 << 7;
+    static final int NEED_GNSS = 1 << 8;
+    static final int NEED_VHAL_ANY = NEED_VHAL_RPM | NEED_VHAL_SPEED | NEED_VHAL_COOLANT | NEED_VHAL_OIL | NEED_VHAL_GEAR;
+
+    // Verified ECarX / GInputBridge sensor IDs (from AtlasClimateWidget & AtlasAppWidget).
+    static final int SENSOR_TEMPERATURE_AMBIENT = 1_051_392;
+    static final int SENSOR_TEMPERATURE_INDOOR = 1_051_648;
+    static final int SENSOR_FUEL_PERCENTAGE = 4_211_968;
+    static final int SENSOR_RANGE_FUEL = 1_054_720;
+
+    // GInputBridge broadcast contract.
+    private static final String GIB_PACKAGE = "com.salat.gbinder";
+    private static final String GIB_GET_FLOAT_SENSOR = GIB_PACKAGE + ".GET_FLOAT_SENSOR";
+    private static final String GIB_LISTEN_SENSOR = GIB_PACKAGE + ".LISTEN_SENSOR_CHANGES";
+    private static final String GIB_GET_INT_PROPERTY = GIB_PACKAGE + ".GET_INT_PROPERTY";
+    private static final String GIB_LISTEN_PROPERTY = GIB_PACKAGE + ".LISTEN_PROPERTY_CHANGES";
+    private static final String GIB_SENSOR_FLOAT_RESULT = GIB_PACKAGE + ".SENSOR_FLOAT_RESULT";
+    private static final String GIB_SENSOR_FLOAT_CHANGED = GIB_PACKAGE + ".SENSOR_FLOAT_CHANGED";
+    private static final String GIB_PROPERTY_INT_RESULT = GIB_PACKAGE + ".PROPERTY_INT_RESULT";
+    private static final String GIB_PROPERTY_INT_CHANGED = GIB_PACKAGE + ".PROPERTY_INT_CHANGED";
+    private static final int AREA_GLOBAL = Integer.MIN_VALUE;
+
+    // SharedPreferences keys for telemetry settings.
+    static final String KEY_ADB_ENABLED = "telemetry_adb_enabled";
+    static final String KEY_ADB_HOST = "telemetry_adb_host";
+    static final String KEY_ADB_PORT = "telemetry_adb_port";
+    static final String KEY_ADB_POLL_MS = "telemetry_adb_poll_ms";
+    static final String KEY_FUEL_MULTIPLIER = "telemetry_fuel_multiplier";
+    static final String KEY_FUEL_OFFSET = "telemetry_fuel_offset";
+    static final String KEY_DRIVE_MODE_PROP_ID = "telemetry_drive_mode_prop_id";
+    static final String KEY_DRIVE_MODE_AREA = "telemetry_drive_mode_area";
+    static final String KEY_DRIVE_MODE_LABELS = "telemetry_drive_mode_labels";
+    static final String KEY_CAR_DIRECT = "telemetry_car_direct";
+
+    static final int DEFAULT_ADB_POLL_MS = 2_000;
+    private static final long BACKGROUND_VHAL_POLL_MS = 5_000L;
+    private static final long SYSTEM_POLL_MS = 2_000L;
+    private static final long GIB_REFRESH_MS = 60_000L;
+    private static final long DIRECT_SENSOR_POLL_MS = 5_000L;
+    private static final long READING_STALE_MS = 150_000L;
+    private static final long VHAL_STALE_MS = 20_000L;
+
+    interface Listener {
+        void onTelemetryUpdated(Snapshot snapshot);
+    }
+
+    private static volatile TelemetryHub instance;
+
+    static TelemetryHub get(Context context) {
+        if (instance == null) {
+            synchronized (TelemetryHub.class) {
+                if (instance == null) {
+                    instance = new TelemetryHub(context.getApplicationContext());
+                }
+            }
+        }
+        return instance;
+    }
+
+    private final Context context;
+    private final SharedPreferences prefs;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final HandlerThread workerThread;
+    private final Handler worker;
+    private final SystemMetricsSampler systemSampler;
+    private final LocalAdbClient adbClient;
+    private final EngineHoursTracker engineHours;
+    private final Set<Listener> listeners = new CopyOnWriteArraySet<>();
+
+    // Active demands.
+    private volatile int desktopDemand;
+    private volatile boolean desktopVisible;
+    private volatile boolean backgroundEngineHours;
+
+    // Latest readings + timestamps (elapsedRealtime).
+    private volatile Double ambientTempC;
+    private volatile long ambientAt;
+    private volatile Double indoorTempC;
+    private volatile long indoorAt;
+    private volatile Double fuelPercent;
+    private volatile long fuelAt;
+    private volatile Double fuelRangeKm;
+    private volatile long fuelRangeAt;
+    private volatile Integer driveModeRaw;
+    private volatile long driveModeAt;
+
+    private volatile Integer cpuPercent;
+    private volatile Integer ramPercent;
+
+    private volatile Double rpm;
+    private volatile Integer speedKmh;
+    private volatile Double coolantTempC;
+    private volatile Double oilTempC;
+    private volatile String gear;
+    private volatile long vhalAt;
+    private volatile boolean adbConnected;
+    private volatile String adbStatus = "Отключён";
+
+    private volatile int gnssUsed;
+    private volatile int gnssVisible;
+    private volatile boolean gnssFix;
+    private boolean gnssRegistered;
+    private boolean gibRegistered;
+
+    private DirectSensorLink directLink;
+
+    private final Runnable systemPollTask = new Runnable() {
+        @Override public void run() {
+            if (!desktopVisible || (desktopDemand & NEED_SYSTEM_METRICS) == 0) return;
+            cpuPercent = systemSampler.readCpuPercent();
+            ramPercent = systemSampler.readRamPercent();
+            notifyListeners();
+            worker.postDelayed(this, SYSTEM_POLL_MS);
+        }
+    };
+
+    private final Runnable carPollTask = new Runnable() {
+        @Override public void run() {
+            int demand = effectiveDemand();
+            if ((demand & (NEED_CAR_SENSORS | NEED_DRIVE_MODE)) == 0) return;
+            if (useDirectCar()) {
+                pollDirectCar(demand);
+                worker.postDelayed(this, DIRECT_SENSOR_POLL_MS);
+            } else {
+                requestGibSensors(demand);
+                worker.postDelayed(this, GIB_REFRESH_MS);
+            }
+        }
+    };
+
+    private final Runnable vhalPollTask = new Runnable() {
+        @Override public void run() {
+            int demand = effectiveDemand();
+            boolean adbEnabled = prefs.getBoolean(KEY_ADB_ENABLED, false);
+            if (!adbEnabled || (demand & NEED_VHAL_ANY) == 0) {
+                adbConnected = false;
+                adbStatus = adbEnabled ? "Ожидание" : "Отключён";
+                adbClient.close();
+                return;
+            }
+            pollVhalOnce(demand);
+            long interval = desktopVisible && (desktopDemand & NEED_VHAL_ANY) != 0
+                    ? Math.max(1_000L, prefs.getInt(KEY_ADB_POLL_MS, DEFAULT_ADB_POLL_MS))
+                    : BACKGROUND_VHAL_POLL_MS;
+            worker.postDelayed(this, interval);
+        }
+    };
+
+    private final BroadcastReceiver gibReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context ctx, Intent intent) {
+            if (intent == null || useDirectCar()) return;
+            String action = intent.getAction();
+            if (GIB_SENSOR_FLOAT_RESULT.equals(action) || GIB_SENSOR_FLOAT_CHANGED.equals(action)) {
+                Integer id = parseIntExtra(intent, "id");
+                Double value = parseDoubleExtra(intent, "value");
+                if (id != null && value != null) {
+                    applyCarSensor(id, value);
+                }
+            } else if (GIB_PROPERTY_INT_RESULT.equals(action) || GIB_PROPERTY_INT_CHANGED.equals(action)) {
+                Integer id = parseIntExtra(intent, "id");
+                Integer value = parseIntExtra(intent, "value");
+                int drivePropId = configuredDriveModePropId();
+                if (id != null && value != null && drivePropId != 0 && id == drivePropId) {
+                    driveModeRaw = value;
+                    driveModeAt = SystemClock.elapsedRealtime();
+                    notifyListeners();
+                }
+            }
+        }
+    };
+
+    private final GnssStatus.Callback gnssCallback = new GnssStatus.Callback() {
+        @Override public void onSatelliteStatusChanged(GnssStatus status) {
+            int total = status.getSatelliteCount();
+            int used = 0;
+            for (int i = 0; i < total; i++) {
+                if (status.usedInFix(i)) used++;
+            }
+            gnssVisible = total;
+            gnssUsed = used;
+            gnssFix = used >= 4;
+            notifyListeners();
+        }
+
+        @Override public void onStopped() {
+            gnssVisible = 0;
+            gnssUsed = 0;
+            gnssFix = false;
+            notifyListeners();
+        }
+    };
+
+    private TelemetryHub(Context context) {
+        this.context = context;
+        this.prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+        this.workerThread = new HandlerThread("AtlasTelemetry");
+        this.workerThread.start();
+        this.worker = new Handler(workerThread.getLooper());
+        this.systemSampler = new SystemMetricsSampler(context);
+        this.adbClient = new LocalAdbClient(context);
+        this.engineHours = EngineHoursTracker.load(prefs);
+    }
+
+    void addListener(Listener listener) {
+        listeners.add(listener);
+    }
+
+    void removeListener(Listener listener) {
+        listeners.remove(listener);
+    }
+
+    EngineHoursTracker engineHours() {
+        return engineHours;
+    }
+
+    void setDesktopVisible(boolean visible, int demand) {
+        this.desktopVisible = visible;
+        this.desktopDemand = visible ? demand : 0;
+        reconcile();
+    }
+
+    void setBackgroundEngineHours(boolean active) {
+        this.backgroundEngineHours = active;
+        reconcile();
+    }
+
+    void onSettingsChanged() {
+        engineHours.reloadConfig(prefs);
+        worker.post(adbClient::close);
+        reconcile();
+        notifyListeners();
+    }
+
+    /** Runs a one-shot diagnostic probe over local ADB and reports the result on the main thread. */
+    void probeAdbVhal(ProbeCallback callback) {
+        worker.post(() -> {
+            String host = prefs.getString(KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST);
+            int port = prefs.getInt(KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT);
+            List<Integer> props = new ArrayList<>();
+            props.add(VhalTelemetry.PROP_ENGINE_RPM);
+            props.add(VhalTelemetry.PROP_PERF_VEHICLE_SPEED);
+            props.add(VhalTelemetry.PROP_ENGINE_COOLANT_TEMP);
+            props.add(VhalTelemetry.PROP_GEAR_SELECTION);
+            try {
+                String out = adbClient.exec(host, port, VhalTelemetry.buildBatchCommand(props), 5_000);
+                Map<Integer, Double> values = VhalTelemetry.parseBatchOutput(out);
+                StringBuilder summary = new StringBuilder("Подключено к ").append(host).append(":").append(port);
+                if (values.isEmpty()) {
+                    summary.append("\nVHAL не вернул значений (проверьте наличие IVehicle / car_service).");
+                } else {
+                    if (values.containsKey(VhalTelemetry.PROP_ENGINE_RPM)) {
+                        summary.append("\nОбороты: ").append(Math.round(values.get(VhalTelemetry.PROP_ENGINE_RPM))).append(" об/мин");
+                    }
+                    if (values.containsKey(VhalTelemetry.PROP_PERF_VEHICLE_SPEED)) {
+                        Integer kmh = VhalTelemetry.speedKmh(values.get(VhalTelemetry.PROP_PERF_VEHICLE_SPEED));
+                        if (kmh != null) summary.append("\nСкорость: ").append(kmh).append(" км/ч");
+                    }
+                    if (values.containsKey(VhalTelemetry.PROP_ENGINE_COOLANT_TEMP)) {
+                        summary.append("\nОЖ: ").append(Math.round(values.get(VhalTelemetry.PROP_ENGINE_COOLANT_TEMP))).append(" °C");
+                    }
+                    if (values.containsKey(VhalTelemetry.PROP_GEAR_SELECTION)) {
+                        String g = VhalTelemetry.formatGear(values.get(VhalTelemetry.PROP_GEAR_SELECTION).intValue());
+                        if (g != null) summary.append("\nПередача: ").append(g);
+                    }
+                }
+                String text = summary.toString();
+                main.post(() -> callback.onResult(true, text));
+            } catch (IOException error) {
+                String text = "Ошибка подключения к " + host + ":" + port + "\n"
+                        + (error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName());
+                main.post(() -> callback.onResult(false, text));
+            }
+        });
+    }
+
+    interface ProbeCallback {
+        void onResult(boolean ok, String message);
+    }
+
+    Snapshot snapshot() {
+        long now = SystemClock.elapsedRealtime();
+        boolean vhalFresh = vhalAt > 0 && now - vhalAt <= VHAL_STALE_MS;
+        float mult = fuelMultiplier(prefs);
+        float offset = fuelOffset(prefs);
+        Double freshFuelPct = isFresh(fuelAt, now) ? fuelPercent : null;
+        FuelCalculator fuel = FuelCalculator.of(freshFuelPct, mult, offset);
+        Integer range = isFresh(fuelRangeAt, now) ? FuelCalculator.rangeKm(fuelRangeKm) : null;
+        String modeLabel = isFresh(driveModeAt, now) ? formatDriveMode(driveModeRaw) : null;
+        return new Snapshot(
+                isFresh(ambientAt, now) ? ambientTempC : null,
+                isFresh(indoorAt, now) ? indoorTempC : null,
+                fuel,
+                freshFuelPct,
+                range,
+                cpuPercent,
+                ramPercent,
+                vhalFresh ? rpm : null,
+                vhalFresh ? speedKmh : null,
+                vhalFresh ? coolantTempC : null,
+                vhalFresh ? oilTempC : null,
+                vhalFresh ? gear : null,
+                modeLabel,
+                adbConnected,
+                adbStatus,
+                gnssUsed,
+                gnssVisible,
+                gnssFix,
+                engineHours.snapshot()
+        );
+    }
+
+    static float fuelMultiplier(SharedPreferences prefs) {
+        float value = prefs.getFloat(KEY_FUEL_MULTIPLIER, FuelCalculator.DEFAULT_MULTIPLIER);
+        return FuelCalculator.isValid(value, FuelCalculator.DEFAULT_OFFSET) ? value : FuelCalculator.DEFAULT_MULTIPLIER;
+    }
+
+    static float fuelOffset(SharedPreferences prefs) {
+        float value = prefs.getFloat(KEY_FUEL_OFFSET, FuelCalculator.DEFAULT_OFFSET);
+        return FuelCalculator.isValid(FuelCalculator.DEFAULT_MULTIPLIER, value) ? value : FuelCalculator.DEFAULT_OFFSET;
+    }
+
+    private int effectiveDemand() {
+        int demand = desktopVisible ? desktopDemand : 0;
+        if (backgroundEngineHours && prefs.getBoolean(KEY_ADB_ENABLED, false)) {
+            demand |= NEED_VHAL_RPM;
+        }
+        return demand;
+    }
+
+    private void reconcile() {
+        int demand = effectiveDemand();
+        updateGnss(desktopVisible && (desktopDemand & NEED_GNSS) != 0);
+        worker.post(() -> {
+            // System metrics
+            worker.removeCallbacks(systemPollTask);
+            if (desktopVisible && (desktopDemand & NEED_SYSTEM_METRICS) != 0) {
+                systemSampler.resetBaseline();
+                worker.post(systemPollTask);
+            } else {
+                cpuPercent = null;
+                ramPercent = null;
+            }
+
+            // Car sensors (GIB / Direct ECarX)
+            worker.removeCallbacks(carPollTask);
+            boolean needCar = (demand & (NEED_CAR_SENSORS | NEED_DRIVE_MODE)) != 0;
+            if (needCar) {
+                if (!useDirectCar()) ensureGibReceiver(true);
+                else ensureGibReceiver(false);
+                worker.post(carPollTask);
+            } else {
+                ensureGibReceiver(false);
+            }
+
+            // VHAL over local ADB
+            worker.removeCallbacks(vhalPollTask);
+            boolean adbEnabled = prefs.getBoolean(KEY_ADB_ENABLED, false);
+            if (adbEnabled && (demand & NEED_VHAL_ANY) != 0) {
+                worker.post(vhalPollTask);
+            } else {
+                adbConnected = false;
+                adbStatus = adbEnabled ? "Ожидание" : "Отключён";
+                adbClient.close();
+            }
+        });
+    }
+
+    private boolean useDirectCar() {
+        boolean defaultDirect = GestureFilterService.directByDefault(context);
+        return prefs.getBoolean(KEY_CAR_DIRECT, defaultDirect) && DirectCar.available();
+    }
+
+    private int configuredDriveModePropId() {
+        return VhalTelemetry.parsePropertyId(prefs.getString(KEY_DRIVE_MODE_PROP_ID, ""));
+    }
+
+    private int configuredDriveModeArea() {
+        String raw = prefs.getString(KEY_DRIVE_MODE_AREA, "");
+        if (raw == null || raw.trim().isEmpty()) return AREA_GLOBAL;
+        int parsed = VhalTelemetry.parsePropertyId(raw);
+        return parsed == -1 ? AREA_GLOBAL : parsed;
+    }
+
+    private String formatDriveMode(Integer raw) {
+        if (raw == null || raw < 0) return null;
+        String custom = prefs.getString(KEY_DRIVE_MODE_LABELS, "");
+        Map<Integer, String> map = parseDriveModeLabels(custom);
+        String named = map.get(raw);
+        return named != null ? named : "#" + raw;
+    }
+
+    /** Parses {@code "0=Eco,1=Comfort,2=Sport"} style custom mappings for drive mode enum codes. */
+    static Map<Integer, String> parseDriveModeLabels(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return Collections.emptyMap();
+        Map<Integer, String> result = new HashMap<>();
+        for (String entry : raw.split("[,;\\n]")) {
+            int eq = entry.indexOf('=');
+            if (eq <= 0 || eq >= entry.length() - 1) continue;
+            int code = VhalTelemetry.parsePropertyId(entry.substring(0, eq).trim());
+            String label = entry.substring(eq + 1).trim();
+            if (code != -1 && !label.isEmpty()) result.put(code, label);
+        }
+        return result;
+    }
+
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
+    @SuppressWarnings("deprecation")
+    private void ensureGibReceiver(boolean register) {
+        if (register == gibRegistered) return;
+        if (register) {
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(GIB_SENSOR_FLOAT_RESULT);
+            filter.addAction(GIB_SENSOR_FLOAT_CHANGED);
+            filter.addAction(GIB_PROPERTY_INT_RESULT);
+            filter.addAction(GIB_PROPERTY_INT_CHANGED);
+            try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    context.registerReceiver(gibReceiver, filter, Context.RECEIVER_EXPORTED);
+                } else {
+                    context.registerReceiver(gibReceiver, filter);
+                }
+                gibRegistered = true;
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Cannot register GIB receiver", error);
+            }
+        } else {
+            try {
+                context.unregisterReceiver(gibReceiver);
+            } catch (IllegalArgumentException ignored) {
+            }
+            gibRegistered = false;
+        }
+    }
+
+    private void requestGibSensors(int demand) {
+        if ((demand & NEED_CAR_SENSORS) != 0) {
+            int[] sensors = {SENSOR_TEMPERATURE_AMBIENT, SENSOR_TEMPERATURE_INDOOR,
+                    SENSOR_FUEL_PERCENTAGE, SENSOR_RANGE_FUEL};
+            for (int id : sensors) {
+                sendGib(new Intent(GIB_LISTEN_SENSOR).setPackage(GIB_PACKAGE).putExtra("id", id));
+                sendGib(new Intent(GIB_GET_FLOAT_SENSOR).setPackage(GIB_PACKAGE).putExtra("id", id));
+            }
+        }
+        int driveProp = configuredDriveModePropId();
+        if ((demand & NEED_DRIVE_MODE) != 0 && driveProp != 0 && driveProp != -1) {
+            int area = configuredDriveModeArea();
+            sendGib(new Intent(GIB_LISTEN_PROPERTY).setPackage(GIB_PACKAGE)
+                    .putExtra("id", driveProp).putExtra("area", area));
+            sendGib(new Intent(GIB_GET_INT_PROPERTY).setPackage(GIB_PACKAGE)
+                    .putExtra("id", driveProp).putExtra("area", area));
+        }
+    }
+
+    private void sendGib(Intent intent) {
+        try {
+            context.sendBroadcast(intent);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Cannot send GIB broadcast " + intent.getAction(), error);
+        }
+    }
+
+    private void pollDirectCar(int demand) {
+        if (directLink == null) directLink = DirectSensorLink.connect(context);
+        if (directLink == null) return;
+        if ((demand & NEED_CAR_SENSORS) != 0) {
+            int[] sensors = {SENSOR_TEMPERATURE_AMBIENT, SENSOR_TEMPERATURE_INDOOR,
+                    SENSOR_FUEL_PERCENTAGE, SENSOR_RANGE_FUEL};
+            for (int id : sensors) {
+                Float value = directLink.getFloatSensor(id);
+                if (value != null && Float.isFinite(value)) {
+                    applyCarSensor(id, value.doubleValue());
+                }
+            }
+        }
+        int driveProp = configuredDriveModePropId();
+        if ((demand & NEED_DRIVE_MODE) != 0 && driveProp != 0 && driveProp != -1) {
+            Integer val = directLink.getIntProperty(driveProp, configuredDriveModeArea());
+            if (val != null) {
+                driveModeRaw = val;
+                driveModeAt = SystemClock.elapsedRealtime();
+                notifyListeners();
+            }
+        }
+    }
+
+    private void applyCarSensor(int id, double value) {
+        long now = SystemClock.elapsedRealtime();
+        boolean changed = true;
+        if (id == SENSOR_TEMPERATURE_AMBIENT) {
+            ambientTempC = value;
+            ambientAt = now;
+        } else if (id == SENSOR_TEMPERATURE_INDOOR) {
+            indoorTempC = value;
+            indoorAt = now;
+        } else if (id == SENSOR_FUEL_PERCENTAGE) {
+            fuelPercent = value;
+            fuelAt = now;
+        } else if (id == SENSOR_RANGE_FUEL) {
+            fuelRangeKm = value;
+            fuelRangeAt = now;
+        } else {
+            changed = false;
+        }
+        if (changed) notifyListeners();
+    }
+
+    private void pollVhalOnce(int demand) {
+        List<Integer> props = new ArrayList<>();
+        if ((demand & NEED_VHAL_RPM) != 0) props.add(VhalTelemetry.PROP_ENGINE_RPM);
+        if ((demand & NEED_VHAL_SPEED) != 0) props.add(VhalTelemetry.PROP_PERF_VEHICLE_SPEED);
+        if ((demand & NEED_VHAL_COOLANT) != 0) props.add(VhalTelemetry.PROP_ENGINE_COOLANT_TEMP);
+        if ((demand & NEED_VHAL_OIL) != 0) props.add(VhalTelemetry.PROP_ENGINE_OIL_TEMP);
+        if ((demand & NEED_VHAL_GEAR) != 0) props.add(VhalTelemetry.PROP_GEAR_SELECTION);
+        if (props.isEmpty()) return;
+
+        String host = prefs.getString(KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST);
+        int port = prefs.getInt(KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT);
+        long now = SystemClock.elapsedRealtime();
+        try {
+            String output = adbClient.exec(host, port, VhalTelemetry.buildBatchCommand(props), 3_500);
+            Map<Integer, Double> parsed = VhalTelemetry.parseBatchOutput(output);
+            adbConnected = true;
+            adbStatus = "Подключено";
+            vhalAt = now;
+            if ((demand & NEED_VHAL_RPM) != 0) {
+                Double rpmVal = parsed.get(VhalTelemetry.PROP_ENGINE_RPM);
+                rpm = rpmVal;
+                if (engineHours.onRpmSample(rpmVal, now)) {
+                    engineHours.save(prefs);
+                }
+            }
+            if ((demand & NEED_VHAL_SPEED) != 0) {
+                speedKmh = VhalTelemetry.speedKmh(parsed.get(VhalTelemetry.PROP_PERF_VEHICLE_SPEED));
+            }
+            if ((demand & NEED_VHAL_COOLANT) != 0) {
+                coolantTempC = parsed.get(VhalTelemetry.PROP_ENGINE_COOLANT_TEMP);
+            }
+            if ((demand & NEED_VHAL_OIL) != 0) {
+                oilTempC = parsed.get(VhalTelemetry.PROP_ENGINE_OIL_TEMP);
+            }
+            if ((demand & NEED_VHAL_GEAR) != 0) {
+                Double g = parsed.get(VhalTelemetry.PROP_GEAR_SELECTION);
+                gear = g == null ? null : VhalTelemetry.formatGear(g.intValue());
+            }
+        } catch (IOException error) {
+            adbConnected = false;
+            adbStatus = "Нет связи";
+            if ((demand & NEED_VHAL_RPM) != 0 && engineHours.onRpmSample(null, now)) {
+                engineHours.save(prefs);
+            }
+            Log.d(TAG, "VHAL ADB poll failed: " + error.getMessage());
+        }
+        notifyListeners();
+    }
+
+    @SuppressLint("MissingPermission")
+    @SuppressWarnings("deprecation")
+    private void updateGnss(boolean needed) {
+        LocationManager lm = context.getSystemService(LocationManager.class);
+        if (lm == null) return;
+        boolean granted = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+        boolean want = needed && granted;
+        if (want == gnssRegistered) return;
+        if (want) {
+            try {
+                lm.registerGnssStatusCallback(gnssCallback, main);
+                gnssRegistered = true;
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Cannot register GNSS callback", error);
+            }
+        } else {
+            try {
+                lm.unregisterGnssStatusCallback(gnssCallback);
+            } catch (RuntimeException ignored) {
+            }
+            gnssRegistered = false;
+            gnssVisible = 0;
+            gnssUsed = 0;
+            gnssFix = false;
+        }
+    }
+
+    private void notifyListeners() {
+        if (listeners.isEmpty()) return;
+        Snapshot snap = snapshot();
+        main.post(() -> {
+            for (Listener listener : listeners) {
+                listener.onTelemetryUpdated(snap);
+            }
+        });
+    }
+
+    private static boolean isFresh(long timestamp, long now) {
+        return timestamp > 0 && now >= timestamp && now - timestamp <= READING_STALE_MS;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Object rawExtra(Intent intent, String key) {
+        try {
+            Bundle extras = intent.getExtras();
+            return extras == null ? null : extras.get(key);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static Integer parseIntExtra(Intent intent, String key) {
+        Object raw = rawExtra(intent, key);
+        if (raw == null) return null;
+        try {
+            return Integer.parseInt(raw.toString().trim());
+        } catch (NumberFormatException ignored) {
+            try {
+                double d = Double.parseDouble(raw.toString().trim());
+                return Double.isFinite(d) ? (int) Math.round(d) : null;
+            } catch (NumberFormatException ignored2) {
+                return null;
+            }
+        }
+    }
+
+    private static Double parseDoubleExtra(Intent intent, String key) {
+        Object raw = rawExtra(intent, key);
+        if (raw == null) return null;
+        try {
+            double d = Double.parseDouble(raw.toString().trim());
+            return Double.isFinite(d) ? d : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    /** Reflection adapter for ECarX {@code ISensor} and {@code ICarFunction} without bundling OEM jars. */
+    private static final class DirectSensorLink {
+        private static final String CAR = "com.ecarx.xui.adaptapi.car.Car";
+        private static final String ICAR = "com.ecarx.xui.adaptapi.car.ICar";
+        private static final String SENSOR = "com.ecarx.xui.adaptapi.car.sensor.ISensor";
+        private static final String FUNCTION = "com.ecarx.xui.adaptapi.car.base.ICarFunction";
+
+        private final Context context;
+        private final Method create;
+        private final Method getSensorManager;
+        private final Method getFunctionManager;
+        private final Method getSensorLatestValue;
+        private final Method getIntZoned;
+        private Object car;
+        private Object sensors;
+        private Object functions;
+
+        private DirectSensorLink(Context context) throws ReflectiveOperationException {
+            this.context = context;
+            create = Class.forName(CAR).getMethod("create", Context.class);
+            Class<?> iCar = Class.forName(ICAR);
+            getSensorManager = iCar.getMethod("getSensorManager");
+            getFunctionManager = iCar.getMethod("getICarFunction");
+            getSensorLatestValue = Class.forName(SENSOR).getMethod("getSensorLatestValue", int.class);
+            getIntZoned = Class.forName(FUNCTION).getMethod("getFunctionValue", int.class, int.class);
+        }
+
+        static DirectSensorLink connect(Context context) {
+            try {
+                return new DirectSensorLink(context);
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                return null;
+            }
+        }
+
+        Float getFloatSensor(int id) {
+            try {
+                ensure();
+                if (sensors == null) return null;
+                Object value = getSensorLatestValue.invoke(sensors, id);
+                return value instanceof Number ? ((Number) value).floatValue() : null;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                return null;
+            }
+        }
+
+        Integer getIntProperty(int id, int area) {
+            try {
+                ensure();
+                if (functions == null) return null;
+                Object value = getIntZoned.invoke(functions, id, area);
+                return value instanceof Number ? ((Number) value).intValue() : null;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                return null;
+            }
+        }
+
+        private void ensure() throws ReflectiveOperationException {
+            if (car == null) car = create.invoke(null, context);
+            if (car != null && sensors == null) sensors = getSensorManager.invoke(car);
+            if (car != null && functions == null) functions = getFunctionManager.invoke(car);
+        }
+    }
+
+    static final class Snapshot {
+        final Double ambientTempC;
+        final Double indoorTempC;
+        final FuelCalculator fuel;
+        final Double fuelSensorPercent;
+        final Integer fuelRangeKm;
+        final Integer cpuPercent;
+        final Integer ramPercent;
+        final Double rpm;
+        final Integer speedKmh;
+        final Double coolantTempC;
+        final Double oilTempC;
+        final String gear;
+        final String driveMode;
+        final boolean adbConnected;
+        final String adbStatus;
+        final int gnssUsed;
+        final int gnssVisible;
+        final boolean gnssFix;
+        final EngineHoursTracker.Snapshot engineHours;
+
+        Snapshot(Double ambientTempC, Double indoorTempC, FuelCalculator fuel, Double fuelSensorPercent,
+                 Integer fuelRangeKm, Integer cpuPercent, Integer ramPercent, Double rpm, Integer speedKmh,
+                 Double coolantTempC, Double oilTempC, String gear, String driveMode, boolean adbConnected,
+                 String adbStatus, int gnssUsed, int gnssVisible, boolean gnssFix,
+                 EngineHoursTracker.Snapshot engineHours) {
+            this.ambientTempC = ambientTempC;
+            this.indoorTempC = indoorTempC;
+            this.fuel = fuel;
+            this.fuelSensorPercent = fuelSensorPercent;
+            this.fuelRangeKm = fuelRangeKm;
+            this.cpuPercent = cpuPercent;
+            this.ramPercent = ramPercent;
+            this.rpm = rpm;
+            this.speedKmh = speedKmh;
+            this.coolantTempC = coolantTempC;
+            this.oilTempC = oilTempC;
+            this.gear = gear;
+            this.driveMode = driveMode;
+            this.adbConnected = adbConnected;
+            this.adbStatus = adbStatus;
+            this.gnssUsed = gnssUsed;
+            this.gnssVisible = gnssVisible;
+            this.gnssFix = gnssFix;
+            this.engineHours = engineHours;
+        }
+    }
+}
