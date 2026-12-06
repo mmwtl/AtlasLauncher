@@ -282,24 +282,25 @@ final class InfoWidgets {
 
         int accent = item.accentColor != 0 ? item.accentColor : palette.accent;
         boolean ultraCompact = cellH < 52;
-        boolean wideRow = !ultraCompact && cellW * 10 >= cellH * 17 && cellH < 116 && cellW >= 136;
+        boolean wideRow = !ultraCompact && cellW * 10 >= cellH * 17 && cellH < 200 && cellW >= 136;
         boolean compact = cellH < 72 || cellW < 84;
         boolean hasSub = item.subValue != null && !item.subValue.isEmpty() && cellH >= 72;
         boolean hasBar = showBars && item.progress >= 0 && cellH >= 62;
         boolean denseVertical = !ultraCompact && !wideRow && hasSub && hasBar && cellH < 96;
-        int padH = Ui.dp(context, ultraCompact ? 6 : wideRow ? 14 : Math.max(6, Math.min(14, cellW / 11)));
-        int padV = Ui.dp(context, ultraCompact || denseVertical ? 2 : Math.max(4, Math.min(12, cellH / 12)));
-        cell.setPadding(padH, padV, padH, padV);
+        int padHDp = ultraCompact ? 6 : wideRow ? clamp(cellW / 18, 12, 24) : clamp(cellW / 12, 6, 20);
+        int padVDp = ultraCompact || denseVertical ? 2 : clamp(cellH / 12, 4, 18);
+        cell.setPadding(Ui.dp(context, padHDp), Ui.dp(context, padVDp), Ui.dp(context, padHDp), Ui.dp(context, padVDp));
 
-        int barHeight = Ui.dp(context, compact || denseVertical ? 4 : 5);
+        int barHeight = Ui.dp(context, compact || denseVertical ? 4 : clamp(cellH / 20, 4, 8));
         int trackColor = withAlpha(palette.text, night ? 0x26 : 0x1A);
+        int innerW = Math.max(24, cellW - padHDp * 2);
 
         if (ultraCompact) {
             // Single-line ultra-compact row so values never clip even in dense grids.
             LinearLayout line = new LinearLayout(context);
             line.setOrientation(LinearLayout.HORIZONTAL);
             line.setGravity(Gravity.CENTER_VERTICAL);
-            int iconDp = Math.max(11, Math.min(14, cellH / 2));
+            int iconDp = clamp(cellH / 2, 11, 16);
             if (item.iconRes != 0) {
                 ImageView icon = new ImageView(context);
                 icon.setImageResource(item.iconRes);
@@ -312,7 +313,7 @@ final class InfoWidgets {
                 line.addView(singleLineText(context, item.label, 10, palette.textMuted, false, false),
                         new LinearLayout.LayoutParams(0, -2, 1f));
             }
-            int valSp = Math.max(11, Math.min(14, cellH / 3 + 3));
+            int valSp = clamp(cellH / 3 + 3, 11, 15);
             TextView value = singleLineText(context, item.value, valSp, palette.text, true, true);
             LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-2, -2);
             if (cellW >= 96) vp.leftMargin = Ui.dp(context, 4);
@@ -324,21 +325,21 @@ final class InfoWidgets {
             mainRow.setOrientation(LinearLayout.HORIZONTAL);
             mainRow.setGravity(Gravity.CENTER_VERTICAL);
 
-            int badgeDp = Math.max(26, Math.min(36, cellH / 2));
-            int iconDp = Math.max(15, badgeDp * 58 / 100);
+            int badgeDp = clamp(cellH * 46 / 100, 24, 56);
+            int iconDp = Math.max(14, badgeDp * 58 / 100);
             if (item.iconRes != 0) {
                 View badge = iconBadge(context, item.iconRes, badgeDp, iconDp, accent, palette, night);
                 LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(Ui.dp(context, badgeDp), Ui.dp(context, badgeDp));
-                bp.rightMargin = Ui.dp(context, 10);
+                bp.rightMargin = Ui.dp(context, clamp(cellH / 8, 8, 16));
                 mainRow.addView(badge, bp);
             }
 
             LinearLayout labels = new LinearLayout(context);
             labels.setOrientation(LinearLayout.VERTICAL);
-            int labelSp = Math.max(12, Math.min(15, cellH / 5));
+            int labelSp = clamp(Math.min(cellH * 22 / 100, cellW / 14), 12, 26);
             labels.addView(singleLineText(context, item.label, labelSp, palette.textMuted, false, false));
             if (item.subValue != null && !item.subValue.isEmpty() && cellH >= 64) {
-                TextView sub = singleLineText(context, item.subValue, Math.max(11, labelSp - 2),
+                TextView sub = singleLineText(context, item.subValue, clamp(labelSp * 82 / 100, 11, 21),
                         withAlpha(palette.textMuted, 0xCC), false, false);
                 LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
                 sp.topMargin = Ui.dp(context, 1);
@@ -346,8 +347,9 @@ final class InfoWidgets {
             }
             mainRow.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            int valueSp = Math.max(18, Math.min(28, cellH / 3));
+            int valueSp = clamp(Math.min(cellH * 40 / 100, cellW / 6), 18, 52);
             TextView value = singleLineText(context, item.value, valueSp, palette.text, true, true);
+            fitTextWidth(context, value, Math.max(48, innerW * 45 / 100));
             LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-2, -2);
             vp.leftMargin = Ui.dp(context, 8);
             mainRow.addView(value, vp);
@@ -356,30 +358,34 @@ final class InfoWidgets {
             if (hasBar) {
                 View bar = progressBar(context, item.progress, barHeight, trackColor, accent);
                 LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, barHeight);
-                bp.topMargin = Ui.dp(context, 7);
+                bp.topMargin = Ui.dp(context, clamp(cellH / 12, 6, 12));
                 cell.addView(bar, bp);
             }
         } else {
-            // Balanced vertical card/cell: icon + label header, prominent tabular value, optional sublabel & bar.
+            // Balanced vertical card/cell: scales smoothly with available width and height.
             int minSide = Math.min(cellW, cellH);
-            int labelSp = Math.max(11, Math.min(14, minSide / 7));
-            int valueSp = denseVertical ? Math.max(15, Math.min(20, minSide / 4 + 2))
-                    : Math.max(16, Math.min(30, minSide / 3 - 2));
-            boolean showBadge = !compact && !denseVertical && minSide >= 96 && item.iconRes != 0;
+            int labelSp = clamp(Math.min(cellH * 14 / 100, cellW * 13 / 100), 11, 26);
+            int valueByH = denseVertical ? cellH * 23 / 100
+                    : (hasSub && hasBar) ? cellH * 28 / 100
+                    : (hasSub || hasBar) ? cellH * 33 / 100
+                    : cellH * 40 / 100;
+            int valueByW = item.value.length() >= 6 ? cellW * 22 / 100 : cellW * 28 / 100;
+            int valueSp = clamp(Math.min(valueByH, valueByW), 15, 64);
+            boolean showBadge = !compact && !denseVertical && minSide >= 92 && item.iconRes != 0;
 
             LinearLayout header = new LinearLayout(context);
             header.setOrientation(LinearLayout.HORIZONTAL);
             header.setGravity(Gravity.CENTER);
             if (item.iconRes != 0) {
                 if (showBadge) {
-                    int badgeDp = Math.max(22, Math.min(28, minSide / 4));
+                    int badgeDp = clamp(minSide * 24 / 100, 22, 48);
                     int iconDp = Math.max(13, badgeDp * 58 / 100);
                     View badge = iconBadge(context, item.iconRes, badgeDp, iconDp, accent, palette, night);
                     LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(context, badgeDp), Ui.dp(context, badgeDp));
-                    ip.rightMargin = Ui.dp(context, 6);
+                    ip.rightMargin = Ui.dp(context, clamp(badgeDp / 4, 6, 10));
                     header.addView(badge, ip);
                 } else {
-                    int iconDp = Math.max(13, Math.min(18, minSide / 5));
+                    int iconDp = clamp(minSide * 18 / 100, 13, 24);
                     ImageView icon = new ImageView(context);
                     icon.setImageResource(item.iconRes);
                     icon.setImageTintList(ColorStateList.valueOf(accent));
@@ -392,23 +398,25 @@ final class InfoWidgets {
             cell.addView(header, new LinearLayout.LayoutParams(-2, -2));
 
             TextView value = singleLineText(context, item.value, valueSp, palette.text, true, true);
+            fitTextWidth(context, value, innerW);
             LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-2, -2);
-            vp.topMargin = Ui.dp(context, compact || denseVertical ? 1 : 4);
+            vp.topMargin = Ui.dp(context, compact || denseVertical ? 1 : clamp(cellH / 28, 3, 10));
             cell.addView(value, vp);
 
             if (hasSub) {
-                TextView sub = singleLineText(context, item.subValue, Math.max(10, labelSp - 1),
+                TextView sub = singleLineText(context, item.subValue, clamp(labelSp * 86 / 100, 10, 22),
                         palette.textMuted, false, false);
+                fitTextWidth(context, sub, innerW);
                 LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-                sp.topMargin = Ui.dp(context, denseVertical ? 1 : 2);
+                sp.topMargin = Ui.dp(context, denseVertical ? 1 : clamp(cellH / 40, 2, 6));
                 cell.addView(sub, sp);
             }
 
             if (hasBar) {
                 View bar = progressBar(context, item.progress, barHeight, trackColor, accent);
                 LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, barHeight);
-                bp.topMargin = Ui.dp(context, compact || denseVertical ? 3 : 7);
-                int barInset = Ui.dp(context, compact ? 2 : 6);
+                bp.topMargin = Ui.dp(context, compact || denseVertical ? 3 : clamp(cellH / 18, 6, 14));
+                int barInset = Ui.dp(context, compact ? 2 : clamp(cellW / 24, 4, 14));
                 bp.leftMargin = barInset;
                 bp.rightMargin = barInset;
                 cell.addView(bar, bp);
@@ -537,32 +545,35 @@ final class InfoWidgets {
         int[] dims = effectiveSizeDp(context, placement);
         int widthDp = dims[0];
         int heightDp = dims[1];
-        boolean compact = heightDp < 120;
+        boolean compact = heightDp < 126;
+        boolean showFooter = showSession && !compact;
 
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_VERTICAL);
         root.setBackground(AtlasTheme.cardDrawable(context, surface, 24, palette));
-        int padH = Ui.dp(context, widthDp < 180 ? 12 : 16);
-        int padV = Ui.dp(context, compact ? 9 : 13);
-        root.setPadding(padH, padV, padH, padV);
+        int padHDp = clamp(widthDp / 16, 12, 26);
+        int padVDp = clamp(heightDp / 15, 7, 20);
+        root.setPadding(Ui.dp(context, padHDp), Ui.dp(context, padVDp), Ui.dp(context, padHDp), Ui.dp(context, padVDp));
+        int innerW = Math.max(64, widthDp - padHDp * 2);
+        int rowGapDp = clamp(heightDp / 26, 4, 14);
 
         // Top row: icon badge + title + status pill.
         LinearLayout top = new LinearLayout(context);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
 
-        int badgeDp = compact ? 22 : 26;
-        int iconDp = compact ? 13 : 15;
+        int badgeDp = clamp(heightDp / 6, 20, 42);
+        int iconDp = Math.max(12, badgeDp * 58 / 100);
         View badge = iconBadge(context, R.drawable.ic_engine_hours, badgeDp, iconDp, palette.accent, palette, night);
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(context, badgeDp), Ui.dp(context, badgeDp));
-        ip.rightMargin = Ui.dp(context, 8);
+        ip.rightMargin = Ui.dp(context, clamp(badgeDp / 3, 7, 12));
         top.addView(badge, ip);
 
+        int titleSp = clamp(Math.min(heightDp / 10, widthDp / 19), 12, 24);
         String titleText = primaryMode == 0
                 ? (widthDp < 230 ? "Моточасы" : "Моточасы ТО")
                 : (widthDp < 230 ? "Всего" : "Моточасы всего");
-        TextView title = singleLineText(context, titleText,
-                compact ? 12 : 14, palette.textMuted, false, false);
+        TextView title = singleLineText(context, titleText, titleSp, palette.textMuted, false, false);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
 
         int statusDotColor = eh.running ? themedSemantic(COLOR_OK, night)
@@ -571,7 +582,8 @@ final class InfoWidgets {
                 ? (eh.lastRpm != null ? Math.round(eh.lastRpm) + " об/м" : "Работает")
                 : (!adbEnabled ? "ADB выкл"
                 : snapshot != null && snapshot.adbConnected ? "Стоп" : "Нет ADB");
-        View pill = statusPill(context, stateText, statusDotColor, eh.running, palette, night);
+        int pillSp = clamp(Math.min(heightDp / 12, widthDp / 23), 11, 18);
+        View pill = statusPill(context, stateText, pillSp, statusDotColor, eh.running, palette, night);
         LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(-2, -2);
         pillParams.leftMargin = Ui.dp(context, 6);
         top.addView(pill, pillParams);
@@ -584,21 +596,24 @@ final class InfoWidgets {
         String mainText = primaryMode == 0
                 ? EngineHoursTracker.formatHoursDecimal(eh.serviceSeconds)
                 : EngineHoursTracker.formatHoursDecimal(eh.totalSeconds);
-        int mainSp = compact ? (widthDp < 180 ? 22 : 26) : (widthDp < 200 ? 28 : 34);
+        int mainByH = showFooter ? heightDp * 22 / 100 : heightDp * 30 / 100;
+        int mainSp = clamp(Math.min(mainByH, widthDp / 6), 20, 68);
         TextView big = singleLineText(context, mainText, mainSp, palette.text, true, true);
+        fitTextWidth(context, big, Math.max(60, innerW * 64 / 100));
         mid.addView(big, new LinearLayout.LayoutParams(0, -2, 1f));
 
         String rightText = primaryMode == 0
                 ? "из " + eh.serviceIntervalHours + " ч"
                 : "ТО: " + EngineHoursTracker.formatHoursDecimal(eh.serviceSeconds);
-        TextView right = singleLineText(context, rightText, compact ? 12 : 13, palette.textMuted, false, true);
+        int rightSp = clamp(Math.min(heightDp / 11, widthDp / 20), 12, 24);
+        TextView right = singleLineText(context, rightText, rightSp, palette.textMuted, false, true);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
         rp.leftMargin = Ui.dp(context, 8);
-        rp.bottomMargin = Ui.dp(context, compact ? 2 : 4);
+        rp.bottomMargin = Ui.dp(context, compact ? 2 : clamp(heightDp / 40, 2, 7));
         mid.addView(right, rp);
 
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
-        mp.topMargin = Ui.dp(context, compact ? 4 : 8);
+        mp.topMargin = Ui.dp(context, rowGapDp);
         root.addView(mid, mp);
 
         if (showBar) {
@@ -606,20 +621,22 @@ final class InfoWidgets {
             int fillColor = eh.serviceOverdue() ? themedSemantic(COLOR_OVERDUE, night)
                     : pct >= 85 ? themedSemantic(COLOR_WARN, night)
                     : palette.accent;
-            int barHeight = Ui.dp(context, compact ? 5 : 6);
+            int barHeight = Ui.dp(context, compact ? 5 : clamp(heightDp / 24, 5, 10));
             int trackColor = withAlpha(palette.text, night ? 0x26 : 0x1A);
             View bar = progressBar(context, pct, barHeight, trackColor, fillColor);
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, barHeight);
-            bp.topMargin = Ui.dp(context, compact ? 5 : 9);
+            bp.topMargin = Ui.dp(context, rowGapDp);
             root.addView(bar, bp);
         }
 
-        if (showSession && !compact) {
+        if (showFooter) {
             String footerText = "Всего: " + EngineHoursTracker.formatHoursDecimal(eh.totalSeconds)
                     + "  ·  Поездка: " + EngineHoursTracker.formatDuration(eh.sessionSeconds);
-            TextView footer = singleLineText(context, footerText, 12, palette.textMuted, false, true);
+            int footerSp = clamp(Math.min(heightDp / 12, widthDp / 22), 11, 22);
+            TextView footer = singleLineText(context, footerText, footerSp, palette.textMuted, false, true);
+            fitTextWidth(context, footer, innerW);
             LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
-            fp.topMargin = Ui.dp(context, 9);
+            fp.topMargin = Ui.dp(context, rowGapDp);
             root.addView(footer, fp);
         }
         root.setContentDescription("Моточасы: " + mainText);
@@ -650,25 +667,46 @@ final class InfoWidgets {
         return badge;
     }
 
-    private static View statusPill(Context context, String label, int dotColor, boolean active,
+    private static View statusPill(Context context, String label, int textSp, int dotColor, boolean active,
                                    AtlasTheme.Palette palette, boolean night) {
         LinearLayout pill = new LinearLayout(context);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
         int pillBg = active ? withAlpha(dotColor, night ? 0x2B : 0x1F)
                 : withAlpha(palette.text, night ? 0x18 : 0x10);
-        pill.setBackground(Ui.rounded(pillBg, Ui.dp(context, 12)));
-        pill.setPadding(Ui.dp(context, 8), Ui.dp(context, 3), Ui.dp(context, 8), Ui.dp(context, 3));
+        int padH = clamp(textSp * 7 / 10, 7, 12);
+        int padV = clamp(textSp / 4, 3, 6);
+        pill.setBackground(Ui.rounded(pillBg, Ui.dp(context, padH + 6)));
+        pill.setPadding(Ui.dp(context, padH), Ui.dp(context, padV), Ui.dp(context, padH), Ui.dp(context, padV));
 
+        int dotDp = clamp(textSp * 6 / 10, 6, 10);
         View dot = new View(context);
-        dot.setBackground(Ui.rounded(dotColor, Ui.dp(context, 4)));
-        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(Ui.dp(context, 7), Ui.dp(context, 7));
+        dot.setBackground(Ui.rounded(dotColor, Ui.dp(context, dotDp) / 2f));
+        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(Ui.dp(context, dotDp), Ui.dp(context, dotDp));
         dp.rightMargin = Ui.dp(context, 5);
         pill.addView(dot, dp);
 
         int textColor = active ? palette.text : palette.textMuted;
-        pill.addView(singleLineText(context, label, 11, textColor, active, true));
+        pill.addView(singleLineText(context, label, textSp, textColor, active, true));
         return pill;
+    }
+
+    /** Shrinks text size only when the measured string exceeds {@code maxWidthDp}, keeping it crisp and unclipped. */
+    private static void fitTextWidth(Context context, TextView view, int maxWidthDp) {
+        CharSequence text = view.getText();
+        if (text == null || text.length() == 0 || maxWidthDp <= 0) return;
+        float maxPx = Ui.dp(context, maxWidthDp);
+        float measured = view.getPaint().measureText(text.toString());
+        if (measured > maxPx && measured > 0f) {
+            float scale = maxPx / measured;
+            float minPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 10f,
+                    context.getResources().getDisplayMetrics());
+            view.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.max(minPx, view.getTextSize() * scale));
+        }
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     private static View progressBar(Context context, int percent, int heightPx, int trackColor, int fillColor) {
