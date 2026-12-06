@@ -1,5 +1,6 @@
 package com.mmwtl.atlaslauncher;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -81,6 +82,10 @@ public class TelemetryCoreTest {
         assertEquals(4, InfoWidgets.chooseColumns(4, 384, 96));
         assertEquals(2, InfoWidgets.chooseColumns(4, 240, 240));
         assertEquals(1, InfoWidgets.chooseColumns(3, 96, 288));
+        assertArrayEquals(new int[]{3, 2}, InfoWidgets.distributeRows(5, 3));
+        assertArrayEquals(new int[]{4, 3}, InfoWidgets.distributeRows(7, 4));
+        assertArrayEquals(new int[]{4, 3, 3}, InfoWidgets.distributeRows(10, 4));
+        assertArrayEquals(new int[]{4, 4, 4}, InfoWidgets.distributeRows(12, 4));
         assertEquals("+21°", InfoWidgets.formatTemp(21.4));
         assertEquals("-4°", InfoWidgets.formatTemp(-4.2));
         assertEquals("—", InfoWidgets.formatTemp(null));
