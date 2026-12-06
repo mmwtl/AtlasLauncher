@@ -53,7 +53,9 @@ final class TelemetryHub {
     static final int NEED_VHAL_GEAR = 1 << 6;
     static final int NEED_DRIVE_MODE = 1 << 7;
     static final int NEED_GNSS = 1 << 8;
-    static final int NEED_VHAL_ANY = NEED_VHAL_RPM | NEED_VHAL_SPEED | NEED_VHAL_COOLANT | NEED_VHAL_OIL | NEED_VHAL_GEAR;
+    static final int NEED_ENGINE_HOURS = 1 << 9;
+    static final int NEED_VHAL_LIVE = NEED_VHAL_RPM | NEED_VHAL_SPEED | NEED_VHAL_COOLANT | NEED_VHAL_OIL | NEED_VHAL_GEAR;
+    static final int NEED_VHAL_ANY = NEED_VHAL_LIVE | NEED_ENGINE_HOURS;
 
     // Verified ECarX / GInputBridge sensor IDs (from AtlasClimateWidget & AtlasAppWidget).
     static final int SENSOR_TEMPERATURE_AMBIENT = 1_051_392;
@@ -86,7 +88,8 @@ final class TelemetryHub {
     static final String KEY_CAR_DIRECT = "telemetry_car_direct";
 
     static final int DEFAULT_ADB_POLL_MS = 2_000;
-    private static final long BACKGROUND_VHAL_POLL_MS = 5_000L;
+    /** Low-cadence VHAL poll used when only engine hours are needed (desktop or background). */
+    static final long ENGINE_HOURS_POLL_MS = 30_000L;
     private static final long SYSTEM_POLL_MS = 2_000L;
     private static final long GIB_REFRESH_MS = 60_000L;
     private static final long DIRECT_SENSOR_POLL_MS = 5_000L;
@@ -192,10 +195,7 @@ final class TelemetryHub {
                 return;
             }
             pollVhalOnce(demand);
-            long interval = desktopVisible && (desktopDemand & NEED_VHAL_ANY) != 0
-                    ? Math.max(1_000L, prefs.getInt(KEY_ADB_POLL_MS, DEFAULT_ADB_POLL_MS))
-                    : BACKGROUND_VHAL_POLL_MS;
-            worker.postDelayed(this, interval);
+            worker.postDelayed(this, vhalPollIntervalMs(demand));
         }
     };
 
@@ -339,7 +339,8 @@ final class TelemetryHub {
 
     Snapshot snapshot() {
         long now = SystemClock.elapsedRealtime();
-        boolean vhalFresh = vhalAt > 0 && now - vhalAt <= VHAL_STALE_MS;
+        long staleMs = Math.max(VHAL_STALE_MS, vhalPollIntervalMs(effectiveDemand()) * 2L + 10_000L);
+        boolean vhalFresh = vhalAt > 0 && now - vhalAt <= staleMs;
         float mult = fuelMultiplier(prefs);
         float offset = fuelOffset(prefs);
         Double freshFuelPct = isFresh(fuelAt, now) ? fuelPercent : null;
@@ -382,9 +383,16 @@ final class TelemetryHub {
     private int effectiveDemand() {
         int demand = desktopVisible ? desktopDemand : 0;
         if (backgroundEngineHours && prefs.getBoolean(KEY_ADB_ENABLED, false)) {
-            demand |= NEED_VHAL_RPM;
+            demand |= NEED_ENGINE_HOURS;
         }
         return demand;
+    }
+
+    private long vhalPollIntervalMs(int demand) {
+        if (desktopVisible && (demand & NEED_VHAL_LIVE) != 0) {
+            return Math.max(1_000L, prefs.getInt(KEY_ADB_POLL_MS, DEFAULT_ADB_POLL_MS));
+        }
+        return ENGINE_HOURS_POLL_MS;
     }
 
     private void reconcile() {
@@ -565,7 +573,8 @@ final class TelemetryHub {
 
     private void pollVhalOnce(int demand) {
         List<Integer> props = new ArrayList<>();
-        if ((demand & NEED_VHAL_RPM) != 0) {
+        boolean wantRpm = (demand & (NEED_VHAL_RPM | NEED_ENGINE_HOURS)) != 0;
+        if (wantRpm) {
             props.add(VhalTelemetry.PROP_G636_ENGINE_RPM);
             props.add(VhalTelemetry.PROP_ENGINE_RPM);
         }
@@ -588,7 +597,7 @@ final class TelemetryHub {
             adbConnected = true;
             adbStatus = "Подключено";
             vhalAt = now;
-            if ((demand & NEED_VHAL_RPM) != 0) {
+            if (wantRpm) {
                 Double rpmVal = VhalTelemetry.resolveRpm(parsed);
                 rpm = rpmVal;
                 if (engineHours.onRpmSample(rpmVal, now)) {
@@ -610,7 +619,7 @@ final class TelemetryHub {
         } catch (IOException error) {
             adbConnected = false;
             adbStatus = "Нет связи";
-            if ((demand & NEED_VHAL_RPM) != 0 && engineHours.onRpmSample(null, now)) {
+            if (wantRpm && engineHours.onRpmSample(null, now)) {
                 engineHours.save(prefs);
             }
             Log.d(TAG, "VHAL ADB poll failed: " + error.getMessage());

@@ -21,8 +21,8 @@ final class EngineHoursTracker {
     static final int MAX_SERVICE_INTERVAL_HOURS = 500;
     /** RPM at or above this threshold counts as a running engine (starter cranking on G636 is ~300 rpm). */
     static final double RPM_RUNNING_THRESHOLD = 400.0;
-    /** Maximum elapsed step credited from a single sample pair, guarding against sleep/gaps. */
-    static final long MAX_STEP_MS = 15_000L;
+    /** Maximum elapsed step credited from a single sample pair (covers 30 s polling + 1 missed sample). */
+    static final long MAX_STEP_MS = 75_000L;
     /** Stop duration after which the next engine start begins a fresh trip session. */
     static final long SESSION_RESET_STOP_MS = 5 * 60_000L;
     private static final long PERSIST_INTERVAL_MS = 30_000L;

@@ -127,9 +127,8 @@ final class InfoWidgets {
         if (metricEnabled(prefs, widgetId, 4) || metricEnabled(prefs, widgetId, 5)) {
             mask |= TelemetryHub.NEED_SYSTEM_METRICS;
         }
-        if (metricEnabled(prefs, widgetId, 6) || metricEnabled(prefs, widgetId, 11)) {
-            mask |= TelemetryHub.NEED_VHAL_RPM;
-        }
+        if (metricEnabled(prefs, widgetId, 6)) mask |= TelemetryHub.NEED_VHAL_RPM;
+        if (metricEnabled(prefs, widgetId, 11)) mask |= TelemetryHub.NEED_ENGINE_HOURS;
         if (metricEnabled(prefs, widgetId, 7)) mask |= TelemetryHub.NEED_VHAL_SPEED;
         if (metricEnabled(prefs, widgetId, 8)) mask |= TelemetryHub.NEED_VHAL_COOLANT;
         if (metricEnabled(prefs, widgetId, 9)) mask |= TelemetryHub.NEED_VHAL_GEAR;
@@ -425,7 +424,7 @@ final class InfoWidgets {
         int dotColor = eh.running ? themedSemantic(COLOR_OK, night)
                 : (!adbEnabled ? palette.textMuted : themedSemantic(COLOR_WARN, night));
         String state = eh.running
-                ? (eh.lastRpm != null ? Math.round(eh.lastRpm) + " об/мин" : "Работает")
+                ? "Работает"
                 : (!adbEnabled ? "ADB выкл"
                 : snapshot != null && snapshot.adbConnected ? "Стоп" : "Нет ADB");
 

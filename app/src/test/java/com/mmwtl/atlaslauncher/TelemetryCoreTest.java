@@ -19,21 +19,22 @@ public class TelemetryCoreTest {
         assertFalse(tracker.snapshot().running);
         assertEquals(3600L, tracker.snapshot().totalSeconds);
 
-        // Engine starts and runs for 5 seconds.
+        // Engine starts and runs for 5 seconds at fast cadence, then 30 seconds at low cadence.
         tracker.onRpmSample(850.0, 10_000L);
         assertTrue(tracker.snapshot().running);
         tracker.onRpmSample(900.0, 12_500L);
         tracker.onRpmSample(800.0, 15_000L);
-        assertEquals(3605L, tracker.snapshot().totalSeconds);
-        assertEquals(1805L, tracker.snapshot().serviceSeconds);
-        assertEquals(5L, tracker.snapshot().sessionSeconds);
+        tracker.onRpmSample(810.0, 45_000L);
+        assertEquals(3635L, tracker.snapshot().totalSeconds);
+        assertEquals(1835L, tracker.snapshot().serviceSeconds);
+        assertEquals(35L, tracker.snapshot().sessionSeconds);
 
         // Huge gap (e.g. head unit slept for 2 hours) must not inflate counters.
-        tracker.onRpmSample(820.0, 15_000L + 7_200_000L);
-        assertEquals(3605L, tracker.snapshot().totalSeconds);
+        tracker.onRpmSample(820.0, 45_000L + 7_200_000L);
+        assertEquals(3635L, tracker.snapshot().totalSeconds);
 
         // Stopping and restarting after > 5 minutes starts a fresh trip session.
-        long stopAt = 15_000L + 7_202_000L;
+        long stopAt = 45_000L + 7_202_000L;
         tracker.onRpmSample(0.0, stopAt);
         assertFalse(tracker.snapshot().running);
         tracker.onRpmSample(800.0, stopAt + EngineHoursTracker.SESSION_RESET_STOP_MS + 1_000L);

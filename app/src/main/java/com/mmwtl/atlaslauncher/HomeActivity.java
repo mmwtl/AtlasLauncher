@@ -3353,7 +3353,7 @@ public final class HomeActivity extends Activity {
             if (isBuiltIn(placement.id, INFO_WIDGET_ID)) {
                 demand |= InfoWidgets.demandForInfoWidget(prefs, placement.id);
             } else if (isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID)) {
-                demand |= TelemetryHub.NEED_VHAL_RPM;
+                demand |= TelemetryHub.NEED_ENGINE_HOURS;
             }
         }
         TelemetryHub.get(this).setDesktopVisible(true, demand);
