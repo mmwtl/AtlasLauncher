@@ -4,17 +4,16 @@ import android.appwidget.AppWidgetHostView;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -24,7 +23,18 @@ import java.util.List;
 /**
  * Built-in informational telemetry panel ({@link HomeActivity#INFO_WIDGET_ID}) and engine-hours
  * card ({@link HomeActivity#ENGINE_HOURS_WIDGET_ID}). Both follow the active {@link AtlasTheme}
- * palette, card stroke, and widget opacity, adapting cleanly across single, split, and joined layouts.
+ * palette, card stroke, and widget opacity.
+ *
+ * <p>Every metric uses one layout: a muted label, a large left-aligned value with a smaller unit,
+ * and optional footer lines (bar with caption). One type scale ({@link Type}) is chosen per widget
+ * from its size only, so values in neighbouring cells share size and baselines and do not jump
+ * when telemetry arrives. Colour is used only for warning states.</p>
+ *
+ * <p>Встроенная инфопанель и карточка моточасов. Каждый показатель: приглушённая подпись,
+ * крупное значение по левому краю с мелкой единицей и необязательные нижние строки (шкала с
+ * подписью). Размеры шрифтов выбираются один раз на виджет только по его размеру, поэтому
+ * значения в соседних ячейках совпадают по размеру и линии и не прыгают при поступлении данных.
+ * Цвет используется только для предупреждений.</p>
  */
 final class InfoWidgets {
     // Info panel metric toggle keys (multi-instance via BuiltInWidgets.key).
@@ -81,6 +91,13 @@ final class InfoWidgets {
     private static final int COLOR_WARN = 0xFFD9944A;
     private static final int COLOR_OVERDUE = 0xFFE06666;
     private static final double MAX_RPM_SCALE = 6_500.0;
+
+    private static final int STATUS_NORMAL = 0;
+    private static final int STATUS_WARN = 1;
+    private static final int STATUS_ALERT = 2;
+
+    /** Approximate single-line text height per sp with font padding off. */
+    private static final float LINE = 1.2f;
 
     private InfoWidgets() {
     }
@@ -146,106 +163,94 @@ final class InfoWidgets {
         return root;
     }
 
-    /** Clean 2x2 showcase preview for the widget picker regardless of first-widget user prefs. */
+    /** Clean showcase preview for the widget picker regardless of first-widget user prefs. */
     static View createInfoPreview(Context context, HomeActivity.WidgetPlacement placement) {
         LinearLayout root = new LinearLayout(context);
-        boolean night = isNight(context);
         AtlasTheme.Palette palette = AtlasTheme.palette(context);
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
         int surface = BuiltInWidgets.surface(context, palette.tileOff, prefs, INFO_OPACITY, placement.id);
-        TelemetryHub.Snapshot snap = demoSnapshot();
-        List<MetricItem> items = new ArrayList<>();
-        items.add(new MetricItem("Улица", formatTemp(snap.ambientTempC), null, R.drawable.ic_temperature, -1, palette.accent));
-        items.add(new MetricItem("Топливо", snap.fuel.litersText(), null, R.drawable.ic_fuel, snap.fuel.percent, themedSemantic(COLOR_OK, night)));
-        items.add(new MetricItem("CPU", snap.cpuPercent + "%", null, R.drawable.ic_cpu, snap.cpuPercent, palette.accent));
-        items.add(new MetricItem("RAM", snap.ramPercent + "%", null, R.drawable.ic_cpu, snap.ramPercent, palette.accent));
-        renderMetricsGrid(context, root, items, placement.width, placement.height, true, true, surface, palette, night);
+        boolean[] enabled = new boolean[INFO_METRIC_KEYS.length];
+        enabled[0] = enabled[2] = enabled[4] = enabled[5] = true;
+        renderGrid(context, root, buildMetrics(enabled, true, demoSnapshot()),
+                placement.width, placement.height, true, surface, palette, isNight(context));
         return root;
     }
 
     static void updateInfo(Context context, View hostView, HomeActivity.WidgetPlacement placement,
                            TelemetryHub.Snapshot snapshot) {
         LinearLayout root = (LinearLayout) hostView;
-        root.removeAllViews();
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
-        boolean joinedPref = prefs.getBoolean(BuiltInWidgets.key(INFO_JOINED, placement.id), true);
+        boolean joined = prefs.getBoolean(BuiltInWidgets.key(INFO_JOINED, placement.id), true);
         boolean showBars = prefs.getBoolean(BuiltInWidgets.key(INFO_SHOW_BARS, placement.id), true);
-        boolean night = isNight(context);
         AtlasTheme.Palette palette = AtlasTheme.palette(context);
         int surface = BuiltInWidgets.surface(context, palette.tileOff, prefs, INFO_OPACITY, placement.id);
-
-        List<MetricItem> items = buildMetrics(prefs, placement.id, snapshot, palette, night);
-        if (items.isEmpty()) return;
+        boolean[] enabled = new boolean[INFO_METRIC_KEYS.length];
+        for (int i = 0; i < enabled.length; i++) enabled[i] = metricEnabled(prefs, placement.id, i);
 
         int[] dims = effectiveSizeDp(context, placement);
-        renderMetricsGrid(context, root, items, dims[0], dims[1], joinedPref, showBars, surface, palette, night);
+        renderGrid(context, root, buildMetrics(enabled, showBars, snapshot), dims[0], dims[1],
+                joined, surface, palette, isNight(context));
     }
 
-    private static void renderMetricsGrid(Context context, LinearLayout root, List<MetricItem> items,
-                                          int widthDp, int heightDp, boolean joinedPref, boolean showBars,
-                                          int surface, AtlasTheme.Palette palette, boolean night) {
+    /**
+     * Lays metrics out in equal columns; all cells share one {@link Type} and the same reserved
+     * footer lines, so labels and values line up across rows and columns.
+     */
+    private static void renderGrid(Context context, LinearLayout root, List<MetricItem> items,
+                                   int widthDp, int heightDp, boolean joinedPref, int surface,
+                                   AtlasTheme.Palette palette, boolean night) {
         root.removeAllViews();
-        // A single metric is always rendered as one standalone card without inner dividers.
-        boolean single = items.size() == 1;
-        boolean joined = !single && joinedPref;
+        if (items.isEmpty()) return;
+        // A single metric is always one card; several follow the "joined card" preference.
+        boolean joined = items.size() == 1 || joinedPref;
         int columns = chooseColumns(items.size(), widthDp, heightDp);
         int rows = (items.size() + columns - 1) / columns;
-
+        int minSide = Math.min(widthDp, heightDp);
+        int padH = joined ? clamp(minSide / 10, 12, 22) : 0;
+        int padV = joined ? clamp(minSide / 12, 10, 18) : 0;
         root.setOrientation(LinearLayout.VERTICAL);
-        int padDp = joined ? Math.max(4, Math.min(12, Math.min(widthDp, heightDp) / 20)) : 0;
-        if (joined) {
-            root.setBackground(AtlasTheme.cardDrawable(context, surface, 24, palette));
-            int pad = Ui.dp(context, padDp);
-            root.setPadding(pad, pad, pad, pad);
-        } else {
-            root.setBackground(null);
-            root.setPadding(0, 0, 0, 0);
-        }
+        root.setBackground(joined ? AtlasTheme.cardDrawable(context, surface, 24, palette) : null);
+        root.setPadding(Ui.dp(context, padH), Ui.dp(context, padV), Ui.dp(context, padH), Ui.dp(context, padV));
 
-        int gapDp = (!joined && heightDp / Math.max(1, rows) < 48) ? 4 : 6;
-        int gapPx = Ui.dp(context, gapDp);
-        int dividerColor = withAlpha(palette.text, night ? 0x20 : 0x16);
-        int innerW = Math.max(32, widthDp - padDp * 2);
-        int innerH = Math.max(24, heightDp - padDp * 2);
-        int cellH = Math.max(20, (innerH - (!joined ? gapDp * (rows - 1) : 0)) / Math.max(1, rows));
+        int innerW = Math.max(32, widthDp - padH * 2);
+        int innerH = Math.max(24, heightDp - padV * 2);
+        int colGap = joined ? clamp(innerW / 16, 10, 24) : 6;
+        int rowGap = joined ? clamp(innerH / (rows * 6), 4, 16) : 6;
+        int cellW = Math.max(24, (innerW - colGap * (columns - 1)) / columns);
+        int cellH = Math.max(20, (innerH - rowGap * (rows - 1)) / rows);
+        int cellPadH = joined ? 0 : clamp(cellW / 10, 10, 16);
+        int cellPadV = joined ? 0 : clamp(cellH / 10, 6, 14);
+        int contentW = Math.max(16, cellW - cellPadH * 2);
+        int contentH = Math.max(16, cellH - cellPadV * 2);
+
+        boolean anyFooter = false;
+        for (MetricItem item : items) anyFooter |= item.footerSlot;
+        Type type = fitType(context, contentW, contentH, anyFooter ? 1 : 0, "888", "км",
+                items.size() == 1 ? 72 : 56);
 
         for (int r = 0; r < rows; r++) {
-            int rowStart = r * columns;
-            int rowCount = Math.min(columns, items.size() - rowStart);
-            if (joined && r > 0) {
-                View hDiv = new View(context);
-                hDiv.setBackgroundColor(dividerColor);
-                LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(context, 1)));
-                int divMargin = cellH < 48 ? 2 : 3;
-                dp.setMargins(Ui.dp(context, 8), Ui.dp(context, divMargin), Ui.dp(context, 8), Ui.dp(context, divMargin));
-                root.addView(hDiv, dp);
-            }
             LinearLayout row = new LinearLayout(context);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-
-            int cellW = Math.max(32, (innerW - (!joined ? gapDp * (rowCount - 1) : 0)) / Math.max(1, rowCount));
-
-            for (int c = 0; c < rowCount; c++) {
-                if (joined && c > 0) {
-                    View vDiv = new View(context);
-                    vDiv.setBackgroundColor(dividerColor);
-                    LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(Math.max(1, Ui.dp(context, 1)), -1);
-                    dp.setMargins(Ui.dp(context, 3), Ui.dp(context, cellH < 48 ? 4 : 10), Ui.dp(context, 3), Ui.dp(context, cellH < 48 ? 4 : 10));
-                    row.addView(vDiv, dp);
+            for (int c = 0; c < columns; c++) {
+                int index = r * columns + c;
+                View cell;
+                if (index < items.size()) {
+                    cell = metricCell(context, items.get(index), type, type.footerLines,
+                            contentW, null, palette, night);
+                    if (!joined) {
+                        cell.setBackground(AtlasTheme.cardDrawable(context, surface, clamp(cellH / 3, 12, 24), palette));
+                        cell.setPadding(Ui.dp(context, cellPadH), Ui.dp(context, cellPadV),
+                                Ui.dp(context, cellPadH), Ui.dp(context, cellPadV));
+                    }
+                } else {
+                    cell = new View(context); // keeps column widths in a short last row
                 }
-                MetricItem item = items.get(rowStart + c);
-                View cell = buildMetricCell(context, item, cellW, cellH, joined, surface, showBars, palette, night);
                 LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, 1f);
-                if (!joined && c > 0) {
-                    cp.leftMargin = gapPx;
-                }
+                if (c > 0) cp.leftMargin = Ui.dp(context, colGap);
                 row.addView(cell, cp);
             }
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, 0, 1f);
-            if (!joined && r > 0) {
-                rp.topMargin = gapPx;
-            }
+            if (r > 0) rp.topMargin = Ui.dp(context, rowGap);
             root.addView(row, rp);
         }
     }
@@ -269,251 +274,80 @@ final class InfoWidgets {
         return widthDp >= heightDp ? 3 : 2;
     }
 
-    private static View buildMetricCell(Context context, MetricItem item, int cellW, int cellH,
-                                        boolean joined, int surface, boolean showBars,
-                                        AtlasTheme.Palette palette, boolean night) {
-        LinearLayout cell = new LinearLayout(context);
-        cell.setOrientation(LinearLayout.VERTICAL);
-        cell.setGravity(Gravity.CENTER);
-        if (!joined) {
-            int radiusDp = Math.max(12, Math.min(24, cellH / 2));
-            cell.setBackground(AtlasTheme.cardDrawable(context, surface, radiusDp, palette));
-        }
-
-        int accent = item.accentColor != 0 ? item.accentColor : palette.accent;
-        boolean ultraCompact = cellH < 52;
-        boolean wideRow = !ultraCompact && cellW * 10 >= cellH * 17 && cellH < 200 && cellW >= 136;
-        boolean compact = cellH < 72 || cellW < 84;
-        boolean hasSub = item.subValue != null && !item.subValue.isEmpty() && cellH >= 72;
-        boolean hasBar = showBars && item.progress >= 0 && cellH >= 62;
-        boolean denseVertical = !ultraCompact && !wideRow && hasSub && hasBar && cellH < 96;
-        int padHDp = ultraCompact ? 6 : wideRow ? clamp(cellW / 18, 12, 24) : clamp(cellW / 12, 6, 20);
-        int padVDp = ultraCompact || denseVertical ? 2 : clamp(cellH / 12, 4, 18);
-        cell.setPadding(Ui.dp(context, padHDp), Ui.dp(context, padVDp), Ui.dp(context, padHDp), Ui.dp(context, padVDp));
-
-        int barHeight = Ui.dp(context, compact || denseVertical ? 4 : clamp(cellH / 20, 4, 8));
-        int trackColor = withAlpha(palette.text, night ? 0x26 : 0x1A);
-        int innerW = Math.max(24, cellW - padHDp * 2);
-
-        if (ultraCompact) {
-            // Single-line ultra-compact row so values never clip even in dense grids.
-            LinearLayout line = new LinearLayout(context);
-            line.setOrientation(LinearLayout.HORIZONTAL);
-            line.setGravity(Gravity.CENTER_VERTICAL);
-            int iconDp = clamp(cellH / 2, 11, 16);
-            if (item.iconRes != 0) {
-                ImageView icon = new ImageView(context);
-                icon.setImageResource(item.iconRes);
-                icon.setImageTintList(ColorStateList.valueOf(accent));
-                LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(context, iconDp), Ui.dp(context, iconDp));
-                ip.rightMargin = Ui.dp(context, 4);
-                line.addView(icon, ip);
-            }
-            if (cellW >= 96) {
-                line.addView(singleLineText(context, item.label, 10, palette.textMuted, false, false),
-                        new LinearLayout.LayoutParams(0, -2, 1f));
-            }
-            int valSp = clamp(cellH / 3 + 3, 11, 15);
-            TextView value = singleLineText(context, item.value, valSp, palette.text, true, true);
-            LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-2, -2);
-            if (cellW >= 96) vp.leftMargin = Ui.dp(context, 4);
-            line.addView(value, vp);
-            cell.addView(line, new LinearLayout.LayoutParams(cellW >= 96 ? -1 : -2, -2));
-        } else if (wideRow) {
-            // Wide single-row tile: icon badge + label on the left, tabular value on the right.
-            LinearLayout mainRow = new LinearLayout(context);
-            mainRow.setOrientation(LinearLayout.HORIZONTAL);
-            mainRow.setGravity(Gravity.CENTER_VERTICAL);
-
-            int badgeDp = clamp(cellH * 46 / 100, 24, 56);
-            int iconDp = Math.max(14, badgeDp * 58 / 100);
-            if (item.iconRes != 0) {
-                View badge = iconBadge(context, item.iconRes, badgeDp, iconDp, accent, palette, night);
-                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(Ui.dp(context, badgeDp), Ui.dp(context, badgeDp));
-                bp.rightMargin = Ui.dp(context, clamp(cellH / 8, 8, 16));
-                mainRow.addView(badge, bp);
-            }
-
-            LinearLayout labels = new LinearLayout(context);
-            labels.setOrientation(LinearLayout.VERTICAL);
-            int labelSp = clamp(Math.min(cellH * 22 / 100, cellW / 14), 12, 26);
-            labels.addView(singleLineText(context, item.label, labelSp, palette.textMuted, false, false));
-            if (item.subValue != null && !item.subValue.isEmpty() && cellH >= 64) {
-                TextView sub = singleLineText(context, item.subValue, clamp(labelSp * 82 / 100, 11, 21),
-                        withAlpha(palette.textMuted, 0xCC), false, false);
-                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-                sp.topMargin = Ui.dp(context, 1);
-                labels.addView(sub, sp);
-            }
-            mainRow.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
-
-            int valueSp = clamp(Math.min(cellH * 40 / 100, cellW / 6), 18, 52);
-            TextView value = singleLineText(context, item.value, valueSp, palette.text, true, true);
-            fitTextWidth(context, value, Math.max(48, innerW * 45 / 100));
-            LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-2, -2);
-            vp.leftMargin = Ui.dp(context, 8);
-            mainRow.addView(value, vp);
-            cell.addView(mainRow, new LinearLayout.LayoutParams(-1, -2));
-
-            if (hasBar) {
-                View bar = progressBar(context, item.progress, barHeight, trackColor, accent);
-                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, barHeight);
-                bp.topMargin = Ui.dp(context, clamp(cellH / 12, 6, 12));
-                cell.addView(bar, bp);
-            }
-        } else {
-            // Balanced vertical card/cell: scales smoothly with available width and height.
-            int minSide = Math.min(cellW, cellH);
-            int labelSp = clamp(Math.min(cellH * 14 / 100, cellW * 13 / 100), 11, 26);
-            int valueByH = denseVertical ? cellH * 23 / 100
-                    : (hasSub && hasBar) ? cellH * 28 / 100
-                    : (hasSub || hasBar) ? cellH * 33 / 100
-                    : cellH * 40 / 100;
-            int valueByW = item.value.length() >= 6 ? cellW * 22 / 100 : cellW * 28 / 100;
-            int valueSp = clamp(Math.min(valueByH, valueByW), 15, 64);
-            boolean showBadge = !compact && !denseVertical && minSide >= 92 && item.iconRes != 0;
-
-            LinearLayout header = new LinearLayout(context);
-            header.setOrientation(LinearLayout.HORIZONTAL);
-            header.setGravity(Gravity.CENTER);
-            if (item.iconRes != 0) {
-                if (showBadge) {
-                    int badgeDp = clamp(minSide * 24 / 100, 22, 48);
-                    int iconDp = Math.max(13, badgeDp * 58 / 100);
-                    View badge = iconBadge(context, item.iconRes, badgeDp, iconDp, accent, palette, night);
-                    LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(context, badgeDp), Ui.dp(context, badgeDp));
-                    ip.rightMargin = Ui.dp(context, clamp(badgeDp / 4, 6, 10));
-                    header.addView(badge, ip);
-                } else {
-                    int iconDp = clamp(minSide * 18 / 100, 13, 24);
-                    ImageView icon = new ImageView(context);
-                    icon.setImageResource(item.iconRes);
-                    icon.setImageTintList(ColorStateList.valueOf(accent));
-                    LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(context, iconDp), Ui.dp(context, iconDp));
-                    ip.rightMargin = Ui.dp(context, 4);
-                    header.addView(icon, ip);
-                }
-            }
-            header.addView(singleLineText(context, item.label, labelSp, palette.textMuted, false, false));
-            cell.addView(header, new LinearLayout.LayoutParams(-2, -2));
-
-            TextView value = singleLineText(context, item.value, valueSp, palette.text, true, true);
-            fitTextWidth(context, value, innerW);
-            LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-2, -2);
-            vp.topMargin = Ui.dp(context, compact || denseVertical ? 1 : clamp(cellH / 28, 3, 10));
-            cell.addView(value, vp);
-
-            if (hasSub) {
-                TextView sub = singleLineText(context, item.subValue, clamp(labelSp * 86 / 100, 10, 22),
-                        palette.textMuted, false, false);
-                fitTextWidth(context, sub, innerW);
-                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-                sp.topMargin = Ui.dp(context, denseVertical ? 1 : clamp(cellH / 40, 2, 6));
-                cell.addView(sub, sp);
-            }
-
-            if (hasBar) {
-                View bar = progressBar(context, item.progress, barHeight, trackColor, accent);
-                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, barHeight);
-                bp.topMargin = Ui.dp(context, compact || denseVertical ? 3 : clamp(cellH / 18, 6, 14));
-                int barInset = Ui.dp(context, compact ? 2 : clamp(cellW / 24, 4, 14));
-                bp.leftMargin = barInset;
-                bp.rightMargin = barInset;
-                cell.addView(bar, bp);
-            }
-        }
-
-        cell.setContentDescription(item.label + ": " + item.value);
-        return cell;
-    }
-
-    private static List<MetricItem> buildMetrics(SharedPreferences prefs, int widgetId,
-                                                 TelemetryHub.Snapshot snap, AtlasTheme.Palette palette,
-                                                 boolean night) {
+    private static List<MetricItem> buildMetrics(boolean[] enabled, boolean showBars, TelemetryHub.Snapshot snap) {
         List<MetricItem> items = new ArrayList<>();
-        int primaryAccent = palette.accent;
-        int softOk = themedSemantic(COLOR_OK, night);
-        int softWarn = themedSemantic(COLOR_WARN, night);
-        int softOverdue = themedSemantic(COLOR_OVERDUE, night);
-
-        if (metricEnabled(prefs, widgetId, 0)) {
-            items.add(new MetricItem("Улица", formatTemp(snap == null ? null : snap.ambientTempC),
-                    null, R.drawable.ic_temperature, -1, primaryAccent));
-        }
-        if (metricEnabled(prefs, widgetId, 1)) {
-            items.add(new MetricItem("Салон", formatTemp(snap == null ? null : snap.indoorTempC),
-                    null, R.drawable.ic_temperature, -1, primaryAccent));
-        }
-        if (metricEnabled(prefs, widgetId, 2)) {
+        if (enabled[0]) items.add(new MetricItem("Улица", temp(snap == null ? null : snap.ambientTempC), null));
+        if (enabled[1]) items.add(new MetricItem("Салон", temp(snap == null ? null : snap.indoorTempC), null));
+        if (enabled[2]) {
             FuelCalculator fuel = snap == null ? null : snap.fuel;
-            String val = fuel == null ? "—" : fuel.litersText();
-            String sub = null;
-            if (snap != null && snap.fuelRangeKm != null) {
-                sub = "~" + snap.fuelRangeKm + " км";
-            } else if (fuel != null) {
-                sub = fuel.percent + "%";
-            }
-            int fuelColor = fuel != null && fuel.percent <= 15 ? softOverdue
-                    : fuel != null && fuel.percent <= 25 ? softWarn : softOk;
-            items.add(new MetricItem("Топливо", val, sub, R.drawable.ic_fuel,
-                    fuel == null ? 0 : fuel.percent, fuelColor));
-        }
-        if (metricEnabled(prefs, widgetId, 3)) {
             Integer range = snap == null ? null : snap.fuelRangeKm;
-            items.add(new MetricItem("Запас", range == null ? "—" : range + " км",
-                    null, R.drawable.ic_fuel, -1, softOk));
+            MetricItem item = new MetricItem("Топливо", fuel == null ? null : (fuel.atFloor ? "<" : "") + fuel.liters, "л");
+            item.footerSlot = true;
+            if (fuel != null) {
+                // Range gets its own cell when enabled; otherwise it fills the fuel caption.
+                item.caption = !enabled[3] && range != null ? range + " км" : fuel.percent + " %";
+                item.progress = showBars ? fuel.percent : -1;
+                item.status = fuel.percent <= 15 ? STATUS_ALERT : fuel.percent <= 25 ? STATUS_WARN : STATUS_NORMAL;
+            }
+            items.add(item);
         }
-        if (metricEnabled(prefs, widgetId, 4)) {
-            Integer cpu = snap == null ? null : snap.cpuPercent;
-            int cpuColor = cpu != null && cpu >= 85 ? softWarn : primaryAccent;
-            items.add(new MetricItem("CPU", cpu == null ? "—" : cpu + "%",
-                    null, R.drawable.ic_cpu, cpu == null ? 0 : cpu, cpuColor));
+        if (enabled[3]) {
+            Integer range = snap == null ? null : snap.fuelRangeKm;
+            items.add(new MetricItem("Запас хода", range == null ? null : String.valueOf(range), "км"));
         }
-        if (metricEnabled(prefs, widgetId, 5)) {
-            Integer ram = snap == null ? null : snap.ramPercent;
-            int ramColor = ram != null && ram >= 85 ? softWarn : primaryAccent;
-            items.add(new MetricItem("RAM", ram == null ? "—" : ram + "%",
-                    null, R.drawable.ic_cpu, ram == null ? 0 : ram, ramColor));
-        }
-        if (metricEnabled(prefs, widgetId, 6)) {
+        if (enabled[4]) items.add(percentItem("CPU", snap == null ? null : snap.cpuPercent, showBars));
+        if (enabled[5]) items.add(percentItem("RAM", snap == null ? null : snap.ramPercent, showBars));
+        if (enabled[6]) {
             Double rpm = snap == null ? null : snap.rpm;
-            int pct = rpm == null ? 0 : (int) Math.max(0, Math.min(100, Math.round(rpm * 100.0 / MAX_RPM_SCALE)));
-            String val = rpm == null ? "—" : String.valueOf(Math.max(0, Math.round(rpm)));
-            int rpmColor = rpm != null && rpm >= 5_000.0 ? softOverdue
-                    : rpm != null && rpm >= 3_500.0 ? softWarn : primaryAccent;
-            items.add(new MetricItem("Обороты", val, rpm == null ? null : "об/мин", R.drawable.ic_rpm,
-                    pct, rpmColor));
+            MetricItem item = new MetricItem("Обороты", rpm == null ? null : String.valueOf(Math.max(0, Math.round(rpm))), "об/мин");
+            item.footerSlot = showBars;
+            if (rpm != null) {
+                item.progress = showBars ? (int) Math.max(0, Math.min(100, Math.round(rpm * 100.0 / MAX_RPM_SCALE))) : -1;
+                item.status = rpm >= 5_000.0 ? STATUS_ALERT : rpm >= 3_500.0 ? STATUS_WARN : STATUS_NORMAL;
+            }
+            items.add(item);
         }
-        if (metricEnabled(prefs, widgetId, 7)) {
+        if (enabled[7]) {
             Integer speed = snap == null ? null : snap.speedKmh;
-            items.add(new MetricItem("Скорость", speed == null ? "—" : speed + " км/ч",
-                    null, R.drawable.ic_rpm, -1, primaryAccent));
+            items.add(new MetricItem("Скорость", speed == null ? null : String.valueOf(speed), "км/ч"));
         }
-        if (metricEnabled(prefs, widgetId, 8)) {
+        if (enabled[8]) {
             Double coolant = snap == null ? null : snap.coolantTempC;
-            int coolColor = coolant != null && coolant >= 105.0 ? softOverdue
-                    : coolant != null && coolant >= 98.0 ? softWarn : primaryAccent;
-            items.add(new MetricItem("ОЖ", formatTemp(coolant),
-                    null, R.drawable.ic_temperature, -1, coolColor));
+            MetricItem item = new MetricItem("Антифриз", temp(coolant), null);
+            if (coolant != null) {
+                item.status = coolant >= 105.0 ? STATUS_ALERT : coolant >= 98.0 ? STATUS_WARN : STATUS_NORMAL;
+            }
+            items.add(item);
         }
-        if (metricEnabled(prefs, widgetId, 9)) {
-            String gear = snap == null || snap.gear == null ? "—" : snap.gear;
-            items.add(new MetricItem("Передача", gear, null, R.drawable.ic_rpm, -1, primaryAccent));
-        }
-        if (metricEnabled(prefs, widgetId, 10)) {
-            String mode = snap == null || snap.driveMode == null ? "—" : snap.driveMode;
-            items.add(new MetricItem("Режим", mode, null, R.drawable.ic_rpm, -1, primaryAccent));
-        }
-        if (metricEnabled(prefs, widgetId, 11)) {
+        if (enabled[9]) items.add(new MetricItem("Передача", snap == null ? null : snap.gear, null));
+        if (enabled[10]) items.add(new MetricItem("Режим", snap == null ? null : snap.driveMode, null));
+        if (enabled[11]) {
             EngineHoursTracker.Snapshot eh = snap == null ? null : snap.engineHours;
-            String val = eh == null ? "0.0 ч" : EngineHoursTracker.formatHoursDecimal(eh.serviceSeconds);
-            int pct = eh == null ? 0 : eh.serviceProgressPercent();
-            int barColor = eh != null && eh.serviceOverdue() ? softOverdue
-                    : pct >= 85 ? softWarn : primaryAccent;
-            items.add(new MetricItem("Моточасы", val, eh == null ? null : "до " + eh.serviceIntervalHours + " ч",
-                    R.drawable.ic_engine_hours, pct, barColor));
+            MetricItem item = new MetricItem("После ТО", eh == null ? null : EngineHoursTracker.formatHours(eh.serviceSeconds), "ч");
+            item.footerSlot = true;
+            if (eh != null) {
+                int pct = eh.serviceProgressPercent();
+                item.caption = "из " + eh.serviceIntervalHours + " ч";
+                item.progress = showBars ? pct : -1;
+                item.status = eh.serviceOverdue() ? STATUS_ALERT : pct >= 85 ? STATUS_WARN : STATUS_NORMAL;
+            }
+            items.add(item);
         }
         return items;
+    }
+
+    private static MetricItem percentItem(String label, Integer percent, boolean showBars) {
+        MetricItem item = new MetricItem(label, percent == null ? null : String.valueOf(percent), "%");
+        item.footerSlot = showBars;
+        if (percent != null) {
+            item.progress = showBars ? percent : -1;
+            item.status = percent >= 85 ? STATUS_WARN : STATUS_NORMAL;
+        }
+        return item;
+    }
+
+    private static String temp(Double tempC) {
+        return tempC == null || !Double.isFinite(tempC) ? null : formatTemp(tempC);
     }
 
     // ---- Engine hours widget ----
@@ -530,7 +364,7 @@ final class InfoWidgets {
         LinearLayout root = (LinearLayout) hostView;
         root.removeAllViews();
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
-        int primaryMode = prefs.getInt(BuiltInWidgets.key(EH_PRIMARY, placement.id), 0);
+        boolean sinceService = prefs.getInt(BuiltInWidgets.key(EH_PRIMARY, placement.id), 0) == 0;
         boolean showBar = prefs.getBoolean(BuiltInWidgets.key(EH_SHOW_BAR, placement.id), true);
         boolean showSession = prefs.getBoolean(BuiltInWidgets.key(EH_SHOW_SESSION, placement.id), true);
         boolean night = isNight(context);
@@ -543,103 +377,205 @@ final class InfoWidgets {
         boolean adbEnabled = prefs.getBoolean(TelemetryHub.KEY_ADB_ENABLED, false);
 
         int[] dims = effectiveSizeDp(context, placement);
-        int widthDp = dims[0];
-        int heightDp = dims[1];
-        boolean compact = heightDp < 126;
-        boolean showFooter = showSession && !compact;
-
+        int padH = clamp(dims[0] / 14, 14, 24);
+        int padV = clamp(dims[1] / 12, 10, 20);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_VERTICAL);
         root.setBackground(AtlasTheme.cardDrawable(context, surface, 24, palette));
-        int padHDp = clamp(widthDp / 16, 12, 26);
-        int padVDp = clamp(heightDp / 15, 7, 20);
-        root.setPadding(Ui.dp(context, padHDp), Ui.dp(context, padVDp), Ui.dp(context, padHDp), Ui.dp(context, padVDp));
-        int innerW = Math.max(64, widthDp - padHDp * 2);
-        int rowGapDp = clamp(heightDp / 26, 4, 14);
+        root.setPadding(Ui.dp(context, padH), Ui.dp(context, padV), Ui.dp(context, padH), Ui.dp(context, padV));
+        int contentW = Math.max(32, dims[0] - padH * 2);
+        int contentH = Math.max(24, dims[1] - padV * 2);
 
-        // Top row: icon badge + title + status pill.
-        LinearLayout top = new LinearLayout(context);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
+        // Each number appears once: the main counter, the service target, then the other counter and trip.
+        int pct = eh.serviceProgressPercent();
+        String total = EngineHoursTracker.formatHours(eh.totalSeconds);
+        String service = EngineHoursTracker.formatHours(eh.serviceSeconds);
+        MetricItem item = new MetricItem(sinceService ? "После ТО" : "Моточасы", sinceService ? service : total, "ч");
+        item.footerSlot = true;
+        item.caption = sinceService
+                ? "из " + eh.serviceIntervalHours + " ч"
+                : "ТО " + service + " из " + eh.serviceIntervalHours + " ч";
+        item.progress = showBar ? pct : -1;
+        item.status = eh.serviceOverdue() ? STATUS_ALERT : pct >= 85 ? STATUS_WARN : STATUS_NORMAL;
+        item.tintValue = sinceService; // total hours are not themselves a warning
+        if (showSession) {
+            String trip = EngineHoursTracker.formatDuration(eh.sessionSeconds);
+            item.extra = sinceService ? "Всего " + total + " ч · поездка " + trip : "Поездка " + trip;
+        }
 
-        int badgeDp = clamp(heightDp / 6, 20, 42);
-        int iconDp = Math.max(12, badgeDp * 58 / 100);
-        View badge = iconBadge(context, R.drawable.ic_engine_hours, badgeDp, iconDp, palette.accent, palette, night);
-        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(context, badgeDp), Ui.dp(context, badgeDp));
-        ip.rightMargin = Ui.dp(context, clamp(badgeDp / 3, 7, 12));
-        top.addView(badge, ip);
-
-        int titleSp = clamp(Math.min(heightDp / 10, widthDp / 19), 12, 24);
-        String titleText = primaryMode == 0
-                ? (widthDp < 230 ? "Моточасы" : "Моточасы ТО")
-                : (widthDp < 230 ? "Всего" : "Моточасы всего");
-        TextView title = singleLineText(context, titleText, titleSp, palette.textMuted, false, false);
-        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        int statusDotColor = eh.running ? themedSemantic(COLOR_OK, night)
+        Type type = fitType(context, contentW, contentH, item.extra != null ? 2 : 1, "888,8", "ч", 72);
+        int dotColor = eh.running ? themedSemantic(COLOR_OK, night)
                 : (!adbEnabled ? palette.textMuted : themedSemantic(COLOR_WARN, night));
-        String stateText = eh.running
-                ? (eh.lastRpm != null ? Math.round(eh.lastRpm) + " об/м" : "Работает")
+        String state = eh.running
+                ? (eh.lastRpm != null ? Math.round(eh.lastRpm) + " об/мин" : "Работает")
                 : (!adbEnabled ? "ADB выкл"
                 : snapshot != null && snapshot.adbConnected ? "Стоп" : "Нет ADB");
-        int pillSp = clamp(Math.min(heightDp / 12, widthDp / 23), 11, 18);
-        View pill = statusPill(context, stateText, pillSp, statusDotColor, eh.running, palette, night);
-        LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(-2, -2);
-        pillParams.leftMargin = Ui.dp(context, 6);
-        top.addView(pill, pillParams);
-        root.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        // The state text is shown only when it fits next to the label; the dot alone still shows it.
+        boolean stateText = textWidthDp(context, item.label, type.labelSp, false)
+                + textWidthDp(context, state, type.labelSp, false) + 24 <= contentW;
+        View status = statusDot(context, stateText ? state : null, type.labelSp, dotColor,
+                eh.running ? palette.text : palette.textMuted);
+        root.addView(metricCell(context, item, type, type.footerLines, contentW, status, palette, night),
+                new LinearLayout.LayoutParams(-1, -1));
+    }
 
-        // Middle row: main tabular hours value + right-side target/service caption.
-        LinearLayout mid = new LinearLayout(context);
-        mid.setOrientation(LinearLayout.HORIZONTAL);
-        mid.setGravity(Gravity.BOTTOM);
-        String mainText = primaryMode == 0
-                ? EngineHoursTracker.formatHoursDecimal(eh.serviceSeconds)
-                : EngineHoursTracker.formatHoursDecimal(eh.totalSeconds);
-        int mainByH = showFooter ? heightDp * 22 / 100 : heightDp * 30 / 100;
-        int mainSp = clamp(Math.min(mainByH, widthDp / 6), 20, 68);
-        TextView big = singleLineText(context, mainText, mainSp, palette.text, true, true);
-        fitTextWidth(context, big, Math.max(60, innerW * 64 / 100));
-        mid.addView(big, new LinearLayout.LayoutParams(0, -2, 1f));
+    // ---- Shared layout ----
 
-        String rightText = primaryMode == 0
-                ? "из " + eh.serviceIntervalHours + " ч"
-                : "ТО: " + EngineHoursTracker.formatHoursDecimal(eh.serviceSeconds);
-        int rightSp = clamp(Math.min(heightDp / 11, widthDp / 20), 12, 24);
-        TextView right = singleLineText(context, rightText, rightSp, palette.textMuted, false, true);
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
-        rp.leftMargin = Ui.dp(context, 8);
-        rp.bottomMargin = Ui.dp(context, compact ? 2 : clamp(heightDp / 40, 2, 7));
-        mid.addView(right, rp);
+    /** Text sizes shared by every cell of one widget. */
+    private static final class Type {
+        final int valueSp;
+        final int labelSp;
+        final int unitSp;
+        final int footerSp;
+        final int footerLines;
+        final boolean inline; // one line: label on the left, value on the right
 
-        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
-        mp.topMargin = Ui.dp(context, rowGapDp);
-        root.addView(mid, mp);
-
-        if (showBar) {
-            int pct = eh.serviceProgressPercent();
-            int fillColor = eh.serviceOverdue() ? themedSemantic(COLOR_OVERDUE, night)
-                    : pct >= 85 ? themedSemantic(COLOR_WARN, night)
-                    : palette.accent;
-            int barHeight = Ui.dp(context, compact ? 5 : clamp(heightDp / 24, 5, 10));
-            int trackColor = withAlpha(palette.text, night ? 0x26 : 0x1A);
-            View bar = progressBar(context, pct, barHeight, trackColor, fillColor);
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, barHeight);
-            bp.topMargin = Ui.dp(context, rowGapDp);
-            root.addView(bar, bp);
+        Type(int valueSp, int footerLines, boolean inline) {
+            this.valueSp = valueSp;
+            this.labelSp = inline ? 12 : clamp(valueSp * 2 / 5, 12, 20);
+            this.unitSp = inline ? labelSp : Math.max(12, valueSp * 9 / 20);
+            this.footerSp = Math.max(12, labelSp - 2);
+            this.footerLines = footerLines;
+            this.inline = inline;
         }
 
-        if (showFooter) {
-            String footerText = "Всего: " + EngineHoursTracker.formatHoursDecimal(eh.totalSeconds)
-                    + "  ·  Поездка: " + EngineHoursTracker.formatDuration(eh.sessionSeconds);
-            int footerSp = clamp(Math.min(heightDp / 12, widthDp / 22), 11, 22);
-            TextView footer = singleLineText(context, footerText, footerSp, palette.textMuted, false, true);
-            fitTextWidth(context, footer, innerW);
-            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
-            fp.topMargin = Ui.dp(context, rowGapDp);
-            root.addView(footer, fp);
+        int valueGapDp() {
+            return Math.max(2, valueSp / 10);
         }
-        root.setContentDescription("Моточасы: " + mainText);
+
+        int footerGapDp() {
+            return Math.max(4, footerSp / 2);
+        }
+    }
+
+    /**
+     * Picks the largest value size whose stacked cell (label, value, {@code footerLines} footer
+     * lines) fits {@code widthDp x heightDp} and whose template value still fits the width. Drops
+     * footer lines first and finally falls back to a single inline row. Depends only on geometry,
+     * so the scale stays put while live values change.
+     */
+    private static Type fitType(Context context, int widthDp, int heightDp, int footerLines,
+                                String valueTemplate, String unitTemplate, int maxValueSp) {
+        float fontScale = context.getResources().getConfiguration().fontScale;
+        for (int lines = footerLines; lines >= 0; lines--) {
+            // Footer lines are dropped before the main value gets small relative to the cell.
+            int minValue = lines > 0 ? Math.max(20, heightDp * 3 / 10) : 16;
+            for (int value = maxValueSp; value >= minValue; value -= 2) {
+                Type type = new Type(value, lines, false);
+                float need = fontScale * LINE * (type.labelSp + type.valueSp + lines * type.footerSp)
+                        + type.valueGapDp() + lines * type.footerGapDp();
+                float width = textWidthDp(context, valueTemplate, type.valueSp, true)
+                        + textWidthDp(context, " " + unitTemplate, type.unitSp, false);
+                if (need <= heightDp && width <= widthDp) return type;
+            }
+        }
+        return new Type(clamp(Math.round(heightDp / (LINE * fontScale)), 12, 20), 0, true);
+    }
+
+    /**
+     * One metric: label, value with unit, then {@code footerLines} lines (bar with caption, extra
+     * caption). Lines are reserved even when empty so neighbouring cells keep the same baselines.
+     */
+    private static LinearLayout metricCell(Context context, MetricItem item, Type type, int footerLines,
+                                           int widthDp, View headerEnd, AtlasTheme.Palette palette, boolean night) {
+        LinearLayout cell = new LinearLayout(context);
+        cell.setGravity(Gravity.CENTER_VERTICAL);
+        cell.setContentDescription(item.label + ": " + (item.value == null ? "нет данных"
+                : item.unit == null ? item.value : item.value + " " + item.unit));
+        TextView label = singleLineText(context, item.label, type.labelSp, palette.textMuted, false, false);
+        if (type.inline) {
+            cell.setOrientation(LinearLayout.HORIZONTAL);
+            cell.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
+            LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-2, -2);
+            vp.leftMargin = Ui.dp(context, 6);
+            cell.addView(valueRow(context, item, type, widthDp / 2, palette, night), vp);
+            return cell;
+        }
+
+        cell.setOrientation(LinearLayout.VERTICAL);
+        if (headerEnd == null) {
+            cell.addView(label, new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            LinearLayout header = new LinearLayout(context);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            header.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
+            LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-2, -2);
+            hp.leftMargin = Ui.dp(context, 8);
+            header.addView(headerEnd, hp);
+            cell.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        }
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, -2);
+        vp.topMargin = Ui.dp(context, type.valueGapDp());
+        cell.addView(valueRow(context, item, type, widthDp, palette, night), vp);
+
+        int lineHeight = Math.round(spToPx(context, type.footerSp) * LINE);
+        for (int line = 0; line < footerLines; line++) {
+            LinearLayout footer = new LinearLayout(context);
+            footer.setOrientation(LinearLayout.HORIZONTAL);
+            footer.setGravity(Gravity.CENTER_VERTICAL);
+            String text = line == 0 ? item.caption : item.extra;
+            boolean bar = line == 0 && item.progress >= 0;
+            if (bar) {
+                int barHeight = Ui.dp(context, clamp(type.footerSp / 3, 4, 6));
+                footer.addView(progressBar(context, item.progress, barHeight,
+                                withAlpha(palette.text, night ? 0x26 : 0x1A),
+                                statusColor(item.status, palette.accent, night)),
+                        new LinearLayout.LayoutParams(0, barHeight, 1f));
+            }
+            if (text != null) {
+                TextView caption = singleLineText(context, text, type.footerSp, palette.textMuted, false, true);
+                LinearLayout.LayoutParams tp = bar
+                        ? new LinearLayout.LayoutParams(-2, -2)
+                        : new LinearLayout.LayoutParams(0, -2, 1f);
+                if (bar) tp.leftMargin = Ui.dp(context, 8);
+                footer.addView(caption, tp);
+            }
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, lineHeight);
+            fp.topMargin = Ui.dp(context, type.footerGapDp());
+            cell.addView(footer, fp);
+        }
+        return cell;
+    }
+
+    /** Value with a smaller muted unit on one baseline; the unit is dropped before the digits shrink. */
+    private static View valueRow(Context context, MetricItem item, Type type, int widthDp,
+                                 AtlasTheme.Palette palette, boolean night) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        if (item.value == null) {
+            row.addView(singleLineText(context, "—", type.valueSp, palette.textMuted, false, false));
+            return row;
+        }
+        int color = item.tintValue ? statusColor(item.status, palette.text, night) : palette.text;
+        TextView value = singleLineText(context, item.value, type.valueSp, color, true, true);
+        row.addView(value);
+        float valueWidth = textWidthDp(context, item.value, type.valueSp, true);
+        if (item.unit != null
+                && valueWidth + textWidthDp(context, " " + item.unit, type.unitSp, false) <= widthDp) {
+            TextView unit = singleLineText(context, item.unit, type.unitSp, palette.textMuted, false, false);
+            LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(-2, -2);
+            up.leftMargin = Ui.dp(context, Math.max(2, type.unitSp / 4));
+            row.addView(unit, up);
+        } else {
+            fitTextWidth(context, value, widthDp);
+        }
+        return row;
+    }
+
+    private static View statusDot(Context context, String text, int textSp, int dotColor, int textColor) {
+        LinearLayout status = new LinearLayout(context);
+        status.setOrientation(LinearLayout.HORIZONTAL);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        int dotPx = Ui.dp(context, clamp(textSp / 2, 6, 10));
+        View dot = new View(context);
+        dot.setBackground(Ui.rounded(dotColor, dotPx / 2f));
+        status.addView(dot, new LinearLayout.LayoutParams(dotPx, dotPx));
+        if (text != null) {
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+            tp.leftMargin = Ui.dp(context, 6);
+            status.addView(singleLineText(context, text, textSp, textColor, false, true), tp);
+        }
+        return status;
     }
 
     private static int[] effectiveSizeDp(Context context, HomeActivity.WidgetPlacement placement) {
@@ -655,42 +591,6 @@ final class InfoWidgets {
         return new int[]{Math.max(48, width), Math.max(48, height)};
     }
 
-    private static View iconBadge(Context context, int iconRes, int badgeDp, int iconDp,
-                                  int accentColor, AtlasTheme.Palette palette, boolean night) {
-        FrameLayout badge = new FrameLayout(context);
-        int bgColor = withAlpha(accentColor, night ? 0x28 : 0x1E);
-        badge.setBackground(Ui.rounded(bgColor, Ui.dp(context, badgeDp / 3)));
-        ImageView icon = new ImageView(context);
-        icon.setImageResource(iconRes);
-        icon.setImageTintList(ColorStateList.valueOf(accentColor));
-        badge.addView(icon, new FrameLayout.LayoutParams(Ui.dp(context, iconDp), Ui.dp(context, iconDp), Gravity.CENTER));
-        return badge;
-    }
-
-    private static View statusPill(Context context, String label, int textSp, int dotColor, boolean active,
-                                   AtlasTheme.Palette palette, boolean night) {
-        LinearLayout pill = new LinearLayout(context);
-        pill.setOrientation(LinearLayout.HORIZONTAL);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        int pillBg = active ? withAlpha(dotColor, night ? 0x2B : 0x1F)
-                : withAlpha(palette.text, night ? 0x18 : 0x10);
-        int padH = clamp(textSp * 7 / 10, 7, 12);
-        int padV = clamp(textSp / 4, 3, 6);
-        pill.setBackground(Ui.rounded(pillBg, Ui.dp(context, padH + 6)));
-        pill.setPadding(Ui.dp(context, padH), Ui.dp(context, padV), Ui.dp(context, padH), Ui.dp(context, padV));
-
-        int dotDp = clamp(textSp * 6 / 10, 6, 10);
-        View dot = new View(context);
-        dot.setBackground(Ui.rounded(dotColor, Ui.dp(context, dotDp) / 2f));
-        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(Ui.dp(context, dotDp), Ui.dp(context, dotDp));
-        dp.rightMargin = Ui.dp(context, 5);
-        pill.addView(dot, dp);
-
-        int textColor = active ? palette.text : palette.textMuted;
-        pill.addView(singleLineText(context, label, textSp, textColor, active, true));
-        return pill;
-    }
-
     /** Shrinks text size only when the measured string exceeds {@code maxWidthDp}, keeping it crisp and unclipped. */
     private static void fitTextWidth(Context context, TextView view, int maxWidthDp) {
         CharSequence text = view.getText();
@@ -699,10 +599,21 @@ final class InfoWidgets {
         float measured = view.getPaint().measureText(text.toString());
         if (measured > maxPx && measured > 0f) {
             float scale = maxPx / measured;
-            float minPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 10f,
-                    context.getResources().getDisplayMetrics());
-            view.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.max(minPx, view.getTextSize() * scale));
+            view.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.max(spToPx(context, 10), view.getTextSize() * scale));
         }
+    }
+
+    private static float textWidthDp(Context context, String text, int sp, boolean bold) {
+        Paint paint = new Paint();
+        paint.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        if (bold) paint.setFontFeatureSettings("tnum");
+        paint.setTextSize(spToPx(context, sp));
+        return paint.measureText(text) / context.getResources().getDisplayMetrics().density;
+    }
+
+    private static float spToPx(Context context, int sp) {
+        DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, metrics);
     }
 
     private static int clamp(int value, int min, int max) {
@@ -754,6 +665,12 @@ final class InfoWidgets {
         return Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color));
     }
 
+    private static int statusColor(int status, int normal, boolean night) {
+        if (status == STATUS_ALERT) return themedSemantic(COLOR_OVERDUE, night);
+        if (status == STATUS_WARN) return themedSemantic(COLOR_WARN, night);
+        return normal;
+    }
+
     private static int themedSemantic(int nightColor, boolean night) {
         if (night) return nightColor;
         return Color.rgb(Color.red(nightColor) * 72 / 100,
@@ -763,19 +680,19 @@ final class InfoWidgets {
 
     private static final class MetricItem {
         final String label;
-        final String value;
-        final String subValue;
-        final int iconRes;
-        final int progress; // -1 = no bar, 0..100 = bar
-        final int accentColor;
+        final String value; // null = no data
+        final String unit;
+        String caption;      // first footer line, next to the bar
+        String extra;        // second footer line
+        int progress = -1;   // -1 = no bar, 0..100 = bar
+        int status = STATUS_NORMAL;
+        boolean tintValue = true;
+        boolean footerSlot;  // reserves the footer line even while data is missing
 
-        MetricItem(String label, String value, String subValue, int iconRes, int progress, int accentColor) {
+        MetricItem(String label, String value, String unit) {
             this.label = label;
             this.value = value;
-            this.subValue = subValue;
-            this.iconRes = iconRes;
-            this.progress = progress;
-            this.accentColor = accentColor;
+            this.unit = unit;
         }
     }
 }

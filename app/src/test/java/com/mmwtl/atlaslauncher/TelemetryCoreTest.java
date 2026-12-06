@@ -44,8 +44,8 @@ public class TelemetryCoreTest {
     public void engineHoursFormatsHoursAndOverdueProgress() {
         EngineHoursTracker.Snapshot snap = new EngineHoursTracker.Snapshot(
                 360_000L, 900_000L, 4_500L, 250, true, 800.0);
-        assertEquals("100.0 ч", EngineHoursTracker.formatHoursDecimal(snap.totalSeconds));
-        assertEquals("1 ч 15 м", EngineHoursTracker.formatDuration(snap.sessionSeconds));
+        assertEquals("100,0 ч", EngineHoursTracker.formatHoursDecimal(snap.totalSeconds));
+        assertEquals("1 ч 15 мин", EngineHoursTracker.formatDuration(snap.sessionSeconds));
         assertEquals(100, snap.serviceProgressPercent());
         assertTrue(snap.serviceOverdue());
     }
