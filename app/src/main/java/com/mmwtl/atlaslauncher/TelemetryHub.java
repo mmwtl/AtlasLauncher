@@ -62,6 +62,8 @@ final class TelemetryHub {
     static final int SENSOR_TEMPERATURE_INDOOR = 1_051_648;
     static final int SENSOR_FUEL_PERCENTAGE = 4_211_968;
     static final int SENSOR_RANGE_FUEL = 1_054_720;
+    /** ECarX AdaptAPI {@code IDriveMode.DM_FUNC_DRIVE_MODE_SELECT} (0x22010100, global zone). */
+    static final int PROP_DRIVE_MODE_SELECT = 570_491_136;
 
     // GInputBridge broadcast contract.
     private static final String GIB_PACKAGE = "com.salat.gbinder";
@@ -438,7 +440,10 @@ final class TelemetryHub {
     }
 
     private int configuredDriveModePropId() {
-        return VhalTelemetry.parsePropertyId(prefs.getString(KEY_DRIVE_MODE_PROP_ID, ""));
+        String raw = prefs.getString(KEY_DRIVE_MODE_PROP_ID, "");
+        if (raw == null || raw.trim().isEmpty()) return PROP_DRIVE_MODE_SELECT;
+        int parsed = VhalTelemetry.parsePropertyId(raw);
+        return parsed == -1 ? PROP_DRIVE_MODE_SELECT : parsed;
     }
 
     private int configuredDriveModeArea() {
@@ -449,11 +454,43 @@ final class TelemetryHub {
     }
 
     private String formatDriveMode(Integer raw) {
-        if (raw == null || raw < 0) return null;
+        if (raw == null || raw < 0 || raw == 255) return null;
         String custom = prefs.getString(KEY_DRIVE_MODE_LABELS, "");
         Map<Integer, String> map = parseDriveModeLabels(custom);
         String named = map.get(raw);
-        return named != null ? named : "#" + raw;
+        if (named != null) return named;
+        String builtin = defaultDriveModeLabel(raw);
+        return builtin != null ? builtin : "#" + raw;
+    }
+
+    /** Built-in labels for ECarX {@code IDriveMode.DRIVE_MODE_SELECTION_*} and raw PA codes 1..14. */
+    static String defaultDriveModeLabel(int raw) {
+        switch (raw) {
+            case 255: return null;
+            case 570_491_137: case 1: case 570_491_152: return "Эко";
+            case 570_491_138: case 2: return "Комфорт";
+            case 570_491_139: case 3: return "Спорт";
+            case 570_491_200: case 4: return "Индивид.";
+            case 570_491_155: case 5: return "Внедорожн.";
+            case 570_491_158: case 6: return "Интеллект.";
+            case 570_491_157: case 7: return "Спорт+";
+            case 570_491_142: case 8: return "Электро";
+            case 570_491_143: case 9: return "Гибрид";
+            case 570_491_144: case 10: return "Мощность";
+            case 570_491_145: case 11: return "Снег";
+            case 570_491_149: case 12: return "Песок";
+            case 570_491_146: case 13: return "Грязь";
+            case 570_491_147: case 14: return "Камни";
+            case 570_491_140: return "XC";
+            case 570_491_141: return "Спуск";
+            case 570_491_148: return "PHEV";
+            case 570_491_150: return "AWD";
+            case 570_491_151: return "Экономия";
+            case 570_491_153: return "Обычный";
+            case 570_491_154: return "eAWD";
+            case 570_491_156: return "Эко+";
+            default: return null;
+        }
     }
 
     /** Parses {@code "0=Eco,1=Comfort,2=Sport"} style custom mappings for drive mode enum codes. */

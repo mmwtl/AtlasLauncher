@@ -837,25 +837,41 @@ public final class SettingsActivity extends ScaledActivity {
         refreshFuel.run();
         fuelBtn.setOnClickListener(v -> editFuelFormula(refreshFuel));
 
-        Button driveBtn = action(carData, "", () -> { });
-        Runnable refreshDrive = () -> {
-            String prop = prefs.getString(TelemetryHub.KEY_DRIVE_MODE_PROP_ID, "").trim();
-            driveBtn.setText("Режим езды (ID свойства): " + (prop.isEmpty() ? "не задан" : prop));
-        };
-        refreshDrive.run();
-        driveBtn.setOnClickListener(v -> editDriveModeConfig(refreshDrive));
-
         LinearLayout adbCard = card(page, "Локальный ADB и VHAL",
-                "Чтение оборотов двигателя (0x21401DA3 на G636), передачи, скорости и ОЖ напрямую из VHAL "
-                        + "через локальный ADB (127.0.0.1:5555). Используется также для учёта моточасов.");
-        toggle(adbCard, "Включить локальный ADB", TelemetryHub.KEY_ADB_ENABLED, false, () -> { });
-        adbCard.addView(label("Порт подключения"));
+                "Чтение оборотов двигателя, передачи, скорости, ОЖ и учёт моточасов через локальный ADB.");
+        LinearLayout adbBody = column();
+        Runnable syncAdbVisibility = () -> adbBody.setVisibility(
+                prefs.getBoolean(TelemetryHub.KEY_ADB_ENABLED, false) ? View.VISIBLE : View.GONE);
+        toggle(adbCard, "Включить локальный ADB", TelemetryHub.KEY_ADB_ENABLED, false, syncAdbVisibility);
+
+        toggle(adbBody, "Считать моточасы в фоне", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
+        adbBody.addView(hint("Когда включено вместе с локальным ADB, служба опрашивает обороты раз в 30 секунд, "
+                + "даже если поверх рабочего стола открыт навигатор."));
+        TextView probeResult = hint("");
+        probeResult.setVisibility(View.GONE);
+        action(adbBody, "Проверить подключение и VHAL", () -> {
+            probeResult.setVisibility(View.VISIBLE);
+            probeResult.setText("Проверка подключения…");
+            TelemetryHub.get(this).probeAdbVhal((ok, message) -> probeResult.setText(message));
+        });
+        adbBody.addView(probeResult);
+
+        LinearLayout adbAdvanced = column();
+        adbAdvanced.setVisibility(View.GONE);
+        Button adbMoreBtn = action(adbBody, "Дополнительно  ▾", () -> { });
+        adbMoreBtn.setOnClickListener(v -> {
+            boolean show = adbAdvanced.getVisibility() != View.VISIBLE;
+            adbAdvanced.setVisibility(show ? View.VISIBLE : View.GONE);
+            adbMoreBtn.setText(show ? "Дополнительно  ▴" : "Дополнительно  ▾");
+        });
+
+        adbAdvanced.addView(label("Порт подключения"));
         int currentPort = prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT);
         String currentHost = prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST);
         int portChoice = LocalAdbClient.DEFAULT_HOST.equals(currentHost) && currentPort == LocalAdbClient.DEFAULT_PORT ? 0
                 : LocalAdbClient.DEFAULT_HOST.equals(currentHost) && currentPort == LocalAdbClient.PREFACE_PORT ? 1 : 2;
         TextView adbEndpointLabel = hint("Адрес: " + currentHost + ":" + currentPort);
-        choice(adbCard, new String[]{"Atlas (5555)", "Preface (7777)", "Свой…"}, portChoice, index -> {
+        choice(adbAdvanced, new String[]{"Atlas (5555)", "Preface (7777)", "Свой…"}, portChoice, index -> {
             if (index == 0) {
                 prefs.edit().putString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST)
                         .putInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT).apply();
@@ -870,25 +886,19 @@ public final class SettingsActivity extends ScaledActivity {
                         + prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT)));
             }
         });
-        adbCard.addView(adbEndpointLabel);
-        adbCard.addView(label("Частота опроса VHAL на рабочем столе"));
+        adbAdvanced.addView(adbEndpointLabel);
+        adbAdvanced.addView(label("Частота опроса VHAL на рабочем столе"));
         int pollMs = prefs.getInt(TelemetryHub.KEY_ADB_POLL_MS, TelemetryHub.DEFAULT_ADB_POLL_MS);
         int pollIndex = pollMs <= 1_000 ? 0 : pollMs <= 2_000 ? 1 : 2;
-        choice(adbCard, new String[]{"1 секунда", "2 секунды", "5 секунд"}, pollIndex, index -> {
+        choice(adbAdvanced, new String[]{"1 секунда", "2 секунды", "5 секунд"}, pollIndex, index -> {
             int ms = index == 0 ? 1_000 : index == 1 ? 2_000 : 5_000;
             prefs.edit().putInt(TelemetryHub.KEY_ADB_POLL_MS, ms).apply();
         });
-        toggle(adbCard, "Считать моточасы в фоне", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
-        adbCard.addView(hint("Когда включено вместе с локальным ADB, служба опрашивает обороты раз в 5 секунд, "
-                + "даже если поверх рабочего стола открыт навигатор."));
-        TextView probeResult = hint("");
-        probeResult.setVisibility(View.GONE);
-        action(adbCard, "Проверить подключение и VHAL", () -> {
-            probeResult.setVisibility(View.VISIBLE);
-            probeResult.setText("Проверка подключения…");
-            TelemetryHub.get(this).probeAdbVhal((ok, message) -> probeResult.setText(message));
-        });
-        adbCard.addView(probeResult);
+        adbAdvanced.addView(hint("Используется для живых показателей (обороты, скорость, передача, ОЖ). "
+                + "Для одних моточасов всегда используется шаг 30 секунд."));
+        adbBody.addView(adbAdvanced);
+        adbCard.addView(adbBody);
+        syncAdbVisibility.run();
 
         LinearLayout redirect = card(page, "Панель климата",
                 "«Домой» возвращает на AtlasLauncher, если он выбран домашним экраном. «Все приложения» выполняет "
@@ -1559,7 +1569,7 @@ public final class SettingsActivity extends ScaledActivity {
         }
 
         LinearLayout lookCard = card(content, "Внешний вид",
-                "Источники данных (GIB / без GIB, формула топлива, локальный ADB для VHAL и ID режима езды) "
+                "Источники данных (GIB / без GIB, формула топлива и локальный ADB для VHAL) "
                         + "настраиваются на вкладке «Система» общих настроек.");
         toggle(lookCard, "Общей карточкой", key(InfoWidgets.INFO_JOINED), true, changed);
         toggle(lookCard, "Показывать шкалы (топливо, CPU, RAM, обороты)", key(InfoWidgets.INFO_SHOW_BARS), true, changed);
@@ -1685,39 +1695,6 @@ public final class SettingsActivity extends ScaledActivity {
         }));
         dialog.show();
         sized(dialog);
-    }
-
-    private void editDriveModeConfig(Runnable onSaved) {
-        LinearLayout box = column();
-        box.setPadding(dp(24), dp(12), dp(24), dp(8));
-        box.addView(Ui.text(this, "Укажите числовой ID свойства режима езды из GIB / ECarX (десятичный или 0x…), "
-                + "необязательную зону и подписи кодов вида 0=Eco,1=Comfort,2=Sport.", 13, Ui.TEXT_SECONDARY));
-        EditText idInput = new EditText(this);
-        idInput.setSingleLine(true);
-        idInput.setHint("Property ID (например 570491136)");
-        idInput.setText(prefs.getString(TelemetryHub.KEY_DRIVE_MODE_PROP_ID, ""));
-        box.addView(idInput, margin(10, -2));
-        EditText areaInput = new EditText(this);
-        areaInput.setSingleLine(true);
-        areaInput.setHint("Зона (пусто = глобальная)");
-        areaInput.setText(prefs.getString(TelemetryHub.KEY_DRIVE_MODE_AREA, ""));
-        box.addView(areaInput, margin(8, -2));
-        EditText labelsInput = new EditText(this);
-        labelsInput.setHint("Подписи: 0=Eco,1=Comfort,2=Sport");
-        labelsInput.setText(prefs.getString(TelemetryHub.KEY_DRIVE_MODE_LABELS, ""));
-        box.addView(labelsInput, margin(8, -2));
-        show(new AlertDialog.Builder(this)
-                .setTitle("Режим езды (GIB / ECarX)")
-                .setView(box)
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton("Сохранить", (d, w) -> {
-                    prefs.edit()
-                            .putString(TelemetryHub.KEY_DRIVE_MODE_PROP_ID, idInput.getText().toString().trim())
-                            .putString(TelemetryHub.KEY_DRIVE_MODE_AREA, areaInput.getText().toString().trim())
-                            .putString(TelemetryHub.KEY_DRIVE_MODE_LABELS, labelsInput.getText().toString().trim())
-                            .apply();
-                    onSaved.run();
-                }));
     }
 
     private void editAdbEndpoint(Runnable onSaved) {

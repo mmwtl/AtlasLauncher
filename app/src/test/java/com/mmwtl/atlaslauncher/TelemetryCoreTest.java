@@ -89,5 +89,9 @@ public class TelemetryCoreTest {
         assertEquals("Eco", map.get(0));
         assertEquals("Comfort", map.get(1));
         assertEquals("Sport", map.get(2));
+        assertEquals("Комфорт", TelemetryHub.defaultDriveModeLabel(570_491_138));
+        assertEquals("Спорт", TelemetryHub.defaultDriveModeLabel(570_491_139));
+        assertEquals("Интеллект.", TelemetryHub.defaultDriveModeLabel(570_491_158));
+        assertNull(TelemetryHub.defaultDriveModeLabel(255));
     }
 }
