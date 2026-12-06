@@ -12,6 +12,8 @@
     <string name="settings_volume">Громкость</string>
     <string name="settings_connectivity">Wi-Fi и Bluetooth</string>
     <string name="settings_text">Текст</string>
+    <string name="settings_info">Инфопанель</string>
+    <string name="settings_engine_hours">Моточасы</string>
     <string name="settings_theme_editor">Редактор темы</string>
     <string name="carplay_shortcut_name" translatable="false">CarPlay</string>
 

@@ -81,6 +81,8 @@ public final class SettingsActivity extends ScaledActivity {
     static final int PAGE_CONNECTIVITY = 4;
     static final int PAGE_TEXT = 5;
     static final int PAGE_THEME_EDITOR = 6;
+    static final int PAGE_INFO = 7;
+    static final int PAGE_ENGINE_HOURS = 8;
     // Swatches of the text widget's colors; any other color is entered as hex.
     private static final int[] TEXT_COLORS = {Color.BLACK, Color.WHITE, 0xFF9AA0A6, 0xFFE53935, 0xFFFB8C00,
             0xFFFDD835, 0xFF43A047, 0xFF1E88E5, 0xFF8E24AA};
@@ -203,6 +205,8 @@ public final class SettingsActivity extends ScaledActivity {
         else if (page == PAGE_VOLUME) buildVolumePage(content);
         else if (page == PAGE_CONNECTIVITY) buildConnectivityPage(content);
         else if (page == PAGE_TEXT) buildTextPage(content);
+        else if (page == PAGE_INFO) buildInfoPage(content);
+        else if (page == PAGE_ENGINE_HOURS) buildEngineHoursPage(content);
         else if (page == PAGE_THEME_EDITOR) {
             themeDraft = ThemeEditor.build(this, content,
                     getIntent().getStringExtra(EXTRA_THEME_ID),
@@ -259,6 +263,8 @@ public final class SettingsActivity extends ScaledActivity {
                 : page == PAGE_VOLUME ? R.string.settings_volume
                 : page == PAGE_CONNECTIVITY ? R.string.settings_connectivity
                 : page == PAGE_TEXT ? R.string.settings_text
+                : page == PAGE_INFO ? R.string.settings_info
+                : page == PAGE_ENGINE_HOURS ? R.string.settings_engine_hours
                 : page == PAGE_THEME_EDITOR ? R.string.settings_theme_editor : R.string.app_name;
         titleRow.addView(Ui.heading(this, title, 24));
         TextView versionView = Ui.text(this, page == PAGE_MAIN ? version() : "", 12, Ui.TEXT_SECONDARY);
@@ -814,6 +820,75 @@ public final class SettingsActivity extends ScaledActivity {
                 "Яркость приборки меняется вместе с яркостью экрана: ползунки в шторке встают на одно деление. "
                         + "Ползунок приборки по-прежнему работает, но до следующего изменения яркости экрана.");
         toggle(cluster, "Яркость как у экрана", HomeActivity.CLUSTER_BRIGHTNESS, false, () -> { });
+
+        LinearLayout carData = card(page, "Автомобиль и датчики",
+                "Источники для инфопанели: температура улицы и салона, топливо, запас хода и режим езды.");
+        toggle(carData, "Читать датчики без GInputBridge", TelemetryHub.KEY_CAR_DIRECT,
+                GestureFilterService.DIRECT_BY_DEFAULT, () -> { });
+        if (!DirectCar.available()) carData.addView(hint("На этом устройстве нет ECarX API: будет использоваться GInputBridge."));
+        Button fuelBtn = action(carData, "", () -> { });
+        Runnable refreshFuel = () -> {
+            float m = TelemetryHub.fuelMultiplier(prefs);
+            float o = TelemetryHub.fuelOffset(prefs);
+            int cap = FuelCalculator.capacityLiters(m, o);
+            fuelBtn.setText("Формула топлива: " + FuelCalculator.formatCoefficient(m) + "×x + "
+                    + FuelCalculator.formatCoefficient(o) + " (бак " + cap + " л)");
+        };
+        refreshFuel.run();
+        fuelBtn.setOnClickListener(v -> editFuelFormula(refreshFuel));
+
+        Button driveBtn = action(carData, "", () -> { });
+        Runnable refreshDrive = () -> {
+            String prop = prefs.getString(TelemetryHub.KEY_DRIVE_MODE_PROP_ID, "").trim();
+            driveBtn.setText("Режим езды (ID свойства): " + (prop.isEmpty() ? "не задан" : prop));
+        };
+        refreshDrive.run();
+        driveBtn.setOnClickListener(v -> editDriveModeConfig(refreshDrive));
+
+        LinearLayout adbCard = card(page, "Локальный ADB и VHAL",
+                "Чтение оборотов двигателя (0x21401DA3 на G636), передачи, скорости и ОЖ напрямую из VHAL "
+                        + "через локальный ADB (127.0.0.1:5555). Используется также для учёта моточасов.");
+        toggle(adbCard, "Включить локальный ADB", TelemetryHub.KEY_ADB_ENABLED, false, () -> { });
+        adbCard.addView(label("Порт подключения"));
+        int currentPort = prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT);
+        String currentHost = prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST);
+        int portChoice = LocalAdbClient.DEFAULT_HOST.equals(currentHost) && currentPort == LocalAdbClient.DEFAULT_PORT ? 0
+                : LocalAdbClient.DEFAULT_HOST.equals(currentHost) && currentPort == LocalAdbClient.PREFACE_PORT ? 1 : 2;
+        TextView adbEndpointLabel = hint("Адрес: " + currentHost + ":" + currentPort);
+        choice(adbCard, new String[]{"Atlas (5555)", "Preface (7777)", "Свой…"}, portChoice, index -> {
+            if (index == 0) {
+                prefs.edit().putString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST)
+                        .putInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT).apply();
+                adbEndpointLabel.setText("Адрес: 127.0.0.1:5555");
+            } else if (index == 1) {
+                prefs.edit().putString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST)
+                        .putInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.PREFACE_PORT).apply();
+                adbEndpointLabel.setText("Адрес: 127.0.0.1:7777");
+            } else {
+                editAdbEndpoint(() -> adbEndpointLabel.setText("Адрес: "
+                        + prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST) + ":"
+                        + prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT)));
+            }
+        });
+        adbCard.addView(adbEndpointLabel);
+        adbCard.addView(label("Частота опроса VHAL на рабочем столе"));
+        int pollMs = prefs.getInt(TelemetryHub.KEY_ADB_POLL_MS, TelemetryHub.DEFAULT_ADB_POLL_MS);
+        int pollIndex = pollMs <= 1_000 ? 0 : pollMs <= 2_000 ? 1 : 2;
+        choice(adbCard, new String[]{"1 секунда", "2 секунды", "5 секунд"}, pollIndex, index -> {
+            int ms = index == 0 ? 1_000 : index == 1 ? 2_000 : 5_000;
+            prefs.edit().putInt(TelemetryHub.KEY_ADB_POLL_MS, ms).apply();
+        });
+        toggle(adbCard, "Считать моточасы в фоне", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
+        adbCard.addView(hint("Когда включено вместе с локальным ADB, служба опрашивает обороты раз в 5 секунд, "
+                + "даже если поверх рабочего стола открыт навигатор."));
+        TextView probeResult = hint("");
+        probeResult.setVisibility(View.GONE);
+        action(adbCard, "Проверить подключение и VHAL", () -> {
+            probeResult.setVisibility(View.VISIBLE);
+            probeResult.setText("Проверка подключения…");
+            TelemetryHub.get(this).probeAdbVhal((ok, message) -> probeResult.setText(message));
+        });
+        adbCard.addView(probeResult);
 
         LinearLayout redirect = card(page, "Панель климата",
                 "«Домой» возвращает на AtlasLauncher, если он выбран домашним экраном. «Все приложения» выполняет "
@@ -1453,6 +1528,263 @@ public final class SettingsActivity extends ScaledActivity {
         });
         parent.addView(opacitySlider, margin(4, -2));
         syncUi.run();
+    }
+
+    private void buildInfoPage(LinearLayout content) {
+        LinearLayout preview = card(content, "Предпросмотр (демо-данные)",
+                "Виджет автоматически подстраивает сетку под свой размер и следует выбранной цветовой теме лаунчера.");
+        HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 384, 144);
+        TelemetryHub.Snapshot demo = InfoWidgets.demoSnapshot();
+        View infoView = InfoWidgets.createInfo(this, previewPlacement, demo);
+        preview.addView(infoView, margin(12, dp(144)));
+        Runnable changed = () -> InfoWidgets.updateInfo(this, infoView, previewPlacement, demo);
+
+        LinearLayout metricsCard = card(content, "Показатели",
+                "Выберите, какие показатели отображать в этом экземпляре инфопанели. Можно добавить несколько "
+                        + "инфопанелей на рабочий стол — например, отдельную плитку для одного показателя или общую панель.");
+        int count = InfoWidgets.INFO_METRIC_KEYS.length;
+        Switch[] switches = new Switch[count];
+        for (int i = 0; i < count; i++) {
+            int idx = i;
+            String k = key(InfoWidgets.INFO_METRIC_KEYS[i]);
+            switches[i] = toggle(metricsCard, InfoWidgets.INFO_METRIC_NAMES[i],
+                    prefs.getBoolean(k, InfoWidgets.INFO_METRIC_DEFAULTS[i]), checked -> {
+                        if (!checked && Arrays.stream(switches).noneMatch(Switch::isChecked)) {
+                            switches[idx].setChecked(true);
+                            return;
+                        }
+                        prefs.edit().putBoolean(k, checked).apply();
+                        changed.run();
+                    });
+        }
+
+        LinearLayout lookCard = card(content, "Внешний вид",
+                "Источники данных (GIB / без GIB, формула топлива, локальный ADB для VHAL и ID режима езды) "
+                        + "настраиваются на вкладке «Система» общих настроек.");
+        toggle(lookCard, "Общей карточкой", key(InfoWidgets.INFO_JOINED), true, changed);
+        toggle(lookCard, "Показывать шкалы (топливо, CPU, RAM, обороты)", key(InfoWidgets.INFO_SHOW_BARS), true, changed);
+        opacitySlider(lookCard, key(InfoWidgets.INFO_OPACITY), changed);
+    }
+
+    private void buildEngineHoursPage(LinearLayout content) {
+        LinearLayout preview = card(content, "Предпросмотр",
+                "Моточасы считаются по оборотам двигателя (≥ 400 об/мин, чтобы отсечь стартер), получаемым из VHAL через локальный ADB.");
+        HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 320, 160);
+        View ehView = InfoWidgets.createEngineHours(this, previewPlacement, InfoWidgets.demoSnapshot());
+        preview.addView(ehView, margin(12, dp(152)));
+        Runnable changed = () -> InfoWidgets.updateEngineHours(this, ehView, previewPlacement, InfoWidgets.demoSnapshot());
+
+        preview.addView(label("Основной счётчик"));
+        choice(preview, key(InfoWidgets.EH_PRIMARY), new String[]{"С последнего ТО", "Общие моточасы"}, 0, changed);
+        toggle(preview, "Показывать шкалу до ТО", key(InfoWidgets.EH_SHOW_BAR), true, changed);
+        toggle(preview, "Показывать общие часы и поездку", key(InfoWidgets.EH_SHOW_SESSION), true, changed);
+        opacitySlider(preview, key(InfoWidgets.EH_OPACITY), changed);
+
+        LinearLayout counters = card(content, "Счётчики и интервал ТО",
+                "Настройки счётчиков общие для всех виджетов моточасов.");
+        EngineHoursTracker tracker = TelemetryHub.get(this).engineHours();
+        TextView statsText = hint("");
+        Runnable refreshStats = () -> {
+            EngineHoursTracker.Snapshot s = tracker.snapshot();
+            statsText.setText("С последнего ТО: " + EngineHoursTracker.formatHoursDecimal(s.serviceSeconds)
+                    + " из " + s.serviceIntervalHours + " ч\n"
+                    + "Всего: " + EngineHoursTracker.formatHoursDecimal(s.totalSeconds)
+                    + "  ·  Поездка: " + EngineHoursTracker.formatDuration(s.sessionSeconds));
+            changed.run();
+        };
+        counters.addView(statsText);
+        refreshStats.run();
+
+        LinearLayout intHead = new LinearLayout(this);
+        intHead.addView(Ui.text(this, "Интервал ТО (моточасы)", 14, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView intVal = Ui.text(this, "", 14, Ui.TEXT_SECONDARY);
+        intHead.addView(intVal);
+        counters.addView(intHead, margin(14, -2));
+        SeekBar intSlider = new SeekBar(this);
+        intSlider.setMax((EngineHoursTracker.MAX_SERVICE_INTERVAL_HOURS - EngineHoursTracker.MIN_SERVICE_INTERVAL_HOURS) / 10);
+        int savedInterval = EngineHoursTracker.clampInterval(prefs.getInt(EngineHoursTracker.KEY_SERVICE_INTERVAL,
+                EngineHoursTracker.DEFAULT_SERVICE_INTERVAL_HOURS));
+        intSlider.setProgress((savedInterval - EngineHoursTracker.MIN_SERVICE_INTERVAL_HOURS) / 10);
+        intVal.setText(savedInterval + " ч");
+        intSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                int hours = EngineHoursTracker.MIN_SERVICE_INTERVAL_HOURS + progress * 10;
+                intVal.setText(hours + " ч");
+                if (!user) return;
+                prefs.edit().putInt(EngineHoursTracker.KEY_SERVICE_INTERVAL, hours).apply();
+                tracker.reloadConfig(prefs);
+                refreshStats.run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        counters.addView(intSlider, margin(4, -2));
+
+        toggle(counters, "Считать моточасы в фоне (локальный ADB)", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
+        action(counters, "Задать начальные общие моточасы…", () -> promptEngineHours(
+                "Общие моточасы", tracker.snapshot().totalSeconds / 3600.0, hours -> {
+                    tracker.setTotalHours(hours, prefs);
+                    refreshStats.run();
+                }));
+        action(counters, "Задать моточасы с последнего ТО…", () -> promptEngineHours(
+                "Моточасы с последнего ТО", tracker.snapshot().serviceSeconds / 3600.0, hours -> {
+                    tracker.setServiceHours(hours, prefs);
+                    refreshStats.run();
+                }));
+        action(counters, "Сбросить счётчик ТО", () -> show(new AlertDialog.Builder(this)
+                .setTitle("Сбросить счётчик ТО?")
+                .setMessage("Счётчик моточасов с последнего ТО будет обнулён. Общие моточасы сохранятся.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сбросить", (d, w) -> {
+                    tracker.resetService(prefs);
+                    refreshStats.run();
+                })));
+        action(counters, "Сбросить текущую поездку", () -> {
+            tracker.resetSession(prefs);
+            refreshStats.run();
+        });
+    }
+
+    private void editFuelFormula(Runnable onSaved) {
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), dp(8));
+        box.addView(Ui.text(this, "литры = значение_датчика × множитель + смещение", 13, Ui.TEXT_SECONDARY));
+        EditText multInput = new EditText(this);
+        multInput.setSingleLine(true);
+        multInput.setHint("Множитель (по умолчанию 0.5)");
+        multInput.setText(FuelCalculator.formatCoefficient(TelemetryHub.fuelMultiplier(prefs)));
+        box.addView(multInput, margin(10, -2));
+        EditText offsetInput = new EditText(this);
+        offsetInput.setSingleLine(true);
+        offsetInput.setHint("Смещение (по умолчанию 4)");
+        offsetInput.setText(FuelCalculator.formatCoefficient(TelemetryHub.fuelOffset(prefs)));
+        box.addView(offsetInput, margin(8, -2));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Формула топлива")
+                .setView(box)
+                .setNeutralButton("Сбросить", (d, w) -> {
+                    prefs.edit().remove(TelemetryHub.KEY_FUEL_MULTIPLIER)
+                            .remove(TelemetryHub.KEY_FUEL_OFFSET).apply();
+                    onSaved.run();
+                })
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить", null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                float m = Float.parseFloat(multInput.getText().toString().trim().replace(',', '.'));
+                float o = Float.parseFloat(offsetInput.getText().toString().trim().replace(',', '.'));
+                if (!FuelCalculator.isValid(m, o)) throw new NumberFormatException();
+                prefs.edit().putFloat(TelemetryHub.KEY_FUEL_MULTIPLIER, m)
+                        .putFloat(TelemetryHub.KEY_FUEL_OFFSET, o).apply();
+                onSaved.run();
+                dialog.dismiss();
+            } catch (NumberFormatException e) {
+                Toast.makeText(this, "Некорректные числа", Toast.LENGTH_SHORT).show();
+            }
+        }));
+        dialog.show();
+        sized(dialog);
+    }
+
+    private void editDriveModeConfig(Runnable onSaved) {
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), dp(8));
+        box.addView(Ui.text(this, "Укажите числовой ID свойства режима езды из GIB / ECarX (десятичный или 0x…), "
+                + "необязательную зону и подписи кодов вида 0=Eco,1=Comfort,2=Sport.", 13, Ui.TEXT_SECONDARY));
+        EditText idInput = new EditText(this);
+        idInput.setSingleLine(true);
+        idInput.setHint("Property ID (например 570491136)");
+        idInput.setText(prefs.getString(TelemetryHub.KEY_DRIVE_MODE_PROP_ID, ""));
+        box.addView(idInput, margin(10, -2));
+        EditText areaInput = new EditText(this);
+        areaInput.setSingleLine(true);
+        areaInput.setHint("Зона (пусто = глобальная)");
+        areaInput.setText(prefs.getString(TelemetryHub.KEY_DRIVE_MODE_AREA, ""));
+        box.addView(areaInput, margin(8, -2));
+        EditText labelsInput = new EditText(this);
+        labelsInput.setHint("Подписи: 0=Eco,1=Comfort,2=Sport");
+        labelsInput.setText(prefs.getString(TelemetryHub.KEY_DRIVE_MODE_LABELS, ""));
+        box.addView(labelsInput, margin(8, -2));
+        show(new AlertDialog.Builder(this)
+                .setTitle("Режим езды (GIB / ECarX)")
+                .setView(box)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить", (d, w) -> {
+                    prefs.edit()
+                            .putString(TelemetryHub.KEY_DRIVE_MODE_PROP_ID, idInput.getText().toString().trim())
+                            .putString(TelemetryHub.KEY_DRIVE_MODE_AREA, areaInput.getText().toString().trim())
+                            .putString(TelemetryHub.KEY_DRIVE_MODE_LABELS, labelsInput.getText().toString().trim())
+                            .apply();
+                    onSaved.run();
+                }));
+    }
+
+    private void editAdbEndpoint(Runnable onSaved) {
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), dp(8));
+        EditText hostInput = new EditText(this);
+        hostInput.setSingleLine(true);
+        hostInput.setHint("Хост (127.0.0.1)");
+        hostInput.setText(prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST));
+        box.addView(hostInput, margin(4, -2));
+        EditText portInput = new EditText(this);
+        portInput.setSingleLine(true);
+        portInput.setHint("Порт (5555)");
+        portInput.setText(String.valueOf(prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT)));
+        box.addView(portInput, margin(8, -2));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Адрес локального ADB")
+                .setView(box)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить", null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String host = hostInput.getText().toString().trim();
+            int port;
+            try {
+                port = Integer.parseInt(portInput.getText().toString().trim());
+            } catch (NumberFormatException e) {
+                port = -1;
+            }
+            if (!LocalAdbClient.isValidHost(host) || !LocalAdbClient.isValidPort(port)) {
+                Toast.makeText(this, "Некорректный адрес или порт", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            prefs.edit().putString(TelemetryHub.KEY_ADB_HOST, host)
+                    .putInt(TelemetryHub.KEY_ADB_PORT, port).apply();
+            onSaved.run();
+            dialog.dismiss();
+        }));
+        dialog.show();
+        sized(dialog);
+    }
+
+    private void promptEngineHours(String title, double currentHours, Consumer<Double> onValue) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Например: 120.5");
+        input.setText(String.format(Locale.US, "%.1f", currentHours));
+        input.setPadding(dp(24), dp(16), dp(24), dp(16));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage("Введите значение в часах:")
+                .setView(input)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить", null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                double val = Double.parseDouble(input.getText().toString().trim().replace(',', '.'));
+                if (!Double.isFinite(val) || val < 0 || val > 100_000) throw new NumberFormatException();
+                onValue.accept(val);
+                dialog.dismiss();
+            } catch (NumberFormatException e) {
+                input.setError("Введите неотрицательное число");
+            }
+        }));
+        dialog.show();
+        sized(dialog);
     }
 
     /** Opacity of the widget cards in steps of 5%. */

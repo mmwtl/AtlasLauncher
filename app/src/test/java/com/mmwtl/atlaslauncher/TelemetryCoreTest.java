@@ -1,0 +1,92 @@
+package com.mmwtl.atlaslauncher;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import java.util.Map;
+
+public class TelemetryCoreTest {
+    @Test
+    public void engineHoursAccumulatesRunningTimeAndCapsSleepGaps() {
+        EngineHoursTracker tracker = new EngineHoursTracker(3600L, 1800L, 0L, 250);
+        // Idle and starter cranking (~300 rpm on G636) below threshold do not count.
+        tracker.onRpmSample(0.0, 1_000L);
+        tracker.onRpmSample(297.0, 4_000L);
+        assertFalse(tracker.snapshot().running);
+        assertEquals(3600L, tracker.snapshot().totalSeconds);
+
+        // Engine starts and runs for 5 seconds.
+        tracker.onRpmSample(850.0, 10_000L);
+        assertTrue(tracker.snapshot().running);
+        tracker.onRpmSample(900.0, 12_500L);
+        tracker.onRpmSample(800.0, 15_000L);
+        assertEquals(3605L, tracker.snapshot().totalSeconds);
+        assertEquals(1805L, tracker.snapshot().serviceSeconds);
+        assertEquals(5L, tracker.snapshot().sessionSeconds);
+
+        // Huge gap (e.g. head unit slept for 2 hours) must not inflate counters.
+        tracker.onRpmSample(820.0, 15_000L + 7_200_000L);
+        assertEquals(3605L, tracker.snapshot().totalSeconds);
+
+        // Stopping and restarting after > 5 minutes starts a fresh trip session.
+        long stopAt = 15_000L + 7_202_000L;
+        tracker.onRpmSample(0.0, stopAt);
+        assertFalse(tracker.snapshot().running);
+        tracker.onRpmSample(800.0, stopAt + EngineHoursTracker.SESSION_RESET_STOP_MS + 1_000L);
+        assertEquals(0L, tracker.snapshot().sessionSeconds);
+    }
+
+    @Test
+    public void engineHoursFormatsHoursAndOverdueProgress() {
+        EngineHoursTracker.Snapshot snap = new EngineHoursTracker.Snapshot(
+                360_000L, 900_000L, 4_500L, 250, true, 800.0);
+        assertEquals("100.0 ч", EngineHoursTracker.formatHoursDecimal(snap.totalSeconds));
+        assertEquals("1 ч 15 м", EngineHoursTracker.formatDuration(snap.sessionSeconds));
+        assertEquals(100, snap.serviceProgressPercent());
+        assertTrue(snap.serviceOverdue());
+    }
+
+    @Test
+    public void fuelCalculatorMatchesAtlasFormulaAndFloorBounds() {
+        FuelCalculator full = FuelCalculator.of(100.0, 0.5f, 4f);
+        assertEquals(54, full.liters);
+        assertEquals(54, full.capacityLiters);
+        assertEquals("54 л", full.litersText());
+
+        FuelCalculator floor = FuelCalculator.of(0.0, 0.5f, 4f);
+        assertTrue(floor.atFloor);
+        assertEquals("<4 л", floor.litersText());
+        assertEquals(">50 л", floor.freeText());
+
+        assertNull(FuelCalculator.rangeKm(1.0));
+        assertEquals(Integer.valueOf(385), FuelCalculator.rangeKm(385.8));
+    }
+
+    @Test
+    public void systemMetricsParsesProcStatAndDelta() {
+        SystemMetricsSampler.CpuTicks t1 = SystemMetricsSampler.parseCpuTicks("cpu  100 0 50 350 0 0 0 0");
+        SystemMetricsSampler.CpuTicks t2 = SystemMetricsSampler.parseCpuTicks("cpu  160 0 70 370 0 0 0 0");
+        // total delta = 100, idle delta = 20 => 80% busy
+        assertEquals(Integer.valueOf(80), SystemMetricsSampler.cpuPercent(t1, t2));
+        assertNull(SystemMetricsSampler.parseCpuTicks("invalid"));
+    }
+
+    @Test
+    public void infoWidgetsChooseBalancedColumnsAndParseDriveModeLabels() {
+        assertEquals(4, InfoWidgets.chooseColumns(4, 384, 96));
+        assertEquals(2, InfoWidgets.chooseColumns(4, 240, 240));
+        assertEquals(1, InfoWidgets.chooseColumns(3, 96, 288));
+        assertEquals("+21°", InfoWidgets.formatTemp(21.4));
+        assertEquals("-4°", InfoWidgets.formatTemp(-4.2));
+        assertEquals("—", InfoWidgets.formatTemp(null));
+
+        Map<Integer, String> map = TelemetryHub.parseDriveModeLabels("0=Eco, 1=Comfort; 0x2=Sport");
+        assertEquals("Eco", map.get(0));
+        assertEquals("Comfort", map.get(1));
+        assertEquals("Sport", map.get(2));
+    }
+}

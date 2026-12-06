@@ -131,6 +131,10 @@
             android:name=".GestureFilterService"
             android:exported="false"
             android:process=":gestures" />
+        <!-- Optional background engine-hours tracker over local ADB while other apps cover HOME. -->
+        <service
+            android:name=".EngineHoursService"
+            android:exported="false" />
         <!-- Serves the settings export to the app picked in the share sheet. -->
         <provider
             android:name=".BackupProvider"
