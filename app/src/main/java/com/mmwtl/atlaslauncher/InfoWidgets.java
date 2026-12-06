@@ -52,7 +52,6 @@ final class InfoWidgets {
     static final String INFO_RAM = "info_ram";
     static final String INFO_RPM = "info_rpm";
     static final String INFO_SPEED = "info_speed";
-    static final String INFO_COOLANT = "info_coolant";
     static final String INFO_GEAR = "info_gear";
     static final String INFO_DRIVE_MODE = "info_drive_mode";
     static final String INFO_ENGINE_HOURS = "info_engine_hours";
@@ -70,7 +69,7 @@ final class InfoWidgets {
     static final String[] INFO_METRIC_KEYS = {
             INFO_AMBIENT, INFO_INDOOR, INFO_FUEL, INFO_RANGE,
             INFO_CPU, INFO_RAM, INFO_RPM, INFO_SPEED,
-            INFO_COOLANT, INFO_GEAR, INFO_DRIVE_MODE, INFO_ENGINE_HOURS
+            INFO_GEAR, INFO_DRIVE_MODE, INFO_ENGINE_HOURS
     };
     static final String[] INFO_METRIC_NAMES = {
             "Температура на улице (GIB / ГУ)",
@@ -80,16 +79,15 @@ final class InfoWidgets {
             "Нагрузка CPU",
             "Память RAM",
             "Обороты двигателя (ADB VHAL)",
-            "Скорость (ADB VHAL)",
-            "Температура ОЖ (ADB VHAL)",
-            "Передача (ADB VHAL)",
+            "Скорость (GIB / ГУ)",
+            "Передача (GIB / ГУ; D1–D8 через ADB)",
             "Режим езды (GIB / ГУ)",
             "Моточасы"
     };
     static final boolean[] INFO_METRIC_DEFAULTS = {
             true, true, true, false,
             true, true, false, false,
-            false, false, false, false
+            false, false, false
     };
 
     // Semantic accents used only where status/threshold meaning matters (fuel, warm/warn, overdue).
@@ -129,11 +127,10 @@ final class InfoWidgets {
             mask |= TelemetryHub.NEED_SYSTEM_METRICS;
         }
         if (metricEnabled(prefs, widgetId, 6)) mask |= TelemetryHub.NEED_VHAL_RPM;
-        if (metricEnabled(prefs, widgetId, 11)) mask |= TelemetryHub.NEED_ENGINE_HOURS;
-        if (metricEnabled(prefs, widgetId, 7)) mask |= TelemetryHub.NEED_VHAL_SPEED;
-        if (metricEnabled(prefs, widgetId, 8)) mask |= TelemetryHub.NEED_VHAL_COOLANT;
-        if (metricEnabled(prefs, widgetId, 9)) mask |= TelemetryHub.NEED_VHAL_GEAR;
-        if (metricEnabled(prefs, widgetId, 10)) mask |= TelemetryHub.NEED_DRIVE_MODE;
+        if (metricEnabled(prefs, widgetId, 7)) mask |= TelemetryHub.NEED_SPEED;
+        if (metricEnabled(prefs, widgetId, 8)) mask |= TelemetryHub.NEED_GEAR;
+        if (metricEnabled(prefs, widgetId, 9)) mask |= TelemetryHub.NEED_DRIVE_MODE;
+        if (metricEnabled(prefs, widgetId, 10)) mask |= TelemetryHub.NEED_ENGINE_HOURS;
         return mask;
     }
 
@@ -376,24 +373,16 @@ final class InfoWidgets {
             items.add(new MetricItem("Скорость", speed == null ? null : String.valueOf(speed), "км/ч", R.drawable.ic_speed));
         }
         if (enabled[8]) {
-            Double coolant = snap == null ? null : snap.coolantTempC;
-            MetricItem item = new MetricItem("Антифриз", temp(coolant), null, R.drawable.ic_coolant);
-            if (coolant != null) {
-                item.status = coolant >= 105.0 ? STATUS_ALERT : coolant >= 98.0 ? STATUS_WARN : STATUS_NORMAL;
-            }
-            items.add(item);
-        }
-        if (enabled[9]) {
             MetricItem item = new MetricItem("Передача", snap == null ? null : snap.gear, null, R.drawable.ic_gear);
             item.badgeValue = true;
             items.add(item);
         }
-        if (enabled[10]) {
+        if (enabled[9]) {
             MetricItem item = new MetricItem("Режим", snap == null ? null : snap.driveMode, null, R.drawable.ic_drive_mode);
             item.badgeValue = true;
             items.add(item);
         }
-        if (enabled[11]) {
+        if (enabled[10]) {
             EngineHoursTracker.Snapshot eh = snap == null ? null : snap.engineHours;
             MetricItem item = new MetricItem("После ТО", eh == null ? null : EngineHoursTracker.formatHours(eh.serviceSeconds),
                     "ч", R.drawable.ic_engine_hours);
@@ -602,17 +591,17 @@ final class InfoWidgets {
             LinearLayout chips = new LinearLayout(context);
             chips.setOrientation(LinearLayout.HORIZONTAL);
             int chipSp = clamp(type.labelSp - 1, 12, 15);
-            String firstLabel = sinceService ? "Интервал" : "После ТО";
+            String firstLabel = "ТО";
             String firstVal = sinceService
                     ? (showSession ? "из " + eh.serviceIntervalHours + " ч · всего " + total + " ч"
                             : "из " + eh.serviceIntervalHours + " ч")
                     : service + " / " + eh.serviceIntervalHours + " ч";
-            chips.addView(infoChip(context, firstLabel, firstVal, chipSp, palette, night),
-                    new LinearLayout.LayoutParams(0, -2, showSession ? 1.25f : 1f));
+            chips.addView(infoChip(context, firstLabel, firstVal, chipSp, palette, night, true),
+                    new LinearLayout.LayoutParams(0, -2, 1f));
             if (showSession) {
-                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -2, 0.75f);
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
                 sp.leftMargin = Ui.dp(context, 8);
-                chips.addView(infoChip(context, "Поездка", trip, chipSp, palette, night), sp);
+                chips.addView(infoChip(context, "Поездка", trip, chipSp, palette, night, false), sp);
             }
             LinearLayout.LayoutParams chp = new LinearLayout.LayoutParams(-1, -2);
             chp.topMargin = Ui.dp(context, clamp(contentH / 12, 8, 14));
@@ -885,7 +874,7 @@ final class InfoWidgets {
     }
 
     private static LinearLayout infoChip(Context context, String label, String value, int sp,
-                                         AtlasTheme.Palette palette, boolean night) {
+                                         AtlasTheme.Palette palette, boolean night, boolean fillWidth) {
         LinearLayout chip = new LinearLayout(context);
         chip.setOrientation(LinearLayout.HORIZONTAL);
         chip.setGravity(Gravity.CENTER_VERTICAL);
@@ -894,7 +883,7 @@ final class InfoWidgets {
 
         TextView lbl = singleLineText(context, label, sp, palette.textMuted, false, false, false);
         TextView val = singleLineText(context, value, sp, palette.text, true, true, false);
-        chip.addView(lbl, new LinearLayout.LayoutParams(0, -2, 1f));
+        chip.addView(lbl, fillWidth ? new LinearLayout.LayoutParams(0, -2, 1f) : new LinearLayout.LayoutParams(-2, -2));
         LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-2, -2);
         vp.leftMargin = Ui.dp(context, 8);
         chip.addView(val, vp);

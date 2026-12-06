@@ -838,7 +838,7 @@ public final class SettingsActivity extends ScaledActivity {
         fuelBtn.setOnClickListener(v -> editFuelFormula(refreshFuel));
 
         LinearLayout adbCard = card(page, "Локальный ADB и VHAL",
-                "Чтение оборотов двигателя, передачи, скорости, ОЖ и учёт моточасов через локальный ADB.");
+                "Чтение оборотов двигателя, ступени передачи (D1–D8) и учёт моточасов через локальный ADB.");
         LinearLayout adbBody = column();
         Runnable syncAdbVisibility = () -> adbBody.setVisibility(
                 prefs.getBoolean(TelemetryHub.KEY_ADB_ENABLED, false) ? View.VISIBLE : View.GONE);
@@ -894,7 +894,7 @@ public final class SettingsActivity extends ScaledActivity {
             int ms = index == 0 ? 1_000 : index == 1 ? 2_000 : 5_000;
             prefs.edit().putInt(TelemetryHub.KEY_ADB_POLL_MS, ms).apply();
         });
-        adbAdvanced.addView(hint("Используется для живых показателей (обороты, скорость, передача, ОЖ). "
+        adbAdvanced.addView(hint("Используется для живых показателей (обороты, ступень передачи). "
                 + "Для одних моточасов всегда используется шаг 30 секунд."));
         adbBody.addView(adbAdvanced);
         adbCard.addView(adbBody);

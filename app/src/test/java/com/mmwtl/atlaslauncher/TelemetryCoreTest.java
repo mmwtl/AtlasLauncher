@@ -98,5 +98,18 @@ public class TelemetryCoreTest {
         assertEquals("Спорт", TelemetryHub.defaultDriveModeLabel(570_491_139));
         assertEquals("Интеллект.", TelemetryHub.defaultDriveModeLabel(570_491_158));
         assertNull(TelemetryHub.defaultDriveModeLabel(255));
+
+        assertEquals("P", TelemetryHub.formatEcarxGear(2_097_712));
+        assertEquals("R", TelemetryHub.formatEcarxGear(2_097_728));
+        assertEquals("N", TelemetryHub.formatEcarxGear(2_097_680));
+        assertEquals("D", TelemetryHub.formatEcarxGear(2_097_696));
+        assertEquals("M1", TelemetryHub.formatEcarxGear(2_097_665));
+        assertEquals("M8", TelemetryHub.formatEcarxGear(2_097_672));
+        assertNull(TelemetryHub.formatEcarxGear(-1));
+        assertNull(TelemetryHub.formatEcarxGear(0));
+        assertEquals(0, TelemetryHub.NEED_SPEED & TelemetryHub.NEED_VHAL_LIVE);
+        assertTrue((TelemetryHub.NEED_SPEED & TelemetryHub.NEED_CAR_ANY) != 0);
+        assertTrue((TelemetryHub.NEED_GEAR & TelemetryHub.NEED_CAR_ANY) != 0);
+        assertTrue((TelemetryHub.NEED_GEAR & TelemetryHub.NEED_VHAL_LIVE) != 0);
     }
 }
