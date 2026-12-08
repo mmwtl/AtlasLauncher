@@ -11,6 +11,7 @@ import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.text.TextUtils;
@@ -192,14 +193,17 @@ final class DesktopShortcuts {
 
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
-        int pad = Ui.dp(context, style.cardEnabled ? 8 : 4);
+        int padDp = style.cardEnabled ? 10 : 4;
+        int pad = Ui.dp(context, padDp);
         tile.setPadding(pad, pad, pad, pad);
 
-        int radius = Ui.dp(context, 24);
+        int radius = Ui.dp(context, 22);
         if (style.cardEnabled) {
             int surface = AtlasTheme.withAlpha(AtlasTheme.palette(context).tileOff, 255 * style.cardOpacity / 100);
-            tile.setBackground(new RippleDrawable(context.getColorStateList(R.color.neutral_ripple),
-                    Ui.rounded(surface, radius), Ui.rounded(Color.WHITE, radius)));
+            int cardInset = Ui.dp(context, 4);
+            RippleDrawable ripple = new RippleDrawable(context.getColorStateList(R.color.neutral_ripple),
+                    Ui.rounded(surface, radius), Ui.rounded(Color.WHITE, radius));
+            tile.setBackground(new InsetDrawable(ripple, cardInset));
         } else {
             tile.setBackground(new RippleDrawable(context.getColorStateList(R.color.neutral_ripple),
                     null, Ui.rounded(Color.WHITE, radius)));
@@ -212,10 +216,14 @@ final class DesktopShortcuts {
             tile.setClickable(false);
         }
 
-        int labelReserveDp = style.showLabel ? Math.max(24, style.labelSizeSp + 12) : 0;
-        int maxIconW = Math.max(32, placement.width - (style.cardEnabled ? 24 : 12));
-        int maxIconH = Math.max(32, placement.height - (style.cardEnabled ? 24 : 12) - labelReserveDp);
-        int fitDp = Math.max(32, Math.min(maxIconW, maxIconH));
+        int maxLines = placement.height >= HomeActivity.WIDGET_SIZE_UNIT_DP * 2 ? 2 : 1;
+        float fontScale = Math.max(1f, context.getResources().getConfiguration().fontScale);
+        int labelLineDp = (int) Math.ceil(style.labelSizeSp * fontScale * 1.35f) + 2;
+        int labelGapDp = 4;
+        int labelReserveDp = style.showLabel ? labelLineDp * maxLines + labelGapDp : 0;
+        int maxIconW = Math.max(24, placement.width - padDp * 2);
+        int maxIconH = Math.max(24, placement.height - padDp * 2 - labelReserveDp);
+        int fitDp = Math.max(24, Math.min(maxIconW, maxIconH));
         int iconDp = style.iconSizeDp == ICON_SIZE_AUTO
                 ? Math.min(MAX_ICON_DP, fitDp)
                 : Math.min(style.iconSizeDp, fitDp);
@@ -233,8 +241,9 @@ final class DesktopShortcuts {
             TextView label = new TextView(context);
             label.setText(title);
             label.setTextSize(style.labelSizeSp);
+            label.setIncludeFontPadding(false);
             label.setGravity(Gravity.CENTER);
-            label.setMaxLines(placement.height >= HomeActivity.WIDGET_SIZE_UNIT_DP * 2 ? 2 : 1);
+            label.setMaxLines(maxLines);
             label.setEllipsize(TextUtils.TruncateAt.END);
             if (style.cardEnabled) {
                 label.setTextColor(context.getColor(R.color.neutral_text));
@@ -246,7 +255,7 @@ final class DesktopShortcuts {
                 }
             }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = Ui.dp(context, 4);
+            lp.topMargin = Ui.dp(context, labelGapDp);
             tile.addView(label, lp);
         }
     }

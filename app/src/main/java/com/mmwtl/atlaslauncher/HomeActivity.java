@@ -2971,7 +2971,8 @@ public final class HomeActivity extends Activity {
 
     private FrameLayout createWidgetContainer(WidgetPlacement placement, AppWidgetProviderInfo info) {
         View hostView;
-        boolean inset = info == null && !isBuiltIn(placement.id, CLOCK_WIDGET_ID);
+        boolean inset = info == null && !isBuiltIn(placement.id, CLOCK_WIDGET_ID)
+                && !isBuiltIn(placement.id, SHORTCUT_WIDGET_ID);
         if (isBuiltIn(placement.id, CLOCK_WIDGET_ID)) {
             hostView = BuiltInWidgets.createClock(this, placement);
         } else if (placement.id == DOCK_WIDGET_ID) {
