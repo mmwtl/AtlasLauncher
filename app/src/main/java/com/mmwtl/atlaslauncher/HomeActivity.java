@@ -17,6 +17,7 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -64,7 +65,9 @@ import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Display;
 import android.view.DragEvent;
 import android.view.Gravity;
@@ -80,8 +83,10 @@ import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.GridView;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -1972,7 +1977,7 @@ public final class HomeActivity extends Activity {
         providers.forEach(this::fitFixedWidget);
         if (stackTarget != null) providers.removeIf(provider -> !fitsStack(stackTarget, provider));
         int[] builtIns = stackTarget == null
-                ? new int[]{CLOCK_WIDGET_ID, DOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID, INFO_WIDGET_ID, ENGINE_HOURS_WIDGET_ID, SHORTCUT_WIDGET_ID}
+                ? new int[]{CLOCK_WIDGET_ID, DOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID, INFO_WIDGET_ID, ENGINE_HOURS_WIDGET_ID}
                 : new int[]{CLOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID, INFO_WIDGET_ID, ENGINE_HOURS_WIDGET_ID};
         Collator collator = Collator.getInstance(Locale.getDefault());
         Collections.sort(providers, (a, b) -> collator.compare(String.valueOf(a.loadLabel(pm)), String.valueOf(b.loadLabel(pm))));
@@ -1983,7 +1988,7 @@ public final class HomeActivity extends Activity {
         content.setBackground(AtlasTheme.cardDrawable(this, palette.surface, 32, palette));
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        String title = stackTarget == null ? "Добавить виджет" : "Добавить в стак";
+        String title = stackTarget == null ? "Добавить на стол" : "Добавить в стак";
         titleRow.addView(label(title, 24, palette.text, true), new LinearLayout.LayoutParams(0, -2, 1));
         Dialog dialog = new Dialog(this);
         widgetPicker = dialog;
@@ -1996,6 +2001,8 @@ public final class HomeActivity extends Activity {
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, dp(76));
         titleParams.bottomMargin = dp(12);
         content.addView(titleRow, titleParams);
+
+        FrameLayout tabBody = new FrameLayout(this);
         GridView grid = new GridView(this);
         grid.setNumColumns(GridView.AUTO_FIT);
         grid.setColumnWidth(dp(WIDGET_PREVIEW_DP + 40));
@@ -2003,7 +2010,51 @@ public final class HomeActivity extends Activity {
         grid.setVerticalSpacing(dp(10));
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         grid.setVerticalScrollBarEnabled(false);
-        content.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+        tabBody.addView(grid, new FrameLayout.LayoutParams(-1, -1));
+
+        boolean[] draggingFromPicker = {false};
+        if (stackTarget == null) {
+            LinearLayout appsTab = buildPickerAppsTab(dialog, content, palette, draggingFromPicker);
+            appsTab.setVisibility(View.GONE);
+            tabBody.addView(appsTab, new FrameLayout.LayoutParams(-1, -1));
+
+            LinearLayout tabs = new LinearLayout(this);
+            Button widgetsTabBtn = neutralButton("Виджеты");
+            Button appsTabBtn = neutralButton("Приложения");
+            selectSegment(widgetsTabBtn, true);
+            selectSegment(appsTabBtn, false);
+            widgetsTabBtn.setOnClickListener(v -> {
+                selectSegment(widgetsTabBtn, true);
+                selectSegment(appsTabBtn, false);
+                grid.setVisibility(View.VISIBLE);
+                appsTab.setVisibility(View.GONE);
+                getSystemService(InputMethodManager.class).hideSoftInputFromWindow(content.getWindowToken(), 0);
+            });
+            appsTabBtn.setOnClickListener(v -> {
+                selectSegment(widgetsTabBtn, false);
+                selectSegment(appsTabBtn, true);
+                grid.setVisibility(View.GONE);
+                appsTab.setVisibility(View.VISIBLE);
+            });
+            tabs.addView(widgetsTabBtn, new LinearLayout.LayoutParams(0, dp(56), 1));
+            LinearLayout.LayoutParams appsBtnParams = new LinearLayout.LayoutParams(0, dp(56), 1);
+            appsBtnParams.leftMargin = dp(8);
+            tabs.addView(appsTabBtn, appsBtnParams);
+            LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, -2);
+            tabsParams.bottomMargin = dp(12);
+            content.addView(tabs, tabsParams);
+
+            content.setOnDragListener((view, event) -> {
+                if (!draggingFromPicker[0]) return false;
+                if (event.getAction() == DragEvent.ACTION_DRAG_ENDED) {
+                    draggingFromPicker[0] = false;
+                    AllAppsActivity.draggedShortcut = null;
+                    dialog.dismiss();
+                }
+                return event.getAction() != DragEvent.ACTION_DROP;
+            });
+        }
+        content.addView(tabBody, new LinearLayout.LayoutParams(-1, 0, 1));
         WidgetGrid cells = widgetGrid();
         Bitmap[] previews = new Bitmap[providers.size()];
         BaseAdapter adapter = new BaseAdapter() {
@@ -2020,8 +2071,6 @@ public final class HomeActivity extends Activity {
                         case TEXT_WIDGET_ID: return widgetPreviewTile(textPreview(), "Текст", "AtlasLauncher");
                         case INFO_WIDGET_ID: return widgetPreviewTile(infoPreview(), "Инфопанель", "AtlasLauncher");
                         case ENGINE_HOURS_WIDGET_ID: return widgetPreviewTile(engineHoursPreview(), "Моточасы", "AtlasLauncher");
-                        case SHORTCUT_WIDGET_ID:
-                            return widgetPreviewTile(shortcutPreview(), "Ярлык приложения", "AtlasLauncher");
                     }
                 }
                 int providerIndex = position - builtIns.length;
@@ -2073,15 +2122,16 @@ public final class HomeActivity extends Activity {
                             Math.round(1.5f * WIDGET_SIZE_UNIT_DP),
                             "Недостаточно места для моточасов", stackTarget);
                     break;
-                case SHORTCUT_WIDGET_ID:
-                    pickAppForShortcut();
-                    break;
             }
         });
         // Preview images can be large bitmaps, so decode and downscale them off the UI thread.
         ExecutorService loader = Executors.newSingleThreadExecutor();
         dialog.setOnDismissListener(d -> {
             loader.shutdownNow();
+            if (draggingFromPicker[0]) {
+                draggingFromPicker[0] = false;
+                AllAppsActivity.draggedShortcut = null;
+            }
             if (widgetPicker == dialog) widgetPicker = null;
         });
         int density = getResources().getDisplayMetrics().densityDpi;
@@ -2303,15 +2353,6 @@ public final class HomeActivity extends Activity {
         return frame;
     }
 
-    private View shortcutPreview() {
-        WidgetPlacement sample = new WidgetPlacement(0, 0, 0, WIDGET_SIZE_UNIT_DP, WIDGET_SIZE_UNIT_DP);
-        if (!apps.isEmpty()) sample.component = apps.get(0).component.flattenToString();
-        View view = DesktopShortcuts.createView(this, sample, apps, null);
-        FrameLayout frame = new FrameLayout(this);
-        frame.addView(view, new FrameLayout.LayoutParams(dp(96), dp(96), Gravity.CENTER));
-        return frame;
-    }
-
     private View buttonsPreview(View view) {
         LinearLayout panel = (LinearLayout) view;
         // The tile itself picks the widget.
@@ -2506,19 +2547,104 @@ public final class HomeActivity extends Activity {
         showWidgets();
     }
 
-    private void pickAppForShortcut() {
-        List<AppEntry> entries = apps.isEmpty() ? queryApps(this) : apps;
-        if (entries.isEmpty()) {
-            Toast.makeText(this, "Приложения ещё загружаются", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        String[] labels = new String[entries.size()];
-        for (int i = 0; i < entries.size(); i++) labels[i] = entries.get(i).label;
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Выберите приложение для ярлыка")
-                .setItems(labels, (d, which) -> addShortcutWidget(entries.get(which).component.flattenToString()))
-                .setNegativeButton("Отмена", null)
-                .show();
+    private LinearLayout buildPickerAppsTab(Dialog dialog, View dialogContent, AtlasTheme.Palette palette,
+                                            boolean[] draggingFromPicker) {
+        LinearLayout tab = new LinearLayout(this);
+        tab.setOrientation(LinearLayout.VERTICAL);
+
+        EditText search = new EditText(this);
+        search.setHint("Поиск приложений");
+        search.setHintTextColor(palette.textMuted);
+        search.setTextColor(palette.text);
+        search.setTextSize(17);
+        search.setSingleLine(true);
+        search.setBackground(round(palette.raised, Color.TRANSPARENT, 20));
+        search.setPadding(dp(20), dp(12), dp(20), dp(12));
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, dp(58));
+        searchParams.bottomMargin = dp(8);
+        tab.addView(search, searchParams);
+
+        TextView hint = label("Нажмите, чтобы добавить, или удерживайте и перетащите на стол", 13, palette.textMuted, false);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
+        hintParams.bottomMargin = dp(10);
+        tab.addView(hint, hintParams);
+
+        List<AppEntry> allEntries = apps.isEmpty() ? queryApps(this) : new ArrayList<>(apps);
+        List<AppEntry> filtered = new ArrayList<>(allEntries);
+        GridView appsGrid = new GridView(this);
+        appsGrid.setNumColumns(GridView.AUTO_FIT);
+        appsGrid.setColumnWidth(dp(136));
+        appsGrid.setHorizontalSpacing(dp(10));
+        appsGrid.setVerticalSpacing(dp(12));
+        appsGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+        appsGrid.setVerticalScrollBarEnabled(false);
+
+        BaseAdapter appsAdapter = new BaseAdapter() {
+            @Override public int getCount() { return filtered.size(); }
+            @Override public Object getItem(int position) { return filtered.get(position); }
+            @Override public long getItemId(int position) { return position; }
+            @Override public View getView(int position, View old, ViewGroup parent) {
+                AppEntry app = filtered.get(position);
+                LinearLayout tile = new LinearLayout(HomeActivity.this);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setGravity(Gravity.CENTER);
+                tile.setPadding(dp(6), dp(8), dp(6), dp(8));
+                tile.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
+                        null, round(Color.WHITE, Color.TRANSPARENT, 20)));
+                ImageView icon = new ImageView(HomeActivity.this);
+                icon.setImageDrawable(app.icon);
+                tile.addView(icon, new LinearLayout.LayoutParams(dp(80), dp(80)));
+                TextView title = label(app.label, 14, palette.text, false);
+                title.setGravity(Gravity.CENTER);
+                title.setMaxLines(2);
+                title.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(38));
+                lp.topMargin = dp(6);
+                tile.addView(title, lp);
+                tile.setContentDescription(app.label);
+                return tile;
+            }
+        };
+        appsGrid.setAdapter(appsAdapter);
+        appsGrid.setOnItemClickListener((parent, view, position, id) -> {
+            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(), 0);
+            dialog.dismiss();
+            addShortcutWidget(filtered.get(position).component.flattenToString());
+        });
+        appsGrid.setOnItemLongClickListener((parent, view, position, id) -> {
+            AppEntry app = filtered.get(position);
+            View icon = ((ViewGroup) view).getChildAt(0);
+            ClipData clip = new ClipData("AtlasLauncher", new String[]{AllAppsActivity.SHORTCUT_DRAG_MIME}, new ClipData.Item(""));
+            draggingFromPicker[0] = true;
+            AllAppsActivity.draggedShortcut = app;
+            if (!icon.startDragAndDrop(clip, new View.DragShadowBuilder(icon), null, View.DRAG_FLAG_GLOBAL)) {
+                draggingFromPicker[0] = false;
+                AllAppsActivity.draggedShortcut = null;
+                return false;
+            }
+            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(), 0);
+            Window win = dialog.getWindow();
+            if (win != null) {
+                win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                win.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+            }
+            dialogContent.setAlpha(0f);
+            return true;
+        });
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String query = s.toString().toLowerCase(Locale.getDefault());
+                filtered.clear();
+                for (AppEntry entry : allEntries) {
+                    if (entry.label.toLowerCase(Locale.getDefault()).contains(query)) filtered.add(entry);
+                }
+                appsAdapter.notifyDataSetChanged();
+            }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        tab.addView(appsGrid, new LinearLayout.LayoutParams(-1, 0, 1));
+        return tab;
     }
 
     private void addShortcutWidget(String component) {
@@ -2526,7 +2652,9 @@ public final class HomeActivity extends Activity {
         if (grid == null) return;
         int columns = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
         int rows = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
-        Point slot = findGridSlot(grid, 0, 0, columns, rows, onPage(widgets, currentPage));
+        // Prefer placing below the top edit bar so a newly added shortcut is immediately visible.
+        int wantedY = editingWidgets && grid.height > WIDGET_SIZE_UNIT_DP * 2 ? WIDGET_SIZE_UNIT_DP : 0;
+        Point slot = findGridSlot(grid, 0, wantedY, columns, rows, onPage(widgets, currentPage));
         if (slot == null) {
             Toast.makeText(this, "Недостаточно места для ярлыка", Toast.LENGTH_SHORT).show();
             return;
@@ -4646,7 +4774,7 @@ public final class HomeActivity extends Activity {
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
     private int pxToDp(float value) { return Math.round(value / getResources().getDisplayMetrics().density); }
 
-    /** The widget area: a horizontal swipe that nothing under the finger scrolls itself moves between pages. */
+    /** The widget area: horizontal swipes switch pages, and a single-finger swipe up opens All Apps. */
     private final class PagedRow extends FrameLayout {
         private final int touchSlop = ViewConfiguration.get(HomeActivity.this).getScaledTouchSlop();
         private final int minFling = ViewConfiguration.get(HomeActivity.this).getScaledMinimumFlingVelocity() * 4;
@@ -4654,6 +4782,7 @@ public final class HomeActivity extends Activity {
         private float downX;
         private float downY;
         private boolean paging;
+        private boolean swipingUp;
         private boolean blocked;
 
         PagedRow(Context context) {
@@ -4661,7 +4790,7 @@ public final class HomeActivity extends Activity {
         }
 
         @Override public boolean shouldDelayChildPressedState() {
-            return pages.size() > 1;
+            return pages.size() > 1 || !editingWidgets;
         }
 
         @Override public boolean onInterceptTouchEvent(MotionEvent event) {
@@ -4673,9 +4802,9 @@ public final class HomeActivity extends Activity {
         }
 
         @Override public boolean onTouchEvent(MotionEvent event) {
-            boolean wasPaging = paging;
+            boolean wasHandling = paging || swipingUp;
             if (!trackPaging(event)) return super.onTouchEvent(event);
-            if (!wasPaging) {
+            if (!wasHandling) {
                 // A swipe that started on empty space does not click it.
                 MotionEvent cancel = MotionEvent.obtain(event);
                 cancel.setAction(MotionEvent.ACTION_CANCEL);
@@ -4685,7 +4814,7 @@ public final class HomeActivity extends Activity {
             return true;
         }
 
-        /** Returns true once the gesture is a page swipe; the rest of it then belongs to the pages. */
+        /** Returns true once the gesture is a page swipe or an upward swipe for All Apps. */
         private boolean trackPaging(MotionEvent event) {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
@@ -4693,39 +4822,81 @@ public final class HomeActivity extends Activity {
                 downX = event.getX();
                 downY = event.getY();
                 paging = false;
-                // Hidden widgets leave the pages swipeable: each page's wallpaper tint and blur stay in view.
-                blocked = pages.size() < 2;
+                swipingUp = false;
+                blocked = false;
             }
             velocity.addMovement(event);
             if (action == MotionEvent.ACTION_POINTER_DOWN) {
-                // Multi-finger gestures are not page swipes.
+                // Multi-finger gestures are neither page swipes nor All Apps swipes.
                 if (paging && !blocked) snapToPage(currentPage);
+                swipingUp = false;
                 blocked = true;
             } else if (action == MotionEvent.ACTION_MOVE && !blocked) {
                 float dx = event.getX() - downX;
-                if (!paging) {
-                    if (Math.abs(dx) <= touchSlop || Math.abs(dx) <= Math.abs(event.getY() - downY)) return false;
-                    if (canScroll(this, downX, downY, dx)) {
-                        blocked = true;
+                float dy = event.getY() - downY;
+                if (!paging && !swipingUp) {
+                    if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy)) {
+                        if (pages.size() < 2 || canScroll(this, downX, downY, dx)) {
+                            blocked = true;
+                            return false;
+                        }
+                        paging = true;
+                        downX += Math.signum(dx) * touchSlop;
+                        dx = event.getX() - downX;
+                    } else if (Math.abs(dy) > touchSlop && Math.abs(dy) > Math.abs(dx)) {
+                        // Swipe up opens All Apps unless a stack or scrollable widget under the finger takes it.
+                        if (dy > 0 || editingWidgets || canScrollVertical(this, downX, downY, 1)) {
+                            blocked = true;
+                            return false;
+                        }
+                        swipingUp = true;
+                        return true;
+                    } else {
                         return false;
                     }
-                    paging = true;
-                    downX += Math.signum(dx) * touchSlop;
-                    dx = event.getX() - downX;
                 }
-                // Past the first and the last page the pages follow the finger only a little.
-                if (dx > 0 && currentPage == 0 || dx < 0 && currentPage == pages.size() - 1) dx /= 3;
-                layoutPages(dx);
-            } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && paging && !blocked) {
-                velocity.computeCurrentVelocity(1000);
-                float dx = event.getX() - downX;
-                int page = currentPage;
-                if (action == MotionEvent.ACTION_UP && (dx < -getWidth() / 4f || velocity.getXVelocity() < -minFling)) page++;
-                else if (action == MotionEvent.ACTION_UP && (dx > getWidth() / 4f || velocity.getXVelocity() > minFling)) page--;
-                snapToPage(page);
+                if (paging) {
+                    // Past the first and the last page the pages follow the finger only a little.
+                    if (dx > 0 && currentPage == 0 || dx < 0 && currentPage == pages.size() - 1) dx /= 3;
+                    layoutPages(dx);
+                }
+            } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && !blocked) {
+                if (paging) {
+                    velocity.computeCurrentVelocity(1000);
+                    float dx = event.getX() - downX;
+                    int page = currentPage;
+                    if (action == MotionEvent.ACTION_UP && (dx < -getWidth() / 4f || velocity.getXVelocity() < -minFling)) page++;
+                    else if (action == MotionEvent.ACTION_UP && (dx > getWidth() / 4f || velocity.getXVelocity() > minFling)) page--;
+                    snapToPage(page);
+                } else if (swipingUp) {
+                    velocity.computeCurrentVelocity(1000);
+                    float upDistance = downY - event.getY();
+                    if (action == MotionEvent.ACTION_UP && upDistance > touchSlop
+                            && (upDistance > dp(72) || velocity.getYVelocity() < -minFling)) {
+                        AllAppsActivity.open(HomeActivity.this);
+                    }
+                    swipingUp = false;
+                    return true;
+                }
             }
-            return paging;
+            return paging || swipingUp;
         }
+    }
+
+    private static boolean canScrollVertical(View view, float x, float y, int direction) {
+        if (view instanceof WidgetStackView) return true;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = group.getChildCount() - 1; i >= 0; i--) {
+                View child = group.getChildAt(i);
+                float childX = x + group.getScrollX() - child.getLeft() - child.getTranslationX();
+                float childY = y + group.getScrollY() - child.getTop() - child.getTranslationY();
+                if (child.getVisibility() == View.VISIBLE && childX >= 0 && childY >= 0 && childX < child.getWidth()
+                        && childY < child.getHeight() && canScrollVertical(child, childX, childY, direction))
+                    return true;
+            }
+        }
+        return view.canScrollVertically(direction);
     }
 
     private static boolean canScroll(View view, float x, float y, float dx) {
