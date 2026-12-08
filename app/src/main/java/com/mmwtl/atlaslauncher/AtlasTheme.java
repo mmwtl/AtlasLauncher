@@ -329,4 +329,30 @@ enum AtlasTheme {
         }
         return drawable;
     }
+
+    /** Translucent themed surface for overlay sheets (All Apps, Add to Desktop), following theme opacity. */
+    static GradientDrawable panelDrawable(Context context, int radiusDp, Palette palette) {
+        boolean night = isConfigurationNight(context);
+        int baseOpacity = effectiveOpacity(context, night);
+        int sheetOpacity = baseOpacity >= 96 ? baseOpacity : Math.min(95, Math.max(88, baseOpacity + 28));
+        GradientDrawable drawable = Ui.rounded(withAlpha(palette.surface, 255 * sheetOpacity / 100),
+                Ui.dp(context, radiusDp));
+        int strokeColor = palette.strokeAlpha > 0
+                ? withAlpha(palette.stroke, Math.min(220, palette.strokeAlpha + 30))
+                : withAlpha(palette.text, night ? 28 : 22);
+        drawable.setStroke(Math.max(1, Ui.dp(context, 1)), strokeColor);
+        return drawable;
+    }
+
+    /** Subtle themed container for inputs, circular action buttons and tracks inside overlay sheets. */
+    static GradientDrawable inputDrawable(Context context, int radiusDp, Palette palette) {
+        boolean night = isConfigurationNight(context);
+        int fill = withAlpha(palette.raised, night ? 205 : 235);
+        GradientDrawable drawable = Ui.rounded(fill, Ui.dp(context, radiusDp));
+        int strokeColor = palette.strokeAlpha > 0
+                ? withAlpha(palette.stroke, Math.max(64, palette.strokeAlpha * 2 / 3))
+                : withAlpha(palette.text, night ? 24 : 20);
+        drawable.setStroke(Math.max(1, Ui.dp(context, 1)), strokeColor);
+        return drawable;
+    }
 }

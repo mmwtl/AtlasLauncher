@@ -65,9 +65,7 @@ import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
-import android.text.Editable;
 import android.text.TextUtils;
-import android.text.TextWatcher;
 import android.view.Display;
 import android.view.DragEvent;
 import android.view.Gravity;
@@ -86,7 +84,6 @@ import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.GridView;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -1981,28 +1978,140 @@ public final class HomeActivity extends Activity {
                 : new int[]{CLOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID, INFO_WIDGET_ID, ENGINE_HOURS_WIDGET_ID};
         Collator collator = Collator.getInstance(Locale.getDefault());
         Collections.sort(providers, (a, b) -> collator.compare(String.valueOf(a.loadLabel(pm)), String.valueOf(b.loadLabel(pm))));
+
         AtlasTheme.Palette palette = AtlasTheme.palette(this);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(22), dp(20), dp(22), dp(20));
-        content.setBackground(AtlasTheme.cardDrawable(this, palette.surface, 32, palette));
-        LinearLayout titleRow = new LinearLayout(this);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        String title = stackTarget == null ? "Добавить на стол" : "Добавить в стак";
-        titleRow.addView(label(title, 24, palette.text, true), new LinearLayout.LayoutParams(0, -2, 1));
+        content.setPadding(dp(22), dp(18), dp(22), dp(12));
+        content.setBackground(AtlasTheme.panelDrawable(this, 30, palette));
+
         Dialog dialog = new Dialog(this);
         widgetPicker = dialog;
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        Button close = neutralButton("×");
-        close.setContentDescription("Закрыть список виджетов");
-        close.setTextSize(22);
-        close.setOnClickListener(v -> dialog.dismiss());
-        titleRow.addView(close, new LinearLayout.LayoutParams(dp(64), dp(64)));
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, dp(76));
-        titleParams.bottomMargin = dp(12);
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        String title = stackTarget == null ? "Добавить на стол" : "Добавить в стак";
+        titleRow.addView(label(title, 22, palette.text, true), new LinearLayout.LayoutParams(0, -2, 1));
+        Button close = AllAppsActivity.createCloseButton(this, palette, "Закрыть список виджетов", dialog::dismiss);
+        titleRow.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, dp(56));
+        titleParams.bottomMargin = dp(10);
         content.addView(titleRow, titleParams);
 
-        FrameLayout tabBody = new FrameLayout(this);
+        WidgetGrid cells = widgetGrid();
+        String[] builtInTitles = new String[builtIns.length];
+        for (int i = 0; i < builtIns.length; i++) builtInTitles[i] = builtInPickerTitle(builtIns[i]);
+        String[] providerTitles = new String[providers.size()];
+        String[] providerDetails = new String[providers.size()];
+        for (int i = 0; i < providers.size(); i++) {
+            AppWidgetProviderInfo provider = providers.get(i);
+            providerTitles[i] = String.valueOf(provider.loadLabel(pm));
+            String details = provider.provider.getPackageName();
+            try {
+                CharSequence appLabel = pm.getApplicationLabel(pm.getApplicationInfo(details, 0));
+                // The OneOS media widget app has an empty label.
+                if (!TextUtils.isEmpty(appLabel)) details = String.valueOf(appLabel);
+            } catch (PackageManager.NameNotFoundException ignored) { }
+            if (cells != null && stackTarget == null) {
+                Point padding = widgetPaddingDp(provider);
+                int width = pxToDp(Math.max(provider.minWidth, provider.minResizeWidth)) + padding.x;
+                int height = pxToDp(Math.max(provider.minHeight, provider.minResizeHeight)) + padding.y;
+                details += " · " + cells.initialSpan(width, cells.cellWidth, cells.columns) + "×" +
+                        cells.initialSpan(height, cells.cellHeight, cells.rows);
+            }
+            providerDetails[i] = details;
+        }
+
+        List<int[]> visibleWidgets = new ArrayList<>();
+        Bitmap[] previews = new Bitmap[providers.size()];
+        BaseAdapter adapter = new BaseAdapter() {
+            @Override public int getCount() { return visibleWidgets.size(); }
+            @Override public Object getItem(int position) { return visibleWidgets.get(position); }
+            @Override public long getItemId(int position) { return position; }
+            @Override public View getView(int position, View old, ViewGroup parent) {
+                int[] item = visibleWidgets.get(position);
+                if (item[0] == 0) {
+                    int idx = item[1];
+                    return widgetPreviewTile(builtInPickerPreview(builtIns[idx]), builtInTitles[idx], "AtlasLauncher");
+                }
+                int providerIndex = item[1];
+                ImageView image = new ImageView(HomeActivity.this);
+                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                image.setImageBitmap(previews[providerIndex]);
+                return widgetPreviewTile(image, providerTitles[providerIndex], providerDetails[providerIndex]);
+            }
+        };
+
+        LinearLayout widgetsTab = new LinearLayout(this);
+        widgetsTab.setOrientation(LinearLayout.VERTICAL);
+        String[] widgetQuery = {""};
+        int[] widgetFilter = {0}; // 0 = all, 1 = AtlasLauncher, 2 = third-party
+        TextView emptyWidgets = AllAppsActivity.createEmptyLabel(this, palette, "Ничего не найдено");
+        Runnable refreshWidgets = () -> {
+            String q = widgetQuery[0].trim().toLowerCase(Locale.getDefault());
+            visibleWidgets.clear();
+            if (widgetFilter[0] != 2) {
+                for (int i = 0; i < builtIns.length; i++) {
+                    if (q.isEmpty() || builtInTitles[i].toLowerCase(Locale.getDefault()).contains(q)
+                            || "atlaslauncher".contains(q)) {
+                        visibleWidgets.add(new int[]{0, i});
+                    }
+                }
+            }
+            if (widgetFilter[0] != 1) {
+                for (int i = 0; i < providers.size(); i++) {
+                    if (q.isEmpty() || providerTitles[i].toLowerCase(Locale.getDefault()).contains(q)
+                            || providerDetails[i].toLowerCase(Locale.getDefault()).contains(q)) {
+                        visibleWidgets.add(new int[]{1, i});
+                    }
+                }
+            }
+            adapter.notifyDataSetChanged();
+            emptyWidgets.setVisibility(visibleWidgets.isEmpty() ? View.VISIBLE : View.GONE);
+        };
+
+        AllAppsActivity.SearchBar widgetSearch = AllAppsActivity.createSearchBar(this, palette,
+                "Поиск виджетов", View.NO_ID, q -> {
+                    widgetQuery[0] = q;
+                    refreshWidgets.run();
+                });
+        LinearLayout.LayoutParams widgetSearchParams = new LinearLayout.LayoutParams(-1, dp(54));
+        widgetSearchParams.bottomMargin = dp(10);
+        widgetsTab.addView(widgetSearch.container, widgetSearchParams);
+
+        LinearLayout filterRow = new LinearLayout(this);
+        filterRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] filterLabels = {"Все", "AtlasLauncher", "Сторонние"};
+        Button[] filterButtons = new Button[filterLabels.length];
+        for (int i = 0; i < filterLabels.length; i++) {
+            int mode = i;
+            Button chip = new Button(this);
+            chip.setText(filterLabels[i]);
+            chip.setAllCaps(false);
+            chip.setTextSize(14);
+            chip.setIncludeFontPadding(false);
+            chip.setMinimumWidth(0);
+            chip.setMinWidth(0);
+            chip.setMinimumHeight(0);
+            chip.setMinHeight(0);
+            chip.setPadding(dp(16), 0, dp(16), 0);
+            styleFilterChip(chip, mode == 0, palette);
+            chip.setOnClickListener(v -> {
+                widgetFilter[0] = mode;
+                for (int j = 0; j < filterButtons.length; j++) styleFilterChip(filterButtons[j], j == mode, palette);
+                refreshWidgets.run();
+            });
+            filterButtons[i] = chip;
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(-2, dp(38));
+            if (i > 0) chipParams.leftMargin = dp(8);
+            filterRow.addView(chip, chipParams);
+        }
+        LinearLayout.LayoutParams filterParams = new LinearLayout.LayoutParams(-1, -2);
+        filterParams.bottomMargin = dp(10);
+        widgetsTab.addView(filterRow, filterParams);
+
+        FrameLayout widgetListHost = new FrameLayout(this);
         GridView grid = new GridView(this);
         grid.setNumColumns(GridView.AUTO_FIT);
         grid.setColumnWidth(dp(WIDGET_PREVIEW_DP + 40));
@@ -2010,98 +2119,20 @@ public final class HomeActivity extends Activity {
         grid.setVerticalSpacing(dp(10));
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         grid.setVerticalScrollBarEnabled(false);
-        tabBody.addView(grid, new FrameLayout.LayoutParams(-1, -1));
-
-        boolean[] draggingFromPicker = {false};
-        if (stackTarget == null) {
-            LinearLayout appsTab = buildPickerAppsTab(dialog, content, palette, draggingFromPicker);
-            appsTab.setVisibility(View.GONE);
-            tabBody.addView(appsTab, new FrameLayout.LayoutParams(-1, -1));
-
-            LinearLayout tabs = new LinearLayout(this);
-            Button widgetsTabBtn = neutralButton("Виджеты");
-            Button appsTabBtn = neutralButton("Приложения");
-            selectSegment(widgetsTabBtn, true);
-            selectSegment(appsTabBtn, false);
-            widgetsTabBtn.setOnClickListener(v -> {
-                selectSegment(widgetsTabBtn, true);
-                selectSegment(appsTabBtn, false);
-                grid.setVisibility(View.VISIBLE);
-                appsTab.setVisibility(View.GONE);
-                getSystemService(InputMethodManager.class).hideSoftInputFromWindow(content.getWindowToken(), 0);
-            });
-            appsTabBtn.setOnClickListener(v -> {
-                selectSegment(widgetsTabBtn, false);
-                selectSegment(appsTabBtn, true);
-                grid.setVisibility(View.GONE);
-                appsTab.setVisibility(View.VISIBLE);
-            });
-            tabs.addView(widgetsTabBtn, new LinearLayout.LayoutParams(0, dp(56), 1));
-            LinearLayout.LayoutParams appsBtnParams = new LinearLayout.LayoutParams(0, dp(56), 1);
-            appsBtnParams.leftMargin = dp(8);
-            tabs.addView(appsTabBtn, appsBtnParams);
-            LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, -2);
-            tabsParams.bottomMargin = dp(12);
-            content.addView(tabs, tabsParams);
-
-            content.setOnDragListener((view, event) -> {
-                if (!draggingFromPicker[0]) return false;
-                if (event.getAction() == DragEvent.ACTION_DRAG_ENDED) {
-                    draggingFromPicker[0] = false;
-                    AllAppsActivity.draggedShortcut = null;
-                    dialog.dismiss();
-                }
-                return event.getAction() != DragEvent.ACTION_DROP;
-            });
-        }
-        content.addView(tabBody, new LinearLayout.LayoutParams(-1, 0, 1));
-        WidgetGrid cells = widgetGrid();
-        Bitmap[] previews = new Bitmap[providers.size()];
-        BaseAdapter adapter = new BaseAdapter() {
-            @Override public int getCount() { return providers.size() + builtIns.length; }
-            @Override public Object getItem(int position) { return position; }
-            @Override public long getItemId(int position) { return position; }
-            @Override public View getView(int position, View old, ViewGroup parent) {
-                if (position < builtIns.length) {
-                    switch (builtIns[position]) {
-                        case CLOCK_WIDGET_ID: return widgetPreviewTile(clockPreview(), "Часы", "AtlasLauncher");
-                        case DOCK_WIDGET_ID: return widgetPreviewTile(dockPreview(), "Док приложений", "AtlasLauncher");
-                        case VOLUME_WIDGET_ID: return widgetPreviewTile(volumePreview(), "Громкость", "AtlasLauncher");
-                        case CONNECTIVITY_WIDGET_ID: return widgetPreviewTile(connectivityPreview(), "Wi-Fi и Bluetooth", "AtlasLauncher");
-                        case TEXT_WIDGET_ID: return widgetPreviewTile(textPreview(), "Текст", "AtlasLauncher");
-                        case INFO_WIDGET_ID: return widgetPreviewTile(infoPreview(), "Инфопанель", "AtlasLauncher");
-                        case ENGINE_HOURS_WIDGET_ID: return widgetPreviewTile(engineHoursPreview(), "Моточасы", "AtlasLauncher");
-                    }
-                }
-                int providerIndex = position - builtIns.length;
-                AppWidgetProviderInfo provider = providers.get(providerIndex);
-                ImageView image = new ImageView(HomeActivity.this);
-                image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                image.setImageBitmap(previews[providerIndex]);
-                String details = provider.provider.getPackageName();
-                try {
-                    CharSequence appLabel = pm.getApplicationLabel(pm.getApplicationInfo(details, 0));
-                    // The OneOS media widget app has an empty label.
-                    if (!TextUtils.isEmpty(appLabel)) details = String.valueOf(appLabel);
-                } catch (PackageManager.NameNotFoundException ignored) { }
-                if (cells != null && stackTarget == null) {
-                    Point padding = widgetPaddingDp(provider);
-                    int width = pxToDp(Math.max(provider.minWidth, provider.minResizeWidth)) + padding.x;
-                    int height = pxToDp(Math.max(provider.minHeight, provider.minResizeHeight)) + padding.y;
-                    details += " · " + cells.initialSpan(width, cells.cellWidth, cells.columns) + "×" +
-                            cells.initialSpan(height, cells.cellHeight, cells.rows);
-                }
-                return widgetPreviewTile(image, String.valueOf(provider.loadLabel(pm)), details);
-            }
-        };
+        grid.setClipToPadding(false);
+        grid.setPadding(0, dp(4), 0, dp(16));
+        grid.setVerticalFadingEdgeEnabled(true);
+        grid.setFadingEdgeLength(dp(20));
         grid.setAdapter(adapter);
         grid.setOnItemClickListener((parent, view, position, id) -> {
+            int[] item = visibleWidgets.get(position);
+            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(content.getWindowToken(), 0);
             dialog.dismiss();
-            if (position >= builtIns.length) {
-                addProviderWidget(providers.get(position - builtIns.length), stackTarget);
+            if (item[0] == 1) {
+                addProviderWidget(providers.get(item[1]), stackTarget);
                 return;
             }
-            switch (builtIns[position]) {
+            switch (builtIns[item[1]]) {
                 case CLOCK_WIDGET_ID: addClockWidget(stackTarget); break;
                 case DOCK_WIDGET_ID: addDockWidget(); break;
                 case VOLUME_WIDGET_ID:
@@ -2124,6 +2155,62 @@ public final class HomeActivity extends Activity {
                     break;
             }
         });
+        widgetListHost.addView(grid, new FrameLayout.LayoutParams(-1, -1));
+        widgetListHost.addView(emptyWidgets, new FrameLayout.LayoutParams(-1, -1));
+        widgetsTab.addView(widgetListHost, new LinearLayout.LayoutParams(-1, 0, 1));
+        refreshWidgets.run();
+
+        FrameLayout tabBody = new FrameLayout(this);
+        tabBody.addView(widgetsTab, new FrameLayout.LayoutParams(-1, -1));
+
+        boolean[] draggingFromPicker = {false};
+        if (stackTarget == null) {
+            LinearLayout appsTab = buildPickerAppsTab(dialog, content, palette, draggingFromPicker);
+            appsTab.setVisibility(View.GONE);
+            tabBody.addView(appsTab, new FrameLayout.LayoutParams(-1, -1));
+
+            LinearLayout tabsTrack = new LinearLayout(this);
+            tabsTrack.setOrientation(LinearLayout.HORIZONTAL);
+            tabsTrack.setPadding(dp(4), dp(4), dp(4), dp(4));
+            tabsTrack.setBackground(AtlasTheme.inputDrawable(this, 18, palette));
+            Button widgetsTabBtn = createTabButton("Виджеты");
+            Button appsTabBtn = createTabButton("Приложения");
+            styleSoftPill(widgetsTabBtn, true, palette, 14);
+            styleSoftPill(appsTabBtn, false, palette, 14);
+            widgetsTabBtn.setOnClickListener(v -> {
+                styleSoftPill(widgetsTabBtn, true, palette, 14);
+                styleSoftPill(appsTabBtn, false, palette, 14);
+                widgetsTab.setVisibility(View.VISIBLE);
+                appsTab.setVisibility(View.GONE);
+                getSystemService(InputMethodManager.class).hideSoftInputFromWindow(content.getWindowToken(), 0);
+            });
+            appsTabBtn.setOnClickListener(v -> {
+                styleSoftPill(widgetsTabBtn, false, palette, 14);
+                styleSoftPill(appsTabBtn, true, palette, 14);
+                widgetsTab.setVisibility(View.GONE);
+                appsTab.setVisibility(View.VISIBLE);
+                getSystemService(InputMethodManager.class).hideSoftInputFromWindow(content.getWindowToken(), 0);
+            });
+            tabsTrack.addView(widgetsTabBtn, new LinearLayout.LayoutParams(0, dp(44), 1));
+            LinearLayout.LayoutParams appsBtnParams = new LinearLayout.LayoutParams(0, dp(44), 1);
+            appsBtnParams.leftMargin = dp(4);
+            tabsTrack.addView(appsTabBtn, appsBtnParams);
+            LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, -2);
+            tabsParams.bottomMargin = dp(12);
+            content.addView(tabsTrack, tabsParams);
+
+            content.setOnDragListener((view, event) -> {
+                if (!draggingFromPicker[0]) return false;
+                if (event.getAction() == DragEvent.ACTION_DRAG_ENDED) {
+                    draggingFromPicker[0] = false;
+                    AllAppsActivity.draggedShortcut = null;
+                    dialog.dismiss();
+                }
+                return event.getAction() != DragEvent.ACTION_DROP;
+            });
+        }
+        content.addView(tabBody, new LinearLayout.LayoutParams(-1, 0, 1));
+
         // Preview images can be large bitmaps, so decode and downscale them off the UI thread.
         ExecutorService loader = Executors.newSingleThreadExecutor();
         dialog.setOnDismissListener(d -> {
@@ -2150,11 +2237,67 @@ public final class HomeActivity extends Activity {
         }
         dialog.setContentView(content);
         dialog.show();
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawableResource(android.R.color.transparent);
-            window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels - dp(32), dp(1200)),
-                    Math.min(getResources().getDisplayMetrics().heightPixels - dp(64), dp(1400)));
+        AllAppsActivity.styleOverlayWindow(dialog.getWindow(), this);
+    }
+
+    private Button createTabButton(String title) {
+        Button b = new Button(this);
+        b.setText(title);
+        b.setAllCaps(false);
+        b.setTextSize(15);
+        b.setIncludeFontPadding(false);
+        b.setMinimumWidth(0);
+        b.setMinWidth(0);
+        b.setMinimumHeight(0);
+        b.setMinHeight(0);
+        b.setPadding(dp(12), 0, dp(12), 0);
+        return b;
+    }
+
+    private void styleSoftPill(Button button, boolean selected, AtlasTheme.Palette palette, int radiusDp) {
+        button.setSelected(selected);
+        button.setTextColor(selected ? palette.softContent : palette.textMuted);
+        button.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+        Drawable bg = selected
+                ? roundStroke(palette.softTile, withAlpha(palette.accent, 110), dp(1), radiusDp)
+                : null;
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
+                bg, round(Color.WHITE, Color.TRANSPARENT, radiusDp)));
+    }
+
+    private void styleFilterChip(Button chip, boolean selected, AtlasTheme.Palette palette) {
+        chip.setSelected(selected);
+        chip.setTextColor(selected ? palette.softContent : palette.textMuted);
+        chip.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+        Drawable bg = selected
+                ? roundStroke(palette.softTile, withAlpha(palette.accent, 110), dp(1), 19)
+                : AtlasTheme.inputDrawable(this, 19, palette);
+        chip.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple), bg, null));
+    }
+
+    private String builtInPickerTitle(int id) {
+        switch (id) {
+            case CLOCK_WIDGET_ID: return "Часы";
+            case DOCK_WIDGET_ID: return "Док приложений";
+            case VOLUME_WIDGET_ID: return "Громкость";
+            case CONNECTIVITY_WIDGET_ID: return "Wi-Fi и Bluetooth";
+            case TEXT_WIDGET_ID: return "Текст";
+            case INFO_WIDGET_ID: return "Инфопанель";
+            case ENGINE_HOURS_WIDGET_ID: return "Моточасы";
+            default: return "Виджет";
+        }
+    }
+
+    private View builtInPickerPreview(int id) {
+        switch (id) {
+            case CLOCK_WIDGET_ID: return clockPreview();
+            case DOCK_WIDGET_ID: return dockPreview();
+            case VOLUME_WIDGET_ID: return volumePreview();
+            case CONNECTIVITY_WIDGET_ID: return connectivityPreview();
+            case TEXT_WIDGET_ID: return textPreview();
+            case INFO_WIDGET_ID: return infoPreview();
+            case ENGINE_HOURS_WIDGET_ID: return engineHoursPreview();
+            default: return new View(this);
         }
     }
 
@@ -2237,18 +2380,19 @@ public final class HomeActivity extends Activity {
 
     private View widgetPreviewTile(View preview, String title, String details) {
         AtlasTheme.Palette palette = AtlasTheme.palette(this);
+        boolean night = AtlasTheme.isConfigurationNight(this);
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setPadding(dp(10), dp(10), dp(10), dp(10));
+        tile.setPadding(dp(10), dp(10), dp(10), dp(12));
         tile.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
-                round(palette.raised, Color.TRANSPARENT, 20), null));
+                AtlasTheme.inputDrawable(this, 20, palette), null));
         tile.setContentDescription(title);
         FrameLayout frame = new FrameLayout(this);
         frame.setPadding(dp(8), dp(8), dp(8), dp(8));
-        frame.setBackground(AtlasTheme.cardDrawable(this, palette.surface, 14, palette));
+        frame.setBackground(round(withAlpha(palette.tileOff, night ? 150 : 120), Color.TRANSPARENT, 14));
         frame.addView(preview, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         tile.addView(frame, new LinearLayout.LayoutParams(-1, dp(WIDGET_PREVIEW_DP)));
-        TextView titleView = label(title, 16, palette.text, true);
+        TextView titleView = label(title, 15, palette.text, true);
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
@@ -2257,7 +2401,9 @@ public final class HomeActivity extends Activity {
         TextView detailsView = label(details, 13, palette.textMuted, false);
         detailsView.setSingleLine(true);
         detailsView.setEllipsize(TextUtils.TruncateAt.END);
-        tile.addView(detailsView, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams detailsParams = new LinearLayout.LayoutParams(-1, -2);
+        detailsParams.topMargin = dp(2);
+        tile.addView(detailsView, detailsParams);
         tile.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, -2));
         return tile;
     }
@@ -2551,63 +2697,48 @@ public final class HomeActivity extends Activity {
                                             boolean[] draggingFromPicker) {
         LinearLayout tab = new LinearLayout(this);
         tab.setOrientation(LinearLayout.VERTICAL);
-
-        EditText search = new EditText(this);
-        search.setHint("Поиск приложений");
-        search.setHintTextColor(palette.textMuted);
-        search.setTextColor(palette.text);
-        search.setTextSize(17);
-        search.setSingleLine(true);
-        search.setBackground(round(palette.raised, Color.TRANSPARENT, 20));
-        search.setPadding(dp(20), dp(12), dp(20), dp(12));
-        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, dp(58));
-        searchParams.bottomMargin = dp(8);
-        tab.addView(search, searchParams);
-
-        TextView hint = label("Нажмите, чтобы добавить, или удерживайте и перетащите на стол", 13, palette.textMuted, false);
-        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
-        hintParams.bottomMargin = dp(10);
-        tab.addView(hint, hintParams);
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        int iconShape = DesktopShortcuts.resolveStyle(prefs, 0).shape;
 
         List<AppEntry> allEntries = apps.isEmpty() ? queryApps(this) : new ArrayList<>(apps);
         List<AppEntry> filtered = new ArrayList<>(allEntries);
-        GridView appsGrid = new GridView(this);
-        appsGrid.setNumColumns(GridView.AUTO_FIT);
-        appsGrid.setColumnWidth(dp(136));
-        appsGrid.setHorizontalSpacing(dp(10));
-        appsGrid.setVerticalSpacing(dp(12));
-        appsGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
-        appsGrid.setVerticalScrollBarEnabled(false);
-
+        TextView emptyView = AllAppsActivity.createEmptyLabel(this, palette, "Ничего не найдено");
         BaseAdapter appsAdapter = new BaseAdapter() {
             @Override public int getCount() { return filtered.size(); }
             @Override public Object getItem(int position) { return filtered.get(position); }
             @Override public long getItemId(int position) { return position; }
             @Override public View getView(int position, View old, ViewGroup parent) {
-                AppEntry app = filtered.get(position);
-                LinearLayout tile = new LinearLayout(HomeActivity.this);
-                tile.setOrientation(LinearLayout.VERTICAL);
-                tile.setGravity(Gravity.CENTER);
-                tile.setPadding(dp(6), dp(8), dp(6), dp(8));
-                tile.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
-                        null, round(Color.WHITE, Color.TRANSPARENT, 20)));
-                ImageView icon = new ImageView(HomeActivity.this);
-                icon.setImageDrawable(app.icon);
-                tile.addView(icon, new LinearLayout.LayoutParams(dp(80), dp(80)));
-                TextView title = label(app.label, 14, palette.text, false);
-                title.setGravity(Gravity.CENTER);
-                title.setMaxLines(2);
-                title.setEllipsize(TextUtils.TruncateAt.END);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(38));
-                lp.topMargin = dp(6);
-                tile.addView(title, lp);
-                tile.setContentDescription(app.label);
+                View tile = AllAppsActivity.createAppTile(HomeActivity.this, palette,
+                        filtered.get(position), iconShape, AllAppsActivity.ICON_DP);
+                tile.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, dp(AllAppsActivity.ICON_DP + 62)));
                 return tile;
             }
         };
+
+        AllAppsActivity.SearchBar searchBar = AllAppsActivity.createSearchBar(this, palette,
+                "Поиск приложений", View.NO_ID, raw -> {
+                    String query = raw.trim().toLowerCase(Locale.getDefault());
+                    filtered.clear();
+                    for (AppEntry entry : allEntries) {
+                        if (entry.label.toLowerCase(Locale.getDefault()).contains(query)) filtered.add(entry);
+                    }
+                    appsAdapter.notifyDataSetChanged();
+                    emptyView.setVisibility(!allEntries.isEmpty() && filtered.isEmpty() ? View.VISIBLE : View.GONE);
+                });
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, dp(54));
+        searchParams.bottomMargin = dp(8);
+        tab.addView(searchBar.container, searchParams);
+
+        TextView hint = label("Нажмите для добавления или перетащите на стол", 13, palette.textMuted, false);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
+        hintParams.bottomMargin = dp(8);
+        tab.addView(hint, hintParams);
+
+        FrameLayout listHost = new FrameLayout(this);
+        GridView appsGrid = AllAppsActivity.createAppsGrid(this);
         appsGrid.setAdapter(appsAdapter);
         appsGrid.setOnItemClickListener((parent, view, position, id) -> {
-            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(), 0);
+            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(searchBar.input.getWindowToken(), 0);
             dialog.dismiss();
             addShortcutWidget(filtered.get(position).component.flattenToString());
         });
@@ -2622,7 +2753,7 @@ public final class HomeActivity extends Activity {
                 AllAppsActivity.draggedShortcut = null;
                 return false;
             }
-            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(), 0);
+            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(searchBar.input.getWindowToken(), 0);
             Window win = dialog.getWindow();
             if (win != null) {
                 win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
@@ -2631,19 +2762,9 @@ public final class HomeActivity extends Activity {
             dialogContent.setAlpha(0f);
             return true;
         });
-        search.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                String query = s.toString().toLowerCase(Locale.getDefault());
-                filtered.clear();
-                for (AppEntry entry : allEntries) {
-                    if (entry.label.toLowerCase(Locale.getDefault()).contains(query)) filtered.add(entry);
-                }
-                appsAdapter.notifyDataSetChanged();
-            }
-            @Override public void afterTextChanged(Editable s) { }
-        });
-        tab.addView(appsGrid, new LinearLayout.LayoutParams(-1, 0, 1));
+        listHost.addView(appsGrid, new FrameLayout.LayoutParams(-1, -1));
+        listHost.addView(emptyView, new FrameLayout.LayoutParams(-1, -1));
+        tab.addView(listHost, new LinearLayout.LayoutParams(-1, 0, 1));
         return tab;
     }
 
