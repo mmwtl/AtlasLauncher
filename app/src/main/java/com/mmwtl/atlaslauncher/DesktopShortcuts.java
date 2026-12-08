@@ -205,7 +205,7 @@ final class DesktopShortcuts {
                     null, Ui.rounded(Color.WHITE, radius)));
         }
         tile.setContentDescription(title);
-        tile.setFocusable(true);
+        tile.setFocusable(onClick != null);
         if (onClick != null) {
             tile.setOnClickListener(v -> onClick.run());
         } else {
