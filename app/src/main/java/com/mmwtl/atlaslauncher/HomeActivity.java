@@ -66,6 +66,7 @@ import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.text.TextUtils;
 import android.view.Display;
+import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
@@ -142,7 +143,6 @@ public final class HomeActivity extends Activity {
     static final int INFO_WIDGET_ID = -7;
     static final int ENGINE_HOURS_WIDGET_ID = -8;
     private static final int SHORTCUT_WIDGET_ID = -9;
-    static final String EXTRA_ADD_SHORTCUT = "add_shortcut_component";
     static final String SHORTCUT_TARGET_PREFIX = "shortcut_target_";
     // Clocks, volume, Wi-Fi/Bluetooth and text may be added again: the n-th copy of a kind gets ID kind - 10 * n.
     static final int BUILT_IN_STEP = 10;
@@ -281,6 +281,7 @@ public final class HomeActivity extends Activity {
     private boolean standaloneClimateDock;
     private int desktopStatusBarInset;
     private FrameLayout widgetRow;
+    private GradientDrawable shortcutDropOutline;
     private int renderedGridHeight;
     private int renderedBottomMargin;
     private View dropTarget;
@@ -673,7 +674,6 @@ public final class HomeActivity extends Activity {
         StockHomeRedirectService.onConnected = refreshRecoveryBanner;
         if (state == null && getIntent().getBooleanExtra(StockHomeRedirectService.EXTRA_OPEN_ALL_APPS, false))
             AllAppsActivity.open(this);
-        if (state == null) addShortcutFromIntent(getIntent());
     }
 
     // Only stock Launcher3 starts the DIM service; without it the cluster gets no media/phone info after boot.
@@ -789,7 +789,7 @@ public final class HomeActivity extends Activity {
         // Home returns to a clean desktop, like the stock launcher; the settings above HOME close with its task.
         boolean onMainPage = currentPage == 0;
         if (editingWidgets) setEditingWidgets(false);
-        if (addShortcutFromIntent(intent)) return;
+        if (AllAppsActivity.draggedShortcut != null) return;
         if (intent.getBooleanExtra(StockHomeRedirectService.EXTRA_OPEN_ALL_APPS, false)) AllAppsActivity.open(this);
         else if (intent.getBooleanExtra(StockHomeRedirectService.EXTRA_PANEL_HOME, false)
                 && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(HIDE_BY_PANEL_HOME, false)) {
@@ -947,6 +947,7 @@ public final class HomeActivity extends Activity {
         applyWidgetMargins();
         widgetRow.setClickable(true);
         widgetRow.setOnClickListener(v -> onEmptyTap());
+        widgetRow.setOnDragListener((view, event) -> handleShortcutDrop(event));
         widgetRow.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop)
                 scheduleShowWidgets();
@@ -2486,13 +2487,6 @@ public final class HomeActivity extends Activity {
         showWidgets();
     }
 
-    private boolean addShortcutFromIntent(Intent intent) {
-        String component = intent.getStringExtra(EXTRA_ADD_SHORTCUT);
-        if (component == null || component.isEmpty()) return false;
-        widgetRow.post(() -> addShortcutWidget(component));
-        return true;
-    }
-
     private void pickAppForShortcut() {
         List<AppEntry> entries = apps.isEmpty() ? queryApps(this) : apps;
         if (entries.isEmpty()) {
@@ -2510,10 +2504,7 @@ public final class HomeActivity extends Activity {
 
     private void addShortcutWidget(String component) {
         WidgetGrid grid = widgetGrid();
-        if (grid == null) {
-            widgetRow.post(() -> addShortcutWidget(component));
-            return;
-        }
+        if (grid == null) return;
         int columns = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
         int rows = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
         Point slot = findGridSlot(grid, 0, 0, columns, rows, onPage(widgets, currentPage));
@@ -2521,6 +2512,10 @@ public final class HomeActivity extends Activity {
             Toast.makeText(this, "Недостаточно места для ярлыка", Toast.LENGTH_SHORT).show();
             return;
         }
+        placeShortcut(component, grid, slot, columns, rows);
+    }
+
+    private void placeShortcut(String component, WidgetGrid grid, Point slot, int columns, int rows) {
         WidgetPlacement placement = new WidgetPlacement(newBuiltInId(SHORTCUT_WIDGET_ID), 0, 0, 0, 0);
         placement.component = component;
         setGridPlacement(placement, grid, slot, columns, rows);
@@ -2529,6 +2524,52 @@ public final class HomeActivity extends Activity {
         saveWidgets();
         showWidgets();
         Toast.makeText(this, "Ярлык добавлен на рабочий стол", Toast.LENGTH_SHORT).show();
+    }
+
+    private boolean handleShortcutDrop(DragEvent event) {
+        int action = event.getAction();
+        if (action == DragEvent.ACTION_DRAG_STARTED) {
+            return AllAppsActivity.draggedShortcut != null
+                    && event.getClipDescription().hasMimeType(AllAppsActivity.SHORTCUT_DRAG_MIME);
+        }
+        if (action != DragEvent.ACTION_DRAG_LOCATION) clearShortcutDropOutline();
+        if (action != DragEvent.ACTION_DRAG_LOCATION && action != DragEvent.ACTION_DROP) return true;
+        AppEntry app = AllAppsActivity.draggedShortcut;
+        WidgetGrid grid = widgetGrid();
+        if (app == null || grid == null || event.getY() >= dp(grid.height)) {
+            clearShortcutDropOutline();
+            return false;
+        }
+        int columns = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
+        int rows = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
+        // The finger holds the center of the shortcut. Snap its top-left to the nearest grid line.
+        int column = Math.max(0, Math.min(grid.columns - columns,
+                Math.round(event.getX() / dp(grid.cellWidth) - columns / 2f)));
+        int row = Math.max(0, Math.min(grid.rows - rows,
+                Math.round(event.getY() / dp(grid.cellHeight) - rows / 2f)));
+        boolean fits = gridSlotFree(grid, column, row, columns, rows, onPage(widgets, currentPage));
+        if (action == DragEvent.ACTION_DROP) {
+            if (!fits) return false;
+            if (widgetsHidden) setWidgetsHidden(false);
+            placeShortcut(app.component.flattenToString(), grid, new Point(column, row), columns, rows);
+            return true;
+        }
+        int color = fits ? AtlasTheme.palette(this).accent : EDIT_DELETE_COLOR;
+        if (shortcutDropOutline == null) {
+            shortcutDropOutline = roundStroke(Color.TRANSPARENT, Color.TRANSPARENT, dp(2), EDIT_CORNER_DP);
+            widgetRow.getOverlay().add(shortcutDropOutline);
+        }
+        shortcutDropOutline.setColor(withAlpha(color, 44));
+        shortcutDropOutline.setStroke(dp(2), withAlpha(color, 210));
+        shortcutDropOutline.setBounds(dp(column * grid.cellWidth), dp(row * grid.cellHeight),
+                dp((column + columns) * grid.cellWidth), dp((row + rows) * grid.cellHeight));
+        return true;
+    }
+
+    private void clearShortcutDropOutline() {
+        if (shortcutDropOutline == null) return;
+        widgetRow.getOverlay().remove(shortcutDropOutline);
+        shortcutDropOutline = null;
     }
 
     private void launchShortcutComponent(String flattened) {

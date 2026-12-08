@@ -3,6 +3,7 @@ package com.mmwtl.atlaslauncher;
 import android.app.Activity;
 import android.app.ActivityOptions;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -16,9 +17,12 @@ import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Display;
+import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
@@ -40,6 +44,9 @@ import java.util.Locale;
  */
 public final class AllAppsActivity extends Activity {
     private static final int ICON_DP = 96;
+    static final String SHORTCUT_DRAG_MIME = "application/vnd.atlaslauncher.shortcut";
+    static HomeActivity.AppEntry draggedShortcut;
+    private boolean draggingShortcut;
     // Read by the climate panel service on the main thread.
     static boolean shown;
     private final List<HomeActivity.AppEntry> visible = new ArrayList<>();
@@ -133,19 +140,16 @@ public final class AllAppsActivity extends Activity {
         };
         grid.setAdapter(adapter);
         grid.setOnItemClickListener((parent, view, position, id) -> launch(visible.get(position)));
-        grid.setOnItemLongClickListener((parent, view, position, id) -> {
-            HomeActivity.AppEntry app = visible.get(position);
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle(app.label)
-                    .setItems(new String[]{"Добавить на рабочий стол"}, (d, which) -> {
-                        Intent add = new Intent(this, HomeActivity.class)
-                                .putExtra(HomeActivity.EXTRA_ADD_SHORTCUT, app.component.flattenToString())
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                        startActivity(add);
-                        finish();
-                    })
-                    .show();
-            return true;
+        grid.setOnItemLongClickListener((parent, view, position, id) ->
+                startShortcutDrag(view, visible.get(position), content));
+        content.setOnDragListener((view, event) -> {
+            if (!draggingShortcut) return false;
+            if (event.getAction() == DragEvent.ACTION_DRAG_ENDED) {
+                draggingShortcut = false;
+                draggedShortcut = null;
+                finish();
+            }
+            return event.getAction() != DragEvent.ACTION_DROP;
         });
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -172,6 +176,25 @@ public final class AllAppsActivity extends Activity {
         }
     }
 
+    private boolean startShortcutDrag(View tile, HomeActivity.AppEntry app, View content) {
+        View icon = ((ViewGroup) tile).getChildAt(0);
+        // Keep the app in this process. The cross-window clip carries only a type marker.
+        ClipData clip = new ClipData("AtlasLauncher", new String[]{SHORTCUT_DRAG_MIME}, new ClipData.Item(""));
+        draggingShortcut = true;
+        draggedShortcut = app;
+        if (!icon.startDragAndDrop(clip, new View.DragShadowBuilder(icon), null, View.DRAG_FLAG_GLOBAL)) {
+            draggingShortcut = false;
+            draggedShortcut = null;
+            return false;
+        }
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(), 0);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+        content.setAlpha(0f);
+        startActivity(new Intent(this, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        return true;
+    }
+
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         // The panel button, the dock tile and the gesture act as a toggle.
@@ -181,10 +204,11 @@ public final class AllAppsActivity extends Activity {
     @Override protected void onStop() {
         super.onStop();
         // Covered by a launched app, HOME or Launcher3: the catalog does not wait in the background.
-        if (!isChangingConfigurations()) finish();
+        if (!draggingShortcut && !isChangingConfigurations()) finish();
     }
 
     @Override protected void onDestroy() {
+        if (draggingShortcut) draggedShortcut = null;
         shown = false;
         super.onDestroy();
     }
