@@ -1,5 +1,6 @@
 package com.mmwtl.atlaslauncher;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -13,27 +14,28 @@ public class TelemetryCoreTest {
     @Test
     public void engineHoursAccumulatesRunningTimeAndCapsSleepGaps() {
         EngineHoursTracker tracker = new EngineHoursTracker(3600L, 1800L, 0L, 250);
-        // Idle below threshold does not count.
+        // Idle and starter cranking (~300 rpm on G636) below threshold do not count.
         tracker.onRpmSample(0.0, 1_000L);
-        tracker.onRpmSample(200.0, 4_000L);
+        tracker.onRpmSample(297.0, 4_000L);
         assertFalse(tracker.snapshot().running);
         assertEquals(3600L, tracker.snapshot().totalSeconds);
 
-        // Engine starts and runs for 5 seconds.
+        // Engine starts and runs for 5 seconds at fast cadence, then 30 seconds at low cadence.
         tracker.onRpmSample(850.0, 10_000L);
         assertTrue(tracker.snapshot().running);
         tracker.onRpmSample(900.0, 12_500L);
         tracker.onRpmSample(800.0, 15_000L);
-        assertEquals(3605L, tracker.snapshot().totalSeconds);
-        assertEquals(1805L, tracker.snapshot().serviceSeconds);
-        assertEquals(5L, tracker.snapshot().sessionSeconds);
+        tracker.onRpmSample(810.0, 45_000L);
+        assertEquals(3635L, tracker.snapshot().totalSeconds);
+        assertEquals(1835L, tracker.snapshot().serviceSeconds);
+        assertEquals(35L, tracker.snapshot().sessionSeconds);
 
         // Huge gap (e.g. head unit slept for 2 hours) must not inflate counters.
-        tracker.onRpmSample(820.0, 15_000L + 7_200_000L);
-        assertEquals(3605L, tracker.snapshot().totalSeconds);
+        tracker.onRpmSample(820.0, 45_000L + 7_200_000L);
+        assertEquals(3635L, tracker.snapshot().totalSeconds);
 
         // Stopping and restarting after > 5 minutes starts a fresh trip session.
-        long stopAt = 15_000L + 7_202_000L;
+        long stopAt = 45_000L + 7_202_000L;
         tracker.onRpmSample(0.0, stopAt);
         assertFalse(tracker.snapshot().running);
         tracker.onRpmSample(800.0, stopAt + EngineHoursTracker.SESSION_RESET_STOP_MS + 1_000L);
@@ -44,8 +46,8 @@ public class TelemetryCoreTest {
     public void engineHoursFormatsHoursAndOverdueProgress() {
         EngineHoursTracker.Snapshot snap = new EngineHoursTracker.Snapshot(
                 360_000L, 900_000L, 4_500L, 250, true, 800.0);
-        assertEquals("100.0 ч", EngineHoursTracker.formatHoursDecimal(snap.totalSeconds));
-        assertEquals("1 ч 15 м", EngineHoursTracker.formatDuration(snap.sessionSeconds));
+        assertEquals("100,0 ч", EngineHoursTracker.formatHoursDecimal(snap.totalSeconds));
+        assertEquals("1 ч 15 мин", EngineHoursTracker.formatDuration(snap.sessionSeconds));
         assertEquals(100, snap.serviceProgressPercent());
         assertTrue(snap.serviceOverdue());
     }
@@ -80,6 +82,10 @@ public class TelemetryCoreTest {
         assertEquals(4, InfoWidgets.chooseColumns(4, 384, 96));
         assertEquals(2, InfoWidgets.chooseColumns(4, 240, 240));
         assertEquals(1, InfoWidgets.chooseColumns(3, 96, 288));
+        assertArrayEquals(new int[]{3, 2}, InfoWidgets.distributeRows(5, 3));
+        assertArrayEquals(new int[]{4, 3}, InfoWidgets.distributeRows(7, 4));
+        assertArrayEquals(new int[]{4, 3, 3}, InfoWidgets.distributeRows(10, 4));
+        assertArrayEquals(new int[]{4, 4, 4}, InfoWidgets.distributeRows(12, 4));
         assertEquals("+21°", InfoWidgets.formatTemp(21.4));
         assertEquals("-4°", InfoWidgets.formatTemp(-4.2));
         assertEquals("—", InfoWidgets.formatTemp(null));
@@ -88,5 +94,22 @@ public class TelemetryCoreTest {
         assertEquals("Eco", map.get(0));
         assertEquals("Comfort", map.get(1));
         assertEquals("Sport", map.get(2));
+        assertEquals("Комфорт", TelemetryHub.defaultDriveModeLabel(570_491_138));
+        assertEquals("Спорт", TelemetryHub.defaultDriveModeLabel(570_491_139));
+        assertEquals("Интеллект.", TelemetryHub.defaultDriveModeLabel(570_491_158));
+        assertNull(TelemetryHub.defaultDriveModeLabel(255));
+
+        assertEquals("P", TelemetryHub.formatEcarxGear(2_097_712));
+        assertEquals("R", TelemetryHub.formatEcarxGear(2_097_728));
+        assertEquals("N", TelemetryHub.formatEcarxGear(2_097_680));
+        assertEquals("D", TelemetryHub.formatEcarxGear(2_097_696));
+        assertEquals("M1", TelemetryHub.formatEcarxGear(2_097_665));
+        assertEquals("M8", TelemetryHub.formatEcarxGear(2_097_672));
+        assertNull(TelemetryHub.formatEcarxGear(-1));
+        assertNull(TelemetryHub.formatEcarxGear(0));
+        assertEquals(0, TelemetryHub.NEED_SPEED & TelemetryHub.NEED_VHAL_LIVE);
+        assertTrue((TelemetryHub.NEED_SPEED & TelemetryHub.NEED_CAR_ANY) != 0);
+        assertTrue((TelemetryHub.NEED_GEAR & TelemetryHub.NEED_CAR_ANY) != 0);
+        assertTrue((TelemetryHub.NEED_GEAR & TelemetryHub.NEED_VHAL_LIVE) != 0);
     }
 }

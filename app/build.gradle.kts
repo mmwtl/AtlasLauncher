@@ -2,8 +2,8 @@ plugins {
     id("com.android.application")
 }
 
-val appVersionCode = 132
-val appVersionName = "1.5.0"
+val appVersionCode = 235
+val appVersionName = "2.0.1"
 val branchName = providers.exec {
     commandLine("git", "branch", "--show-current")
 }.standardOutput.asText.get().trim()
@@ -26,6 +26,15 @@ android {
         targetSdk = 28
         versionCode = appVersionCode
         versionName = effectiveVersionName
+    }
+
+    buildTypes {
+        release {
+            // R8 runs in full mode (the AGP 8 default).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
     }
 
     compileOptions {

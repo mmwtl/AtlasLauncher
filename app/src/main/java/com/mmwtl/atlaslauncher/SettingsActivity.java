@@ -14,15 +14,25 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.Editable;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -43,10 +53,16 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONException;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.Collator;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -63,15 +79,27 @@ public final class SettingsActivity extends ScaledActivity {
     static final int PAGE_CLOCK = 2;
     static final int PAGE_VOLUME = 3;
     static final int PAGE_CONNECTIVITY = 4;
-    static final int PAGE_INFO = 5;
-    static final int PAGE_ENGINE_HOURS = 6;
-    static final int PAGE_SHORTCUT = 7;
+    static final int PAGE_TEXT = 5;
+    static final int PAGE_THEME_EDITOR = 6;
+    static final int PAGE_INFO = 7;
+    static final int PAGE_ENGINE_HOURS = 8;
+    private static final int PAGE_SHORTCUT = 9;
+    // Swatches of the text widget's colors; any other color is entered as hex.
+    private static final int[] TEXT_COLORS = {Color.BLACK, Color.WHITE, 0xFF9AA0A6, 0xFFE53935, 0xFFFB8C00,
+            0xFFFDD835, 0xFF43A047, 0xFF1E88E5, 0xFF8E24AA};
     private static final String EXTRA_PAGE = "page";
     private static final String EXTRA_WIDGET = "widget";
     private static final String EXTRA_COMPONENT = "component";
-    private static final String TAB = "settings_tab";
+    private static final String EXTRA_THEME_ID = "theme_id";
+    private static final String EXTRA_BASE_THEME_ID = "base_theme_id";
+    private static final String EXTRA_THEME_PREF_KEY = "theme_pref_key";
+    private static final String EXTRA_THEME_NIGHT = "theme_night";
+    static final String TAB = "settings_tab";
     private static final String EDIT_NIGHT = "edit_night";
-    private static final int[] TAB_LABELS = {R.string.settings_tab_wallpaper, R.string.settings_tab_desktop,
+    private static final String THEME_DRAFT = "theme_draft";
+    private static final String GESTURE_FINGERS = "gesture_fingers";
+    private static final String SHORTCUT_GESTURE = "shortcut_gesture";
+    private static final int[] TAB_LABELS = {R.string.settings_tab_appearance, R.string.settings_tab_desktop,
             R.string.settings_tab_gestures, R.string.settings_tab_system};
     private static final String GIB_LAUNCHER = "com.salat.gbinder/com.salat.gbinder.AppLauncher";
     /** Each entry: section title, then pairs of action and its name. */
@@ -80,7 +108,7 @@ public final class SettingsActivity extends ScaledActivity {
                     "TEMPERATURE_RIGHT", "Температура пассажира", "BRIGHTNESS", "Яркость", "FAN", "Обдув"},
             {"Система", GestureMap.HOME, "Главный экран", GestureMap.BACK, "Назад",
                     GestureMap.ALL_APPS, "Все приложения", GestureMap.RECENTS, "Недавние приложения",
-                    GestureMap.NOTIFICATIONS, "Шторка", GestureMap.SCREENSHOT, "Снимок экрана",
+                    GestureMap.SCREENSHOT, "Снимок экрана",
                     GestureMap.WIFI, "Wi-Fi вкл/выкл", GestureMap.BLUETOOTH, "Bluetooth вкл/выкл"},
             {"Музыка", GestureMap.PLAY_PAUSE, "Пауза и продолжение", GestureMap.NEXT_TRACK, "Следующий трек",
                     GestureMap.PREVIOUS_TRACK, "Предыдущий трек", GestureMap.MUTE, "Выключить звук"},
@@ -92,8 +120,13 @@ public final class SettingsActivity extends ScaledActivity {
     private static final int PICK_WALLPAPER = 1;
     private static final int PICK_SLIDESHOW = 2;
     private static final int PICK_VIDEO = 3;
-    private static final int PICK_SHORTCUT_ICON = 4;
+    private static final int PICK_BACKUP = 4;
+    private static final int PICK_GESTURE_SHORTCUT = 5;
+    private static final int PICK_SHORTCUT_ICON = 6;
+    private static final int BACKUP_MAX_BYTES = 256 * 1024;
     private static final int LOCATION_PERMISSION = 4;
+    private static final int BOTTOM_MARGIN_STEP_PX = 10;
+    private static final int MAX_BOTTOM_MARGIN_PX = 300;
 
     private final List<TextView> tabs = new ArrayList<>();
     private final List<LinearLayout> panels = new ArrayList<>();
@@ -109,19 +142,22 @@ public final class SettingsActivity extends ScaledActivity {
     private Switch slideshowSwitch;
     private LinearLayout ownSlides;
     private LinearLayout modeChoice;
-    private LinearLayout wallpaperCard;
-    private LinearLayout slideshowCard;
-    /** Whether the wallpaper tab edits the night settings; they may differ from the mode on screen. */
+    private LinearLayout wallpaperSection;
+    private LinearLayout slideshowSection;
+    /** Whether the wallpaper controls edit the night settings; they may differ from the mode on screen. */
     private boolean editNight;
     private LinearLayout redirectState;
     private LinearLayout gestureRows;
     // Index of the finger count shown in the gesture table: two, three, four.
     private int gestureFingers;
+    private GestureMap.Gesture shortcutGesture;
     private Runnable connectivityChanged;
+    private Runnable refreshColorThemes;
+    private ThemeEditor.Draft themeDraft;
+    /** The clock, volume, Wi-Fi/Bluetooth or text widget whose page is open. */
+    private int widgetId;
     private Runnable shortcutChanged;
     private String shortcutComponent;
-    /** The built-in widget whose page is open. */
-    private int widgetId;
 
     static void open(Context context, int page) {
         open(context, page, 0);
@@ -131,6 +167,15 @@ public final class SettingsActivity extends ScaledActivity {
         // A second tap before the settings cover HOME must not open them twice.
         context.startActivity(new Intent(context, SettingsActivity.class).putExtra(EXTRA_PAGE, page)
                 .putExtra(EXTRA_WIDGET, widgetId).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+
+    private void openThemeEditor(String editThemeId, String baseThemeId, String applyPrefKey, boolean night) {
+        startActivity(new Intent(this, SettingsActivity.class)
+                .putExtra(EXTRA_PAGE, PAGE_THEME_EDITOR)
+                .putExtra(EXTRA_THEME_ID, editThemeId)
+                .putExtra(EXTRA_BASE_THEME_ID, baseThemeId)
+                .putExtra(EXTRA_THEME_PREF_KEY, applyPrefKey)
+                .putExtra(EXTRA_THEME_NIGHT, night));
     }
 
     static void openShortcut(Context context, int widgetId, String component) {
@@ -152,6 +197,11 @@ public final class SettingsActivity extends ScaledActivity {
         // A file picked after the mode switched, which recreates this activity, still goes to the mode being edited.
         editNight = savedInstanceState != null ? savedInstanceState.getBoolean(EDIT_NIGHT)
                 : HomeActivity.nightWallpaper(this);
+        if (savedInstanceState != null) {
+            gestureFingers = savedInstanceState.getInt(GESTURE_FINGERS);
+            String gesture = savedInstanceState.getString(SHORTCUT_GESTURE);
+            if (gesture != null) shortcutGesture = GestureMap.Gesture.valueOf(gesture);
+        }
 
         LinearLayout root = column();
         root.setBackgroundColor(Ui.BACKGROUND);
@@ -164,16 +214,25 @@ public final class SettingsActivity extends ScaledActivity {
         content.setPadding(dp(24), dp(8), dp(24), dp(24) + HomeActivity.CLIMATE_PANEL_PX);
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        // Built-in widgets open their own focused page from their edit-mode gear button.
+        // Dock, clock, volume, Wi-Fi/Bluetooth and text are widgets: their pages open only from the widget's own settings button.
         if (page == PAGE_DOCK) buildDockPage(content);
         else if (page == PAGE_CLOCK) buildClockPage(content);
         else if (page == PAGE_VOLUME) buildVolumePage(content);
         else if (page == PAGE_CONNECTIVITY) buildConnectivityPage(content);
+        else if (page == PAGE_TEXT) buildTextPage(content);
         else if (page == PAGE_INFO) buildInfoPage(content);
         else if (page == PAGE_ENGINE_HOURS) buildEngineHoursPage(content);
         else if (page == PAGE_SHORTCUT) buildShortcutPage(content);
+        else if (page == PAGE_THEME_EDITOR) {
+            themeDraft = ThemeEditor.build(this, content,
+                    getIntent().getStringExtra(EXTRA_THEME_ID),
+                    getIntent().getStringExtra(EXTRA_BASE_THEME_ID),
+                    getIntent().getStringExtra(EXTRA_THEME_PREF_KEY),
+                    getIntent().getBooleanExtra(EXTRA_THEME_NIGHT, ThemeMode.isNight(this)),
+                    savedInstanceState == null ? null : savedInstanceState.getBundle(THEME_DRAFT));
+        }
         else {
-            buildWallpaperTab(page(content));
+            buildAppearanceTab(page(content));
             buildDesktopTab(page(content));
             buildGesturesTab(page(content));
             buildSystemTab(page(content));
@@ -187,6 +246,9 @@ public final class SettingsActivity extends ScaledActivity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putBoolean(EDIT_NIGHT, editNight);
+        state.putInt(GESTURE_FINGERS, gestureFingers);
+        if (shortcutGesture != null) state.putString(SHORTCUT_GESTURE, shortcutGesture.name());
+        if (themeDraft != null) state.putBundle(THEME_DRAFT, themeDraft.saveState());
         if (shortcutComponent != null) state.putString(EXTRA_COMPONENT, shortcutComponent);
     }
 
@@ -195,6 +257,9 @@ public final class SettingsActivity extends ScaledActivity {
         super.onResume();
         // The accessibility service may have been enabled in Android settings.
         updateRedirectState();
+        if (refreshColorThemes != null) {
+            refreshColorThemes.run();
+        }
     }
 
     @Override
@@ -214,9 +279,11 @@ public final class SettingsActivity extends ScaledActivity {
         int title = page == PAGE_DOCK ? R.string.settings_dock : page == PAGE_CLOCK ? R.string.settings_clock
                 : page == PAGE_VOLUME ? R.string.settings_volume
                 : page == PAGE_CONNECTIVITY ? R.string.settings_connectivity
+                : page == PAGE_TEXT ? R.string.settings_text
                 : page == PAGE_INFO ? R.string.settings_info
                 : page == PAGE_ENGINE_HOURS ? R.string.settings_engine_hours
-                : page == PAGE_SHORTCUT ? R.string.settings_shortcut : R.string.app_name;
+                : page == PAGE_SHORTCUT ? R.string.settings_shortcut
+                : page == PAGE_THEME_EDITOR ? R.string.settings_theme_editor : R.string.app_name;
         titleRow.addView(Ui.heading(this, title, 24));
         TextView versionView = Ui.text(this, page == PAGE_MAIN ? version() : "", 12, Ui.TEXT_SECONDARY);
         versionView.setPadding(dp(8), dp(6), 0, 0);
@@ -248,11 +315,22 @@ public final class SettingsActivity extends ScaledActivity {
         return header;
     }
 
-    private void buildWallpaperTab(LinearLayout page) {
-        LinearLayout modes = card(page, "День и ночь",
-                "Свой фон и сменяемый фон для дневного и ночного режима. Фон меняется вместе с режимом системы. "
-                        + "Частота смены общая для обоих режимов.");
-        toggle(modes, "Разные фоны днём и ночью", prefs.getBoolean(HomeActivity.WALLPAPER_BY_MODE, false), on -> {
+    private void buildAppearanceTab(LinearLayout page) {
+        LinearLayout theme = card(page, "Тема",
+                "Режим дня/ночи, цветовая схема и прозрачность фона для рабочего стола, встроенных плиток и синхронизированных виджетов Atlas.");
+        // The theme is set on the resources when an activity starts; this one shows it right away too.
+        choice(theme, ThemeMode.KEY, new String[]{"Авто", "День", "Ночь"}, ThemeMode.AUTO, () -> {
+            ThemeProvider.notifyChanged(this);
+            recreate();
+        });
+        theme.addView(label("Цветовая схема"));
+        colorThemeSection(theme);
+
+        LinearLayout background = card(page, "Фон", null);
+        background.addView(Ui.heading(this, "День и ночь", 16), margin(12, -2));
+        background.addView(hint("У дня и ночи могут быть свои фоны. Фон меняется вместе с темой, "
+                + "а частота смены общая для обоих режимов."));
+        toggle(background, "Разные фоны днём и ночью", prefs.getBoolean(HomeActivity.WALLPAPER_BY_MODE, false), on -> {
             SharedPreferences.Editor edit = prefs.edit().putBoolean(HomeActivity.WALLPAPER_BY_MODE, on);
             // The first time the night starts as a copy of the current settings, so nothing is lost at dusk.
             if (on && !prefs.contains(HomeActivity.modeKey(HomeActivity.SLIDESHOW, true))) {
@@ -265,17 +343,18 @@ public final class SettingsActivity extends ScaledActivity {
             showEditedMode();
         });
         modeChoice = column();
-        modes.addView(modeChoice);
+        background.addView(modeChoice);
 
-        LinearLayout slideshow = card(page, "Сменяемый фон",
-                "Новый фон проявляется плавно, поверх прежнего, чтобы не отвлекать в дороге.");
-        slideshowCard = slideshow;
+        LinearLayout slideshow = column();
+        slideshow.addView(Ui.heading(this, "Сменяемый фон", 16));
+        slideshow.addView(hint("Новый фон проявляется плавно, поверх прежнего, чтобы не отвлекать в дороге."));
+        background.addView(slideshow, margin(16, -2));
+        slideshowSection = slideshow;
         LinearLayout options = column();
         slideshowSwitch = toggle(slideshow, "Менять фон", prefs.getBoolean(editKey(HomeActivity.SLIDESHOW), false), on -> {
             prefs.edit().putBoolean(editKey(HomeActivity.SLIDESHOW), on).apply();
             options.setVisibility(on ? View.VISIBLE : View.GONE);
-            // A changing background replaces the single one: its card would only distract.
-            wallpaperCard.setVisibility(on ? View.GONE : View.VISIBLE);
+            wallpaperSection.setVisibility(on ? View.GONE : View.VISIBLE);
             if (on) {
                 prefs.edit().remove(editKey(HomeActivity.VIDEO_WALLPAPER)).apply();
                 releaseUnusedFiles();
@@ -329,10 +408,12 @@ public final class SettingsActivity extends ScaledActivity {
         options.addView(intervalSlider, margin(4, -2));
         showInterval.run();
 
-        LinearLayout wallpaper = card(page, "Фон рабочего стола",
-                "Изображение, GIF/WebP-анимация или видео. Видео повторяется без звука. "
-                        + "Анимации воспроизводятся на Android 9 и новее. Фон заполняет экран с обрезкой по краям.");
-        wallpaperCard = wallpaper;
+        LinearLayout wallpaper = column();
+        wallpaper.addView(Ui.heading(this, "Фон рабочего стола", 16));
+        wallpaper.addView(hint("Изображение, GIF/WebP-анимация или видео. Видео повторяется без звука. "
+                + "Анимации воспроизводятся на Android 9 и новее. Фон заполняет экран с обрезкой по краям."));
+        background.addView(wallpaper, margin(16, -2));
+        wallpaperSection = wallpaper;
         wallpaperKind = label("");
         wallpaper.addView(wallpaperKind);
         wallpaperPreview = new ImageView(this);
@@ -351,7 +432,7 @@ public final class SettingsActivity extends ScaledActivity {
         action(wallpaper, "Выбрать видео", () -> pickMedia(PICK_VIDEO, false));
         action(wallpaper, "Вернуть стандартный фон", () -> chooseWallpaper(null));
 
-        wallpaperCard.setVisibility(slideshowSwitch.isChecked() ? View.GONE : View.VISIBLE);
+        wallpaperSection.setVisibility(slideshowSwitch.isChecked() ? View.GONE : View.VISIBLE);
         showEditedMode();
     }
 
@@ -361,6 +442,11 @@ public final class SettingsActivity extends ScaledActivity {
                         + "основной стол. Виджеты на остальных сохранятся и появятся после включения.");
         toggle(desktops, "Несколько рабочих столов", HomeActivity.MULTIPLE_PAGES,
                 HomeActivity.multiplePagesEnabled(this), () -> { });
+
+        LinearLayout shortcuts = card(page, "Ярлыки на рабочем столе",
+                "Общий вид ярлыков приложений, добавленных прямо на рабочий стол. Для любого ярлыка "
+                        + "можно задать индивидуальный стиль, свою иконку и подпись через ⚙ в режиме редактирования.");
+        addShortcutStyleControls(shortcuts, 0, () -> { });
 
         LinearLayout edit = card(page, "Вход в редактирование",
                 "Сколько держать палец на рабочем столе, доке или виджете, чтобы начать перемещать и настраивать "
@@ -374,12 +460,39 @@ public final class SettingsActivity extends ScaledActivity {
         toggle(hide, "Скрывать двойным касанием", HomeActivity.HIDE_BY_DOUBLE_TAP, false, () -> { });
         toggle(hide, "Скрывать кнопкой «Домой» панели климата", HomeActivity.HIDE_BY_PANEL_HOME, false, () -> { });
         hide.addView(hint("На основном рабочем столе кнопка «Домой» прячет и возвращает виджеты. С другого стола "
-                + "сначала возвращает на основной, а из приложения — показывает рабочий стол с виджетами. "
+                + "сначала возвращает на основной с виджетами, а из приложения — показывает рабочий стол с виджетами. "
                 + "Нужны включённый перехват «Домой» на вкладке «Система» и служба специальных возможностей."));
 
         LinearLayout margin = card(page, "Отступ виджетов по бокам",
                 "Сужает сетку с обеих сторон. Виджеты, которые больше не помещаются, переносятся.");
-        choice(margin, HomeActivity.WIDGET_SIDE_MARGIN, new String[]{"Нет", "½ ячейки", "1 ячейка"}, 0, () -> { });
+        choice(margin, HomeActivity.WIDGET_SIDE_MARGIN, new String[]{"Нет", "48 dp", "96 dp"}, 0, () -> { });
+
+        LinearLayout bottom = card(page, "Отступ виджетов снизу",
+                "Расстояние от нижнего края экрана до сетки, шаг 10 px. 150 px — над панелью климата; если панель "
+                        + "скрыта на вкладке «Система», отступ можно уменьшить. Виджеты, которые больше не помещаются, переносятся.");
+        TextView bottomValue = Ui.text(this, "", 14, Ui.TEXT);
+        SeekBar bottomSlider = new SeekBar(this);
+        bottomSlider.setContentDescription("Отступ виджетов снизу");
+        bottomSlider.setMax(MAX_BOTTOM_MARGIN_PX / BOTTOM_MARGIN_STEP_PX);
+        Runnable showBottom = () -> bottomValue.setText(getString(R.string.pixels,
+                bottomSlider.getProgress() * BOTTOM_MARGIN_STEP_PX));
+        bottomSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                showBottom.run();
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+
+            // Each change reflows the grid, so it is saved once the finger lifts.
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                prefs.edit().putInt(HomeActivity.WIDGET_BOTTOM_MARGIN, bar.getProgress() * BOTTOM_MARGIN_STEP_PX).apply();
+            }
+        });
+        bottomSlider.setProgress(prefs.getInt(HomeActivity.WIDGET_BOTTOM_MARGIN, HomeActivity.CLIMATE_PANEL_PX)
+                / BOTTOM_MARGIN_STEP_PX);
+        showBottom.run();
+        bottom.addView(bottomValue, margin(14, -2));
+        bottom.addView(bottomSlider, margin(4, -2));
 
         LinearLayout drawer = card(page, "Все приложения",
                 "Что открывают кнопка «Все приложения» в доке и такая же кнопка на панели климата.");
@@ -388,11 +501,6 @@ public final class SettingsActivity extends ScaledActivity {
                 + drawerActionLabel(prefs.getString(HomeActivity.DRAWER_ACTIVITY, "")));
         refreshAction.run();
         action.setOnClickListener(v -> chooseDrawerAction(refreshAction));
-
-        LinearLayout shortcuts = card(page, "Ярлыки на рабочем столе",
-                "Общий вид ярлыков приложений, добавленных прямо на рабочий стол. Для любого ярлыка "
-                        + "можно задать индивидуальный стиль, свою иконку и подпись через ⚙ в режиме редактирования.");
-        addShortcutStyleControls(shortcuts, 0, () -> { });
     }
 
     private void buildGesturesTab(LinearLayout page) {
@@ -445,8 +553,9 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout car = card(page, "Управление автомобилем",
                 "Температуре, яркости, обдуву и переключателям климата нужен доступ к автомобилю. Без GInputBridge "
                         + "AtlasLauncher обращается к функциям ГУ сам. Громкость и остальные действия от этого не зависят.");
-        toggle(car, "Работать без GInputBridge", HomeActivity.GESTURES_DIRECT,
-                GestureFilterService.directByDefault(this), () -> { });
+        boolean direct = prefs.getBoolean(HomeActivity.GESTURES_DIRECT, GestureFilterService.DIRECT_BY_DEFAULT);
+        toggle(car, "Работать через GInputBridge", !direct, checked ->
+                prefs.edit().putBoolean(HomeActivity.GESTURES_DIRECT, !checked).apply());
         if (!DirectCar.available()) car.addView(hint("На этом устройстве нет функций ГУ: останется GInputBridge."));
     }
 
@@ -537,6 +646,10 @@ public final class SettingsActivity extends ScaledActivity {
         if (action.startsWith(GestureMap.ACTIVITY_PREFIX)) {
             return activityLabel(action.substring(GestureMap.ACTIVITY_PREFIX.length()));
         }
+        if (action.startsWith(GestureMap.SHORTCUT_PREFIX)) {
+            GestureShortcut shortcut = GestureShortcut.fromAction(action);
+            return shortcut != null ? shortcut.label : "Ярлык недоступен";
+        }
         for (String[] section : GESTURE_ACTIONS) {
             for (int i = 1; i < section.length; i += 2) {
                 if (section[i].equals(action)) return section[i + 1];
@@ -586,6 +699,11 @@ public final class SettingsActivity extends ScaledActivity {
             dialog[0].dismiss();
             enterActivity(activity ? current.substring(GestureMap.ACTIVITY_PREFIX.length()) : "", setActivity);
         }), margin(6, -2));
+        boolean shortcut = current.startsWith(GestureMap.SHORTCUT_PREFIX);
+        list.addView(actionOption(shortcut ? "Ярлык: " + actionLabel(current) : "Открыть ярлык…", shortcut, v -> {
+            dialog[0].dismiss();
+            chooseGestureShortcut(gesture);
+        }), margin(6, -2));
         dialog[0] = new AlertDialog.Builder(this).setTitle("Действие жеста").setView(scroller)
                 .setNegativeButton("Отмена", null).show();
         sized(dialog[0]);
@@ -608,6 +726,82 @@ public final class SettingsActivity extends ScaledActivity {
         for (int i = 0; i < titles.length; i++) titles[i] = entries.get(i).label;
         show(new AlertDialog.Builder(this).setTitle("Открывать приложение").setItems(titles, (dialog, which) ->
                 setGestureAction(gesture, GestureMap.APP_PREFIX + entries.get(which).component.flattenToString())));
+    }
+
+    private void chooseGestureShortcut(GestureMap.Gesture gesture) {
+        PackageManager pm = getPackageManager();
+        Intent pick = new Intent(Intent.ACTION_CREATE_SHORTCUT);
+        List<ResolveInfo> shortcuts = new ArrayList<>(pm.queryIntentActivities(pick, PackageManager.MATCH_DEFAULT_ONLY));
+        shortcuts.removeIf(info -> info.activityInfo == null || !info.activityInfo.exported
+                || (info.activityInfo.permission != null
+                && checkSelfPermission(info.activityInfo.permission) != PackageManager.PERMISSION_GRANTED));
+        if (shortcuts.isEmpty()) {
+            Toast.makeText(this, "Нет доступных ярлыков", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        shortcuts.sort(new ResolveInfo.DisplayNameComparator(pm));
+
+        LinearLayout list = column();
+        list.setPadding(dp(24), dp(8), dp(24), dp(16));
+        // Keep the dialog's buttons above the climate panel even when the list is long.
+        int maxListHeight = Math.min(dp(560), scroll.getHeight() * 2 / 3);
+        ScrollView scroller = new ScrollView(this) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int height = MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED ? maxListHeight
+                        : Math.min(MeasureSpec.getSize(heightSpec), maxListHeight);
+                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
+            }
+        };
+        scroller.addView(list);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Выберите ярлык").setView(scroller)
+                .setNegativeButton("Отмена", null).create();
+        int iconSize = dp(36);
+        for (ResolveInfo shortcut : shortcuts) {
+            ActivityInfo activity = shortcut.activityInfo;
+            String title = shortcut.loadLabel(pm).toString();
+            String app = activity.applicationInfo.loadLabel(pm).toString();
+            Button row = actionOption(title, false, v -> {
+                dialog.dismiss();
+                requestGestureShortcut(gesture, new Intent(pick).setClassName(activity.packageName, activity.name));
+            });
+            if (!app.equals(title)) {
+                SpannableString text = new SpannableString(title + "\n" + app);
+                int subtitle = title.length() + 1;
+                text.setSpan(new ForegroundColorSpan(Ui.TEXT_SECONDARY), subtitle, text.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                text.setSpan(new RelativeSizeSpan(0.85f), subtitle, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                row.setText(text);
+            }
+            Drawable icon = shortcut.loadIcon(pm);
+            icon.setBounds(0, 0, iconSize, iconSize);
+            row.setCompoundDrawablesRelative(icon, null, null, null);
+            row.setCompoundDrawablePadding(dp(12));
+            list.addView(row, margin(6, -2));
+        }
+        dialog.show();
+        sized(dialog);
+    }
+
+    private void requestGestureShortcut(GestureMap.Gesture gesture, Intent pick) {
+        try {
+            shortcutGesture = gesture;
+            startActivityForResult(pick, PICK_GESTURE_SHORTCUT);
+        } catch (ActivityNotFoundException | SecurityException error) {
+            shortcutGesture = null;
+            Toast.makeText(this, "Ярлык недоступен", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @SuppressWarnings("deprecation") // Legacy shortcut results, as returned by OneOS apps.
+    private void saveGestureShortcut(GestureMap.Gesture gesture, Intent result) {
+        Intent intent = result.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT);
+        if (intent == null) {
+            Toast.makeText(this, "Приложение не вернуло ярлык для запуска", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String label = result.getStringExtra(Intent.EXTRA_SHORTCUT_NAME);
+        setGestureAction(gesture, new GestureShortcut(TextUtils.isEmpty(label) ? "Ярлык" : label, intent).toAction());
     }
 
     private void setGestureAction(GestureMap.Gesture gesture, String action) {
@@ -637,6 +831,14 @@ public final class SettingsActivity extends ScaledActivity {
             catch (ActivityNotFoundException e) { Toast.makeText(this, "Настройки недоступны", Toast.LENGTH_SHORT).show(); }
         });
 
+        LinearLayout appWidgets = card(page, "Виджеты приложений",
+                "Нужно на автомобилях 2026 года, если при добавлении виджета другого приложения появляется ошибка "
+                        + "«Привязка виджетов не разрешена»: в их прошивке нет системного окна с этим разрешением. "
+                        + "Выдайте его один раз командой ADB; повторять нужно только после переустановки Atlas или очистки его данных.");
+        TextView grantCommand = hint("adb shell appwidget grantbind --package " + getPackageName() + " --user 0");
+        grantCommand.setTypeface(Typeface.MONOSPACE);
+        appWidgets.addView(grantCommand);
+
         LinearLayout cluster = card(page, "Приборная панель",
                 "Яркость приборки меняется вместе с яркостью экрана: ползунки в шторке встают на одно деление. "
                         + "Ползунок приборки по-прежнему работает, но до следующего изменения яркости экрана.");
@@ -645,7 +847,7 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout carData = card(page, "Автомобиль и датчики",
                 "Источники для инфопанели: температура улицы и салона, топливо, запас хода и режим езды.");
         toggle(carData, "Читать датчики без GInputBridge", TelemetryHub.KEY_CAR_DIRECT,
-                GestureFilterService.directByDefault(this), () -> { });
+                GestureFilterService.DIRECT_BY_DEFAULT, () -> { });
         if (!DirectCar.available()) carData.addView(hint("На этом устройстве нет ECarX API: будет использоваться GInputBridge."));
         Button fuelBtn = action(carData, "", () -> { });
         Runnable refreshFuel = () -> {
@@ -658,25 +860,41 @@ public final class SettingsActivity extends ScaledActivity {
         refreshFuel.run();
         fuelBtn.setOnClickListener(v -> editFuelFormula(refreshFuel));
 
-        Button driveBtn = action(carData, "", () -> { });
-        Runnable refreshDrive = () -> {
-            String prop = prefs.getString(TelemetryHub.KEY_DRIVE_MODE_PROP_ID, "").trim();
-            driveBtn.setText("Режим езды (ID свойства): " + (prop.isEmpty() ? "не задан" : prop));
-        };
-        refreshDrive.run();
-        driveBtn.setOnClickListener(v -> editDriveModeConfig(refreshDrive));
-
         LinearLayout adbCard = card(page, "Локальный ADB и VHAL",
-                "Чтение оборотов двигателя, скорости, температуры ОЖ и передачи напрямую из VHAL "
-                        + "через локальный ADB (127.0.0.1:5555). Используется также для учёта моточасов.");
-        toggle(adbCard, "Включить локальный ADB", TelemetryHub.KEY_ADB_ENABLED, false, () -> { });
-        adbCard.addView(label("Порт подключения"));
+                "Чтение оборотов двигателя, ступени передачи (D1–D8) и учёт моточасов через локальный ADB.");
+        LinearLayout adbBody = column();
+        Runnable syncAdbVisibility = () -> adbBody.setVisibility(
+                prefs.getBoolean(TelemetryHub.KEY_ADB_ENABLED, false) ? View.VISIBLE : View.GONE);
+        toggle(adbCard, "Включить локальный ADB", TelemetryHub.KEY_ADB_ENABLED, false, syncAdbVisibility);
+
+        toggle(adbBody, "Считать моточасы в фоне", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
+        adbBody.addView(hint("Когда включено вместе с локальным ADB, служба опрашивает обороты раз в 30 секунд, "
+                + "даже если поверх рабочего стола открыт навигатор."));
+        TextView probeResult = hint("");
+        probeResult.setVisibility(View.GONE);
+        action(adbBody, "Проверить подключение и VHAL", () -> {
+            probeResult.setVisibility(View.VISIBLE);
+            probeResult.setText("Проверка подключения…");
+            TelemetryHub.get(this).probeAdbVhal((ok, message) -> probeResult.setText(message));
+        });
+        adbBody.addView(probeResult);
+
+        LinearLayout adbAdvanced = column();
+        adbAdvanced.setVisibility(View.GONE);
+        Button adbMoreBtn = action(adbBody, "Дополнительно  ▾", () -> { });
+        adbMoreBtn.setOnClickListener(v -> {
+            boolean show = adbAdvanced.getVisibility() != View.VISIBLE;
+            adbAdvanced.setVisibility(show ? View.VISIBLE : View.GONE);
+            adbMoreBtn.setText(show ? "Дополнительно  ▴" : "Дополнительно  ▾");
+        });
+
+        adbAdvanced.addView(label("Порт подключения"));
         int currentPort = prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT);
         String currentHost = prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST);
         int portChoice = LocalAdbClient.DEFAULT_HOST.equals(currentHost) && currentPort == LocalAdbClient.DEFAULT_PORT ? 0
                 : LocalAdbClient.DEFAULT_HOST.equals(currentHost) && currentPort == LocalAdbClient.PREFACE_PORT ? 1 : 2;
         TextView adbEndpointLabel = hint("Адрес: " + currentHost + ":" + currentPort);
-        choice(adbCard, new String[]{"Atlas (5555)", "Preface (7777)", "Свой…"}, portChoice, index -> {
+        choice(adbAdvanced, new String[]{"Atlas (5555)", "Preface (7777)", "Свой…"}, portChoice, index -> {
             if (index == 0) {
                 prefs.edit().putString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST)
                         .putInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT).apply();
@@ -691,31 +909,26 @@ public final class SettingsActivity extends ScaledActivity {
                         + prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT)));
             }
         });
-        adbCard.addView(adbEndpointLabel);
-        adbCard.addView(label("Частота опроса VHAL на рабочем столе"));
+        adbAdvanced.addView(adbEndpointLabel);
+        adbAdvanced.addView(label("Частота опроса VHAL на рабочем столе"));
         int pollMs = prefs.getInt(TelemetryHub.KEY_ADB_POLL_MS, TelemetryHub.DEFAULT_ADB_POLL_MS);
         int pollIndex = pollMs <= 1_000 ? 0 : pollMs <= 2_000 ? 1 : 2;
-        choice(adbCard, new String[]{"1 секунда", "2 секунды", "5 секунд"}, pollIndex, index -> {
+        choice(adbAdvanced, new String[]{"1 секунда", "2 секунды", "5 секунд"}, pollIndex, index -> {
             int ms = index == 0 ? 1_000 : index == 1 ? 2_000 : 5_000;
             prefs.edit().putInt(TelemetryHub.KEY_ADB_POLL_MS, ms).apply();
         });
-        toggle(adbCard, "Считать моточасы в фоне", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
-        adbCard.addView(hint("Когда включено вместе с локальным ADB, служба опрашивает обороты раз в 5 секунд, "
-                + "даже если поверх рабочего стола открыт навигатор."));
-        TextView probeResult = hint("");
-        probeResult.setVisibility(View.GONE);
-        action(adbCard, "Проверить подключение и VHAL", () -> {
-            probeResult.setVisibility(View.VISIBLE);
-            probeResult.setText("Проверка подключения…");
-            TelemetryHub.get(this).probeAdbVhal((ok, message) -> probeResult.setText(message));
-        });
-        adbCard.addView(probeResult);
+        adbAdvanced.addView(hint("Используется для живых показателей (обороты, ступень передачи). "
+                + "Для одних моточасов всегда используется шаг 30 секунд."));
+        adbBody.addView(adbAdvanced);
+        adbCard.addView(adbBody);
+        syncAdbVisibility.run();
 
         LinearLayout redirect = card(page, "Панель климата",
-                "«Домой» и «Все приложения» на панели всегда открывают штатный Launcher3. AtlasLauncher может перехватывать "
-                        + "их сразу по нажатию: «Домой» откроет рабочий стол Atlas, «Все приложения» — то же, что кнопка в доке, "
-                        + "а при обеих включённых функциях — поверх текущего приложения. Когда функции выключены, служба не получает событий.");
+                "«Домой» возвращает на AtlasLauncher, если он выбран домашним экраном. «Все приложения» выполняет "
+                        + "действие кнопки в доке Atlas даже с другим домашним экраном. "
+                        + "Когда функции выключены, служба не получает событий.");
         toggle(redirect, "Скрывать панель на главном экране", HomeActivity.CLIMATE_PANEL_HIDDEN, false, () -> { });
+        redirect.addView(hint("Отступ виджетов от нижнего края при этом не меняется: он настраивается на вкладке «Рабочий стол»."));
         toggle(redirect, "«Домой»: возвращать на AtlasLauncher", StockHomeRedirectService.ENABLED, false,
                 this::updateRedirectState);
         toggle(redirect, "«Все приложения»: как кнопка в доке", StockHomeRedirectService.ALL_APPS_ENABLED, false,
@@ -757,6 +970,14 @@ public final class SettingsActivity extends ScaledActivity {
         scaleValue.setText(scaleText(scale.getProgress()));
         ui.addView(scale, margin(4, -2));
 
+        LinearLayout backup = card(page, "Импорт и экспорт настроек",
+                "JSON содержит все настройки лаунчера: фон, рабочий стол с виджетами, док, жесты, встроенные виджеты, "
+                        + "тему и масштаб. Экспорт отправляет файл через «Поделиться» — например, себе в Telegram. "
+                        + "Разрешения не переносятся. Свои картинки и видео фона и виджеты приложений восстанавливаются, "
+                        + "только пока они есть на этом ГУ: после переустановки виджеты приложений нужно добавить заново.");
+        action(backup, "Экспортировать настройки в JSON", this::exportBackup);
+        action(backup, "Импортировать настройки из JSON", this::chooseBackup);
+
         LinearLayout gstore = card(page, getString(R.string.gstore_title), getString(R.string.gstore_hint));
         action(gstore, getString(R.string.gstore_button), () -> GStoreDialog.show(this));
         LinearLayout support = card(page, getString(R.string.donate_title), getString(R.string.donate_hint));
@@ -764,17 +985,26 @@ public final class SettingsActivity extends ScaledActivity {
     }
 
     private void buildDockPage(LinearLayout parent) {
-        LinearLayout look = card(parent, "Внешний вид", "Размер значков, плотность и фон дока на рабочем столе.");
+        LinearLayout look = card(parent, "Внешний вид", "В режиме «Авто» значки подстраиваются под высоту дока.");
         toggle(look, "Подписи в доке", HomeActivity.DOCK_LABELS, true, () -> { });
-        look.addView(Ui.text(this, "Размер значков", 14, Ui.TEXT), margin(14, -2));
-        int size = Math.max(40, Math.min(HomeActivity.MAX_ICON_DP, prefs.getInt(HomeActivity.DRAWER_ICON_SIZE, 64)));
+        int minSize = HomeActivity.MIN_ICON_DP;
+        int size = prefs.contains(HomeActivity.DRAWER_ICON_SIZE)
+                ? Math.max(minSize, Math.min(HomeActivity.MAX_ICON_DP, prefs.getInt(HomeActivity.DRAWER_ICON_SIZE, minSize)))
+                : 0;
+        TextView sizeLabel = Ui.text(this, dockIconSizeLabel(size), 14, Ui.TEXT);
+        look.addView(sizeLabel, margin(14, -2));
         SeekBar sizeSlider = new SeekBar(this);
-        sizeSlider.setMax((HomeActivity.MAX_ICON_DP - 40) / 8);
-        sizeSlider.setProgress((size - 40) / 8);
-        sizeSlider.setContentDescription("Размер значков дока");
+        sizeSlider.setMax(1 + (HomeActivity.MAX_ICON_DP - minSize) / 8);
+        sizeSlider.setProgress(size == 0 ? 0 : 1 + (size - minSize) / 8);
+        sizeSlider.setContentDescription(sizeLabel.getText());
         sizeSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
-                if (user) prefs.edit().putInt(HomeActivity.DRAWER_ICON_SIZE, 40 + progress * 8).apply();
+                if (!user) return;
+                int limit = progress == 0 ? 0 : minSize + (progress - 1) * 8;
+                if (limit == 0) prefs.edit().remove(HomeActivity.DRAWER_ICON_SIZE).apply();
+                else prefs.edit().putInt(HomeActivity.DRAWER_ICON_SIZE, limit).apply();
+                sizeLabel.setText(dockIconSizeLabel(limit));
+                bar.setContentDescription(sizeLabel.getText());
             }
 
             @Override public void onStartTrackingTouch(SeekBar bar) { }
@@ -795,13 +1025,26 @@ public final class SettingsActivity extends ScaledActivity {
         action(pinned, "＋  Добавить приложение", () -> pickFavorite(selectedApps));
     }
 
+    private String dockIconSizeLabel(int limit) {
+        return "Размер значков · " + (limit == 0 ? "Авто" : "до " + limit + " dp");
+    }
+
     private void buildClockPage(LinearLayout content) {
-        LinearLayout preview = card(content, "Предпросмотр", "Параметры применяются к часам на рабочем столе.");
+        LinearLayout preview = card(content, "Предпросмотр", "Днём часы показываются дневным цветом, ночью — ночным.");
         HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 280, 192);
         previewPlacement.clockSize = 64;
-        View clock = BuiltInWidgets.createClock(this, previewPlacement);
-        preview.addView(clock, margin(12, dp(156)));
-        Runnable changed = () -> BuiltInWidgets.updateClock(this, clock, previewPlacement);
+        Context[] modes = {modeContext(false), modeContext(true)};
+        View[] clocks = new View[2];
+        for (int i = 0; i < 2; i++) {
+            preview.addView(label(i == 0 ? "День" : "Ночь"));
+            clocks[i] = BuiltInWidgets.createClock(modes[i], previewPlacement);
+            // The clock has no card of its own: show it on the mode's tile color, close to the page tint.
+            clocks[i].setBackground(Ui.rounded(AtlasTheme.palette(modes[i]).tileOff, dp(24)));
+            preview.addView(clocks[i], margin(8, dp(156)));
+        }
+        Runnable changed = () -> {
+            for (int i = 0; i < 2; i++) BuiltInWidgets.updateClock(modes[i], clocks[i], previewPlacement);
+        };
         toggle(preview, "Показывать дату", key(BuiltInWidgets.CLOCK_DATE), true, changed);
         preview.addView(label("Формат времени"));
         choice(preview, key(BuiltInWidgets.CLOCK_FORMAT), new String[]{"Как в системе", "24 часа", "12 часов"}, 0, changed);
@@ -809,6 +1052,12 @@ public final class SettingsActivity extends ScaledActivity {
         choice(preview, key(BuiltInWidgets.CLOCK_WEIGHT), new String[]{"Тонкий", "Обычный", "Жирный"}, 0, changed);
         preview.addView(label("Шрифт"));
         choice(preview, key(BuiltInWidgets.CLOCK_FONT), new String[]{"Без засечек", "С засечками", "Моноширинный"}, 0, changed);
+
+        LinearLayout colors = card(content, "Цвет", null);
+        colors.addView(label("Цвет днём"));
+        colorChoice(colors, key(BuiltInWidgets.CLOCK_COLOR_DAY), Color.BLACK, changed);
+        colors.addView(label("Цвет ночью"));
+        colorChoice(colors, key(BuiltInWidgets.CLOCK_COLOR_NIGHT), Color.WHITE, changed);
     }
 
     private void buildVolumePage(LinearLayout content) {
@@ -847,6 +1096,9 @@ public final class SettingsActivity extends ScaledActivity {
         String[] keys = {key(BuiltInWidgets.CONNECTIVITY_WIFI), key(BuiltInWidgets.CONNECTIVITY_BLUETOOTH),
                 key(BuiltInWidgets.CONNECTIVITY_HOTSPOT), key(BuiltInWidgets.CONNECTIVITY_GPS)};
         String[] names = {"Wi-Fi", "Bluetooth", "Точка доступа", "GPS"};
+        TextView gpsHint = Ui.text(this, "Прямое переключение GPS работает с разрешением WRITE_SECURE_SETTINGS (через ADB); "
+                + "без него нажатие открывает системные настройки геолокации.", 13, Ui.TEXT_SECONDARY);
+        gpsHint.setVisibility(prefs.getBoolean(keys[3], false) ? View.VISIBLE : View.GONE);
         for (int i = 0; i < 4; i++) {
             int index = i;
             shown[i] = toggle(preview, names[i], prefs.getBoolean(keys[i], i < 2), checked -> {
@@ -857,12 +1109,14 @@ public final class SettingsActivity extends ScaledActivity {
                 }
                 prefs.edit().putBoolean(keys[index], checked).apply();
                 changed.run();
-                if (index == 3 && checked
-                        && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
+                if (index == 3) {
+                    gpsHint.setVisibility(checked ? View.VISIBLE : View.GONE);
+                    if (checked && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+                        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
                 }
             });
         }
+        preview.addView(gpsHint, margin(4, -2));
         preview.addView(label("Подпись"));
         choice(preview, key(BuiltInWidgets.CONNECTIVITY_STYLE), new String[]{"Только значки", "Вкл и выкл", "Сеть и устройство"},
                 BuiltInWidgets.STYLE_STATE, () -> {
@@ -871,132 +1125,449 @@ public final class SettingsActivity extends ScaledActivity {
                             && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
                         requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
                 });
-        preview.addView(Ui.text(this, "Название сети Wi-Fi и число спутников GPS Android показывает только с доступом "
-                + "к местоположению и при включённой геолокации. Нажатие на плитку GPS открывает настройки геолокации. "
-                + "Точке доступа нужно разрешение на изменение системных настроек.", 13, Ui.TEXT_SECONDARY), margin(10, -2));
+        preview.addView(Ui.text(this, "Обводка карточки — модуль включён без интернета, устройства или сигнала GPS; "
+                + "пунктирная обводка с мягкой заливкой на Wi-Fi — активны белые списки (ya.ru отвечает); полная заливка — соединение активно. "
+                + "Название сети Wi-Fi и сигнал GPS требуют доступ к местоположению.", 13, Ui.TEXT_SECONDARY), margin(10, -2));
         opacitySlider(preview, key(BuiltInWidgets.CONNECTIVITY_OPACITY), changed);
     }
 
-    private void buildInfoPage(LinearLayout content) {
-        LinearLayout preview = card(content, "Предпросмотр (демо-данные)",
-                "Виджет автоматически подстраивает сетку под свой размер и следует дневной и ночной теме лаунчера.");
-        HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 384, 144);
-        TelemetryHub.Snapshot demo = InfoWidgets.demoSnapshot();
-        View infoView = InfoWidgets.createInfo(this, previewPlacement, demo);
-        preview.addView(infoView, margin(12, dp(136)));
-        Runnable changed = () -> InfoWidgets.updateInfo(this, infoView, previewPlacement, demo);
-
-        LinearLayout metricsCard = card(content, "Показатели",
-                "Выберите, какие показатели отображать в этом экземпляре инфопанели. Можно добавить несколько "
-                        + "инфопанелей на рабочий стол с разным набором данных.");
-        int count = InfoWidgets.INFO_METRIC_KEYS.length;
-        Switch[] switches = new Switch[count];
-        for (int i = 0; i < count; i++) {
-            int idx = i;
-            String k = key(InfoWidgets.INFO_METRIC_KEYS[i]);
-            switches[i] = toggle(metricsCard, InfoWidgets.INFO_METRIC_NAMES[i],
-                    prefs.getBoolean(k, InfoWidgets.INFO_METRIC_DEFAULTS[i]), checked -> {
-                        if (!checked && Arrays.stream(switches).noneMatch(Switch::isChecked)) {
-                            switches[idx].setChecked(true);
-                            return;
-                        }
-                        prefs.edit().putBoolean(k, checked).apply();
-                        changed.run();
-                    });
+    private void buildTextPage(LinearLayout content) {
+        LinearLayout preview = card(content, "Предпросмотр", "Днём текст показывается дневным цветом, ночью — ночным.");
+        HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 288, 96);
+        Context[] modes = {modeContext(false), modeContext(true)};
+        View[] texts = new View[2];
+        for (int i = 0; i < 2; i++) {
+            preview.addView(label(i == 0 ? "День" : "Ночь"));
+            texts[i] = BuiltInWidgets.createText(modes[i], previewPlacement);
+            // Text shrinks only within a fixed height, as in a one-row widget.
+            preview.addView(texts[i], margin(8, dp(96)));
         }
-
-        LinearLayout lookCard = card(content, "Внешний вид",
-                "Источники данных (GIB / без GIB, формула топлива, локальный ADB для VHAL и ID режима езды) "
-                        + "настраиваются на вкладке «Система» общих настроек.");
-        toggle(lookCard, "Одним блоком", key(InfoWidgets.INFO_JOINED), true, changed);
-        toggle(lookCard, "Показывать шкалы (топливо, CPU, RAM, обороты)", key(InfoWidgets.INFO_SHOW_BARS), true, changed);
-        opacitySlider(lookCard, key(InfoWidgets.INFO_OPACITY), changed);
-    }
-
-    private void buildEngineHoursPage(LinearLayout content) {
-        LinearLayout preview = card(content, "Предпросмотр",
-                "Моточасы считаются по оборотам двигателя (≥ 300 об/мин), получаемым из VHAL через локальный ADB.");
-        HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 320, 160);
-        View ehView = InfoWidgets.createEngineHours(this, previewPlacement, InfoWidgets.demoSnapshot());
-        preview.addView(ehView, margin(12, dp(148)));
-        Runnable changed = () -> InfoWidgets.updateEngineHours(this, ehView, previewPlacement, InfoWidgets.demoSnapshot());
-
-        preview.addView(label("Основной счётчик"));
-        choice(preview, key(InfoWidgets.EH_PRIMARY), new String[]{"С последнего ТО", "Общие моточасы"}, 0, changed);
-        toggle(preview, "Показывать шкалу до ТО", key(InfoWidgets.EH_SHOW_BAR), true, changed);
-        toggle(preview, "Показывать общие часы и поездку", key(InfoWidgets.EH_SHOW_SESSION), true, changed);
-        opacitySlider(preview, key(InfoWidgets.EH_OPACITY), changed);
-
-        LinearLayout counters = card(content, "Счётчики и интервал ТО",
-                "Настройки счётчиков общие для всех виджетов моточасов.");
-        EngineHoursTracker tracker = TelemetryHub.get(this).engineHours();
-        TextView statsText = hint("");
-        Runnable refreshStats = () -> {
-            EngineHoursTracker.Snapshot s = tracker.snapshot();
-            statsText.setText("С последнего ТО: " + EngineHoursTracker.formatHoursDecimal(s.serviceSeconds)
-                    + " из " + s.serviceIntervalHours + " ч\n"
-                    + "Всего: " + EngineHoursTracker.formatHoursDecimal(s.totalSeconds)
-                    + "  ·  Поездка: " + EngineHoursTracker.formatDuration(s.sessionSeconds));
-            changed.run();
+        Runnable changed = () -> {
+            for (int i = 0; i < 2; i++) BuiltInWidgets.updateText(modes[i], texts[i], previewPlacement);
         };
-        counters.addView(statsText);
-        refreshStats.run();
+        EditText input = new EditText(this);
+        input.setText(prefs.getString(key(BuiltInWidgets.TEXT_CONTENT), BuiltInWidgets.TEXT_DEFAULT));
+        input.setTextColor(Ui.TEXT);
+        input.setTextSize(16);
+        input.setHint("Текст виджета");
+        input.setHintTextColor(Ui.TEXT_SECONDARY);
+        input.setBackground(Ui.rounded(Ui.SURFACE_RAISED, dp(12)));
+        input.setPadding(dp(14), dp(12), dp(14), dp(12));
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
 
-        LinearLayout intHead = new LinearLayout(this);
-        intHead.addView(Ui.text(this, "Интервал ТО (моточасы)", 14, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView intVal = Ui.text(this, "", 14, Ui.TEXT_SECONDARY);
-        intHead.addView(intVal);
-        counters.addView(intHead, margin(14, -2));
-        SeekBar intSlider = new SeekBar(this);
-        intSlider.setMax((EngineHoursTracker.MAX_SERVICE_INTERVAL_HOURS - EngineHoursTracker.MIN_SERVICE_INTERVAL_HOURS) / 10);
-        int savedInterval = EngineHoursTracker.clampInterval(prefs.getInt(EngineHoursTracker.KEY_SERVICE_INTERVAL,
-                EngineHoursTracker.DEFAULT_SERVICE_INTERVAL_HOURS));
-        intSlider.setProgress((savedInterval - EngineHoursTracker.MIN_SERVICE_INTERVAL_HOURS) / 10);
-        intVal.setText(savedInterval + " ч");
-        intSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
-                int hours = EngineHoursTracker.MIN_SERVICE_INTERVAL_HOURS + progress * 10;
-                intVal.setText(hours + " ч");
-                if (!user) return;
-                prefs.edit().putInt(EngineHoursTracker.KEY_SERVICE_INTERVAL, hours).apply();
-                tracker.reloadConfig(prefs);
-                refreshStats.run();
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+
+            @Override public void afterTextChanged(Editable text) {
+                prefs.edit().putString(key(BuiltInWidgets.TEXT_CONTENT), text.toString()).apply();
+                changed.run();
             }
+        });
+        preview.addView(label("Текст"));
+        preview.addView(input, margin(10, -2));
+
+        LinearLayout look = card(content, "Шрифт", null);
+        look.addView(label("Начертание"));
+        choice(look, key(BuiltInWidgets.TEXT_WEIGHT), new String[]{"Тонкий", "Обычный", "Жирный"}, 1, changed);
+        look.addView(label("Шрифт"));
+        choice(look, key(BuiltInWidgets.TEXT_FONT), new String[]{"Без засечек", "С засечками", "Моноширинный"}, 0, changed);
+        LinearLayout head = new LinearLayout(this);
+        head.addView(Ui.text(this, "Наибольший размер", 14, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView value = Ui.text(this, "", 14, Ui.TEXT_SECONDARY);
+        head.addView(value);
+        look.addView(head, margin(14, -2));
+        // 12 to 120 sp in steps of 4.
+        SeekBar size = new SeekBar(this);
+        size.setMax(27);
+        size.setProgress((Math.max(12, Math.min(120, prefs.getInt(key(BuiltInWidgets.TEXT_SIZE), BuiltInWidgets.TEXT_DEFAULT_SIZE))) - 12) / 4);
+        size.setContentDescription("Размер текста");
+        value.setText(String.valueOf(12 + size.getProgress() * 4));
+        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                value.setText(String.valueOf(12 + progress * 4));
+                if (!user) return;
+                prefs.edit().putInt(key(BuiltInWidgets.TEXT_SIZE), 12 + progress * 4).apply();
+                changed.run();
+            }
+
             @Override public void onStartTrackingTouch(SeekBar bar) { }
+
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        counters.addView(intSlider, margin(4, -2));
+        look.addView(size, margin(4, -2));
 
-        toggle(counters, "Считать моточасы в фоне (локальный ADB)", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
-        action(counters, "Задать начальные общие моточасы…", () -> promptEngineHours(
-                "Общие моточасы", tracker.snapshot().totalSeconds / 3600.0, hours -> {
-                    tracker.setTotalHours(hours, prefs);
-                    refreshStats.run();
-                }));
-        action(counters, "Задать моточасы с последнего ТО…", () -> promptEngineHours(
-                "Моточасы с последнего ТО", tracker.snapshot().serviceSeconds / 3600.0, hours -> {
-                    tracker.setServiceHours(hours, prefs);
-                    refreshStats.run();
-                }));
-        action(counters, "Сбросить счётчик ТО", () -> show(new AlertDialog.Builder(this)
-                .setTitle("Сбросить счётчик ТО?")
-                .setMessage("Счётчик моточасов с последнего ТО будет обнулён. Общие моточасы сохранятся.")
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton("Сбросить", (d, w) -> {
-                    tracker.resetService(prefs);
-                    refreshStats.run();
-                })));
-        action(counters, "Сбросить текущую поездку", () -> {
-            tracker.resetSession(prefs);
-            refreshStats.run();
+        LinearLayout colors = card(content, "Цвет и подложка", null);
+        colors.addView(label("Цвет днём"));
+        colorChoice(colors, key(BuiltInWidgets.TEXT_COLOR_DAY), Color.BLACK, changed);
+        colors.addView(label("Цвет ночью"));
+        colorChoice(colors, key(BuiltInWidgets.TEXT_COLOR_NIGHT), Color.WHITE, changed);
+        opacitySlider(colors, key(BuiltInWidgets.TEXT_OPACITY), changed);
+    }
+
+    /** A context of this activity with the day or the night resources, for a preview of that mode. */
+    private Context modeContext(boolean night) {
+        Configuration config = new Configuration(getResources().getConfiguration());
+        config.uiMode = (config.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
+                | (night ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
+        return createConfigurationContext(config);
+    }
+
+    /** A row of color swatches and a button for any other color; the color is saved under the key. */
+    private void colorChoice(LinearLayout parent, String key, int defaultColor, Runnable changed) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        List<View> swatches = new ArrayList<>();
+        TextView other = Ui.text(this, "#", 18, Ui.TEXT);
+        other.setGravity(Gravity.CENTER);
+        other.setContentDescription("Другой цвет");
+        Runnable mark = () -> {
+            int color = prefs.getInt(key, defaultColor);
+            boolean known = false;
+            for (int i = 0; i < TEXT_COLORS.length; i++) {
+                boolean selected = TEXT_COLORS[i] == color;
+                known |= selected;
+                swatches.get(i).setBackground(swatch(TEXT_COLORS[i], selected));
+            }
+            other.setBackground(swatch(known ? Ui.SURFACE_RAISED : color, !known));
+            other.setTextColor(known || Color.luminance(color) < 0.5f ? Ui.TEXT : Color.BLACK);
+        };
+        Consumer<Integer> choose = color -> {
+            prefs.edit().putInt(key, color).apply();
+            mark.run();
+            changed.run();
+        };
+        for (int color : TEXT_COLORS) {
+            View swatch = new View(this);
+            swatch.setContentDescription(String.format("#%06X", color & 0xFFFFFF));
+            swatch.setOnClickListener(v -> choose.accept(color));
+            swatches.add(swatch);
+            row.addView(swatch, swatchParams());
+        }
+        other.setOnClickListener(v -> enterColor(prefs.getInt(key, defaultColor), choose));
+        row.addView(other, swatchParams());
+        mark.run();
+        parent.addView(row, margin(10, -2));
+    }
+
+    private LinearLayout.LayoutParams swatchParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(40), dp(40));
+        params.rightMargin = dp(8);
+        return params;
+    }
+
+    private GradientDrawable swatch(int color, boolean selected) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setShape(GradientDrawable.OVAL);
+        drawable.setColor(color);
+        drawable.setStroke(dp(selected ? 3 : 1), selected ? Ui.ACCENT : Ui.SURFACE_RAISED);
+        return drawable;
+    }
+
+    private void enterColor(int current, Consumer<Integer> chosen) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("RRGGBB");
+        input.setText(String.format("%06X", current & 0xFFFFFF));
+        input.setPadding(dp(24), dp(16), dp(24), dp(16));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Цвет текста")
+                .setMessage("Шестнадцатеричный код цвета, например FF8800.")
+                .setView(input).setNegativeButton("Отмена", null).setPositiveButton("Сохранить", null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String hex = input.getText().toString().trim().replaceFirst("^#", "");
+            if (!hex.matches("[0-9A-Fa-f]{6}")) {
+                input.setError("Формат: RRGGBB");
+                return;
+            }
+            chosen.accept(0xFF000000 | Integer.parseInt(hex, 16));
+            dialog.dismiss();
+        }));
+        dialog.show();
+        sized(dialog);
+    }
+
+    private void colorThemeSection(LinearLayout parent) {
+        final boolean[] editThemeNight = {ThemeMode.isNight(this)};
+        final boolean[] separate = {AtlasTheme.isSeparateDayNight(this)};
+        final boolean[] listExpanded = {false};
+
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView daySegment = Ui.segment(this, "День");
+        TextView nightSegment = Ui.segment(this, "Ночь");
+        Ui.addSegment(modeRow, daySegment);
+        Ui.addSegment(modeRow, nightSegment);
+
+        LinearLayout selectedHeader = new LinearLayout(this);
+        selectedHeader.setOrientation(LinearLayout.HORIZONTAL);
+        selectedHeader.setGravity(Gravity.CENTER_VERTICAL);
+        selectedHeader.setPadding(dp(12), dp(10), dp(12), dp(10));
+        selectedHeader.setClickable(true);
+        View[] headerDots = new View[3];
+        for (int d = 0; d < 3; d++) {
+            View dot = new View(this);
+            LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(18), dp(18));
+            dotParams.rightMargin = dp(d == 2 ? 10 : 5);
+            selectedHeader.addView(dot, dotParams);
+            headerDots[d] = dot;
+        }
+        LinearLayout headerTexts = column();
+        TextView headerTitle = Ui.text(this, "", 15, Ui.TEXT);
+        TextView headerSubtitle = Ui.text(this, "", 12, Ui.TEXT_SECONDARY);
+        headerTexts.addView(headerTitle);
+        headerTexts.addView(headerSubtitle);
+        selectedHeader.addView(headerTexts, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView headerChevron = Ui.text(this, "▾", 18, Ui.ACCENT);
+        LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(-2, -2);
+        chevronParams.leftMargin = dp(8);
+        selectedHeader.addView(headerChevron, chevronParams);
+
+        LinearLayout listHost = column();
+
+        LinearLayout customActionsRow = new LinearLayout(this);
+        customActionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button editThemeBtn = Ui.button(this, "Редактировать");
+        Button shareThemeBtn = Ui.button(this, "Поделиться кодом");
+        LinearLayout.LayoutParams actHalf = new LinearLayout.LayoutParams(0, -2, 1);
+        actHalf.rightMargin = dp(8);
+        customActionsRow.addView(editThemeBtn, actHalf);
+        customActionsRow.addView(shareThemeBtn, new LinearLayout.LayoutParams(0, -2, 1));
+
+        LinearLayout createImportRow = new LinearLayout(this);
+        createImportRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button createThemeBtn = Ui.button(this, "Создать свою");
+        Button importThemeBtn = Ui.button(this, "Импорт по коду");
+        LinearLayout.LayoutParams ciHalf = new LinearLayout.LayoutParams(0, -2, 1);
+        ciHalf.rightMargin = dp(8);
+        createImportRow.addView(createThemeBtn, ciHalf);
+        createImportRow.addView(importThemeBtn, new LinearLayout.LayoutParams(0, -2, 1));
+
+        LinearLayout opacityHead = new LinearLayout(this);
+        opacityHead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView opacityLabel = Ui.text(this, "Непрозрачность фона виджетов", 14, Ui.TEXT);
+        opacityHead.addView(opacityLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView opacityValue = Ui.text(this, "", 14, Ui.TEXT_SECONDARY);
+        opacityHead.addView(opacityValue);
+        Button opacityReset = Ui.button(this, "По теме");
+        opacityReset.setTextSize(12);
+        opacityReset.setPadding(dp(10), dp(4), dp(10), dp(4));
+        LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(-2, -2);
+        resetParams.leftMargin = dp(8);
+        opacityHead.addView(opacityReset, resetParams);
+
+        SeekBar opacitySlider = new SeekBar(this);
+        opacitySlider.setMax(20);
+        opacitySlider.setContentDescription("Непрозрачность фона виджетов");
+
+        final Runnable[] syncRef = new Runnable[1];
+        Runnable syncUi = () -> {
+            boolean isSep = separate[0];
+            boolean targetNight = isSep ? editThemeNight[0] : ThemeMode.isNight(this);
+            modeRow.setVisibility(isSep ? View.VISIBLE : View.GONE);
+            Ui.setSegmentSelected(this, daySegment, !editThemeNight[0]);
+            Ui.setSegmentSelected(this, nightSegment, editThemeNight[0]);
+
+            AtlasTheme.Spec active = AtlasTheme.resolve(this, targetNight);
+            int strokeCol = targetNight ? 0x44FFFFFF : 0x33000000;
+
+            GradientDrawable headerBg = Ui.rounded(Ui.SURFACE_RAISED, dp(8));
+            headerBg.setStroke(dp(1), Ui.ACCENT);
+            selectedHeader.setBackground(headerBg);
+            headerTitle.setText(active.title);
+            headerSubtitle.setText(active.subtitle);
+            headerChevron.setText(listExpanded[0] ? "▴" : "▾");
+            AtlasTheme.Palette activePreview = active.palette(targetNight);
+            int[] activeDots = {activePreview.surface, activePreview.raised, activePreview.accent};
+            for (int d = 0; d < 3; d++) {
+                GradientDrawable circle = new GradientDrawable();
+                circle.setShape(GradientDrawable.OVAL);
+                circle.setColor(activeDots[d]);
+                circle.setStroke(dp(1), strokeCol);
+                headerDots[d].setBackground(circle);
+            }
+
+            customActionsRow.setVisibility(active.custom ? View.VISIBLE : View.GONE);
+            createThemeBtn.setText(active.custom ? "Создать копию" : "Создать свою");
+
+            listHost.setVisibility(listExpanded[0] ? View.VISIBLE : View.GONE);
+            listHost.removeAllViews();
+            if (listExpanded[0]) {
+                List<AtlasTheme.Spec> themes = AtlasTheme.all(this);
+                for (AtlasTheme.Spec item : themes) {
+                    LinearLayout row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(12), dp(10), dp(12), dp(10));
+                    row.setClickable(true);
+                    boolean selected = item.id.equals(active.id);
+                    GradientDrawable bg = Ui.rounded(Ui.SURFACE_RAISED, dp(8));
+                    if (selected) {
+                        bg.setStroke(dp(2), Ui.ACCENT);
+                    }
+                    row.setBackground(bg);
+
+                    AtlasTheme.Palette preview = item.palette(targetNight);
+                    int[] dots = {preview.surface, preview.raised, preview.accent};
+                    for (int d = 0; d < dots.length; d++) {
+                        View dot = new View(this);
+                        GradientDrawable circle = new GradientDrawable();
+                        circle.setShape(GradientDrawable.OVAL);
+                        circle.setColor(dots[d]);
+                        circle.setStroke(dp(1), strokeCol);
+                        dot.setBackground(circle);
+                        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(18), dp(18));
+                        dotParams.rightMargin = dp(d == 2 ? 10 : 5);
+                        row.addView(dot, dotParams);
+                    }
+                    LinearLayout texts = column();
+                    texts.addView(Ui.text(this, item.title, 15, Ui.TEXT));
+                    texts.addView(Ui.text(this, item.subtitle, 12, Ui.TEXT_SECONDARY));
+                    row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+                    row.setOnClickListener(v -> {
+                        String key = separate[0]
+                                ? (editThemeNight[0] ? AtlasTheme.KEY_COLOR_THEME_NIGHT : AtlasTheme.KEY_COLOR_THEME_DAY)
+                                : AtlasTheme.KEY_COLOR_THEME;
+                        prefs.edit().putString(key, item.id).apply();
+                        syncRef[0].run();
+                        ThemeProvider.notifyChanged(this);
+                    });
+                    listHost.addView(row, margin(8, -2));
+                }
+            }
+
+            opacityLabel.setText(isSep
+                    ? (editThemeNight[0]
+                            ? "Непрозрачность фона виджетов (ночь)"
+                            : "Непрозрачность фона виджетов (день)")
+                    : "Непрозрачность фона виджетов");
+            int configured = AtlasTheme.widgetOpacity(this, targetNight);
+            int effective = AtlasTheme.effectiveOpacity(this, targetNight);
+            opacitySlider.setProgress(effective / 5);
+            opacityValue.setText(configured < 0 ? "По теме (" + effective + "%)" : configured + "%");
+            opacityReset.setVisibility(configured >= 0 ? View.VISIBLE : View.GONE);
+        };
+        syncRef[0] = syncUi;
+        refreshColorThemes = syncUi;
+
+        toggle(parent, "Разные темы для дня и ночи", separate[0], on -> {
+            separate[0] = on;
+            SharedPreferences.Editor edit = prefs.edit().putBoolean(AtlasTheme.KEY_SEPARATE_DAY_NIGHT, on);
+            if (on) {
+                String current = prefs.getString(AtlasTheme.KEY_COLOR_THEME, AtlasTheme.ATLAS.id);
+                if (!prefs.contains(AtlasTheme.KEY_COLOR_THEME_DAY)) {
+                    edit.putString(AtlasTheme.KEY_COLOR_THEME_DAY, current);
+                }
+                if (!prefs.contains(AtlasTheme.KEY_COLOR_THEME_NIGHT)) {
+                    edit.putString(AtlasTheme.KEY_COLOR_THEME_NIGHT, current);
+                }
+                int currentOpacity = prefs.getInt(AtlasTheme.KEY_WIDGET_OPACITY, AtlasTheme.OPACITY_BY_THEME);
+                if (!prefs.contains(AtlasTheme.KEY_WIDGET_OPACITY_DAY)) {
+                    edit.putInt(AtlasTheme.KEY_WIDGET_OPACITY_DAY, currentOpacity);
+                }
+                if (!prefs.contains(AtlasTheme.KEY_WIDGET_OPACITY_NIGHT)) {
+                    edit.putInt(AtlasTheme.KEY_WIDGET_OPACITY_NIGHT, currentOpacity);
+                }
+                editThemeNight[0] = ThemeMode.isNight(this);
+            } else {
+                boolean sourceNight = editThemeNight[0];
+                AtlasTheme.Spec kept = AtlasTheme.resolve(this, sourceNight);
+                edit.putString(AtlasTheme.KEY_COLOR_THEME, kept.id);
+                int keptOpacity = AtlasTheme.widgetOpacity(this, sourceNight);
+                if (keptOpacity >= 0) {
+                    edit.putInt(AtlasTheme.KEY_WIDGET_OPACITY, keptOpacity);
+                } else {
+                    edit.remove(AtlasTheme.KEY_WIDGET_OPACITY);
+                }
+            }
+            edit.apply();
+            syncUi.run();
+            ThemeProvider.notifyChanged(this);
         });
+
+        daySegment.setOnClickListener(v -> {
+            editThemeNight[0] = false;
+            syncUi.run();
+        });
+        nightSegment.setOnClickListener(v -> {
+            editThemeNight[0] = true;
+            syncUi.run();
+        });
+        parent.addView(modeRow, margin(10, -2));
+
+        selectedHeader.setOnClickListener(v -> {
+            listExpanded[0] = !listExpanded[0];
+            syncUi.run();
+        });
+        parent.addView(selectedHeader, margin(8, -2));
+        parent.addView(listHost);
+
+        editThemeBtn.setOnClickListener(v -> {
+            boolean targetNight = separate[0] ? editThemeNight[0] : ThemeMode.isNight(this);
+            AtlasTheme.Spec active = AtlasTheme.resolve(this, targetNight);
+            String key = separate[0]
+                    ? (editThemeNight[0] ? AtlasTheme.KEY_COLOR_THEME_NIGHT : AtlasTheme.KEY_COLOR_THEME_DAY)
+                    : AtlasTheme.KEY_COLOR_THEME;
+            openThemeEditor(active.id, active.id, key, targetNight);
+        });
+        shareThemeBtn.setOnClickListener(v -> {
+            boolean targetNight = separate[0] ? editThemeNight[0] : ThemeMode.isNight(this);
+            ThemeEditor.showShareDialog(this, AtlasTheme.resolve(this, targetNight));
+        });
+        createThemeBtn.setOnClickListener(v -> {
+            boolean targetNight = separate[0] ? editThemeNight[0] : ThemeMode.isNight(this);
+            AtlasTheme.Spec active = AtlasTheme.resolve(this, targetNight);
+            String key = separate[0]
+                    ? (editThemeNight[0] ? AtlasTheme.KEY_COLOR_THEME_NIGHT : AtlasTheme.KEY_COLOR_THEME_DAY)
+                    : AtlasTheme.KEY_COLOR_THEME;
+            openThemeEditor(null, active.id, key, targetNight);
+        });
+        importThemeBtn.setOnClickListener(v -> ThemeEditor.showImportDialog(this, imported -> {
+            String key = separate[0]
+                    ? (editThemeNight[0] ? AtlasTheme.KEY_COLOR_THEME_NIGHT : AtlasTheme.KEY_COLOR_THEME_DAY)
+                    : AtlasTheme.KEY_COLOR_THEME;
+            prefs.edit().putString(key, imported.id).apply();
+            syncUi.run();
+            ThemeProvider.notifyChanged(this);
+            Toast.makeText(this, "Тема «" + imported.title + "» импортирована", Toast.LENGTH_SHORT).show();
+        }));
+        parent.addView(customActionsRow, margin(10, -2));
+        parent.addView(createImportRow, margin(8, -2));
+
+        parent.addView(opacityHead, margin(14, -2));
+        opacitySlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                if (!user) return;
+                int percent = progress * 5;
+                String key = separate[0]
+                        ? (editThemeNight[0] ? AtlasTheme.KEY_WIDGET_OPACITY_NIGHT : AtlasTheme.KEY_WIDGET_OPACITY_DAY)
+                        : AtlasTheme.KEY_WIDGET_OPACITY;
+                prefs.edit().putInt(key, percent).apply();
+                opacityValue.setText(percent + "%");
+                opacityReset.setVisibility(View.VISIBLE);
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                ThemeProvider.notifyChanged(SettingsActivity.this);
+            }
+        });
+        opacityReset.setOnClickListener(v -> {
+            String key = separate[0]
+                    ? (editThemeNight[0] ? AtlasTheme.KEY_WIDGET_OPACITY_NIGHT : AtlasTheme.KEY_WIDGET_OPACITY_DAY)
+                    : AtlasTheme.KEY_WIDGET_OPACITY;
+            prefs.edit().putInt(key, AtlasTheme.OPACITY_BY_THEME).apply();
+            syncUi.run();
+            ThemeProvider.notifyChanged(this);
+        });
+        parent.addView(opacitySlider, margin(4, -2));
+        syncUi.run();
     }
 
     private void buildShortcutPage(LinearLayout content) {
         LinearLayout preview = card(content, "Предпросмотр",
                 "Ярлык размещается прямо на сетке рабочего стола без сторонних виджетов.");
         HomeActivity.WidgetPlacement sample = new HomeActivity.WidgetPlacement(widgetId, 0, 0,
-                HomeActivity.WIDGET_CELL_DP + 32, HomeActivity.WIDGET_CELL_DP + 32);
+                HomeActivity.WIDGET_SIZE_UNIT_DP + 32, HomeActivity.WIDGET_SIZE_UNIT_DP + 32);
         sample.component = shortcutComponent;
         FrameLayout previewBox = new FrameLayout(this);
         previewBox.setBackground(Ui.rounded(Ui.SURFACE_RAISED, dp(16)));
@@ -1152,6 +1723,121 @@ public final class SettingsActivity extends ScaledActivity {
         parent.addView(lblSlider, margin(4, -2));
     }
 
+    private void buildInfoPage(LinearLayout content) {
+        LinearLayout preview = card(content, "Предпросмотр (демо-данные)",
+                "Виджет автоматически подстраивает сетку под свой размер и следует выбранной цветовой теме лаунчера.");
+        HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 384, 144);
+        TelemetryHub.Snapshot demo = InfoWidgets.demoSnapshot();
+        View infoView = InfoWidgets.createInfo(this, previewPlacement, demo);
+        preview.addView(infoView, margin(12, dp(144)));
+        Runnable changed = () -> InfoWidgets.updateInfo(this, infoView, previewPlacement, demo);
+
+        LinearLayout metricsCard = card(content, "Показатели",
+                "Выберите, какие показатели отображать в этом экземпляре инфопанели. Можно добавить несколько "
+                        + "инфопанелей на рабочий стол — например, отдельную плитку для одного показателя или общую панель.");
+        int count = InfoWidgets.INFO_METRIC_KEYS.length;
+        Switch[] switches = new Switch[count];
+        for (int i = 0; i < count; i++) {
+            int idx = i;
+            String k = key(InfoWidgets.INFO_METRIC_KEYS[i]);
+            switches[i] = toggle(metricsCard, InfoWidgets.INFO_METRIC_NAMES[i],
+                    prefs.getBoolean(k, InfoWidgets.INFO_METRIC_DEFAULTS[i]), checked -> {
+                        if (!checked && Arrays.stream(switches).noneMatch(Switch::isChecked)) {
+                            switches[idx].setChecked(true);
+                            return;
+                        }
+                        prefs.edit().putBoolean(k, checked).apply();
+                        changed.run();
+                    });
+        }
+
+        LinearLayout lookCard = card(content, "Внешний вид",
+                "Источники данных (GIB / без GIB, формула топлива и локальный ADB для VHAL) "
+                        + "настраиваются на вкладке «Система» общих настроек.");
+        toggle(lookCard, "Общей карточкой", key(InfoWidgets.INFO_JOINED), true, changed);
+        toggle(lookCard, "Показывать шкалы (топливо, CPU, RAM, обороты)", key(InfoWidgets.INFO_SHOW_BARS), true, changed);
+        opacitySlider(lookCard, key(InfoWidgets.INFO_OPACITY), changed);
+    }
+
+    private void buildEngineHoursPage(LinearLayout content) {
+        LinearLayout preview = card(content, "Предпросмотр",
+                "Моточасы считаются по оборотам двигателя (≥ 400 об/мин, чтобы отсечь стартер), получаемым из VHAL через локальный ADB.");
+        HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 320, 160);
+        View ehView = InfoWidgets.createEngineHours(this, previewPlacement, InfoWidgets.demoSnapshot());
+        preview.addView(ehView, margin(12, dp(152)));
+        Runnable changed = () -> InfoWidgets.updateEngineHours(this, ehView, previewPlacement, InfoWidgets.demoSnapshot());
+
+        preview.addView(label("Основной счётчик"));
+        choice(preview, key(InfoWidgets.EH_PRIMARY), new String[]{"С последнего ТО", "Общие моточасы"}, 0, changed);
+        toggle(preview, "Показывать шкалу до ТО", key(InfoWidgets.EH_SHOW_BAR), true, changed);
+        toggle(preview, "Показывать общие часы и поездку", key(InfoWidgets.EH_SHOW_SESSION), true, changed);
+        opacitySlider(preview, key(InfoWidgets.EH_OPACITY), changed);
+
+        LinearLayout counters = card(content, "Счётчики и интервал ТО",
+                "Настройки счётчиков общие для всех виджетов моточасов.");
+        EngineHoursTracker tracker = TelemetryHub.get(this).engineHours();
+        TextView statsText = hint("");
+        Runnable refreshStats = () -> {
+            EngineHoursTracker.Snapshot s = tracker.snapshot();
+            statsText.setText("С последнего ТО: " + EngineHoursTracker.formatHoursDecimal(s.serviceSeconds)
+                    + " из " + s.serviceIntervalHours + " ч\n"
+                    + "Всего: " + EngineHoursTracker.formatHoursDecimal(s.totalSeconds)
+                    + "  ·  Поездка: " + EngineHoursTracker.formatDuration(s.sessionSeconds));
+            changed.run();
+        };
+        counters.addView(statsText);
+        refreshStats.run();
+
+        LinearLayout intHead = new LinearLayout(this);
+        intHead.addView(Ui.text(this, "Интервал ТО (моточасы)", 14, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView intVal = Ui.text(this, "", 14, Ui.TEXT_SECONDARY);
+        intHead.addView(intVal);
+        counters.addView(intHead, margin(14, -2));
+        SeekBar intSlider = new SeekBar(this);
+        intSlider.setMax((EngineHoursTracker.MAX_SERVICE_INTERVAL_HOURS - EngineHoursTracker.MIN_SERVICE_INTERVAL_HOURS) / 10);
+        int savedInterval = EngineHoursTracker.clampInterval(prefs.getInt(EngineHoursTracker.KEY_SERVICE_INTERVAL,
+                EngineHoursTracker.DEFAULT_SERVICE_INTERVAL_HOURS));
+        intSlider.setProgress((savedInterval - EngineHoursTracker.MIN_SERVICE_INTERVAL_HOURS) / 10);
+        intVal.setText(savedInterval + " ч");
+        intSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                int hours = EngineHoursTracker.MIN_SERVICE_INTERVAL_HOURS + progress * 10;
+                intVal.setText(hours + " ч");
+                if (!user) return;
+                prefs.edit().putInt(EngineHoursTracker.KEY_SERVICE_INTERVAL, hours).apply();
+                tracker.reloadConfig(prefs);
+                refreshStats.run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        counters.addView(intSlider, margin(4, -2));
+
+        toggle(counters, "Считать моточасы в фоне (локальный ADB)", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
+        action(counters, "Задать начальные общие моточасы…", () -> promptEngineHours(
+                "Общие моточасы", tracker.snapshot().totalSeconds / 3600.0, hours -> {
+                    tracker.setTotalHours(hours, prefs);
+                    refreshStats.run();
+                }));
+        action(counters, "Задать моточасы с последнего ТО…", () -> promptEngineHours(
+                "Моточасы с последнего ТО", tracker.snapshot().serviceSeconds / 3600.0, hours -> {
+                    tracker.setServiceHours(hours, prefs);
+                    refreshStats.run();
+                }));
+        action(counters, "Сбросить счётчик ТО", () -> show(new AlertDialog.Builder(this)
+                .setTitle("Сбросить счётчик ТО?")
+                .setMessage("Счётчик моточасов с последнего ТО будет обнулён. Общие моточасы сохранятся.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сбросить", (d, w) -> {
+                    tracker.resetService(prefs);
+                    refreshStats.run();
+                })));
+        action(counters, "Сбросить текущую поездку", () -> {
+            tracker.resetSession(prefs);
+            refreshStats.run();
+        });
+    }
+
     private void editFuelFormula(Runnable onSaved) {
         LinearLayout box = column();
         box.setPadding(dp(24), dp(12), dp(24), dp(8));
@@ -1192,39 +1878,6 @@ public final class SettingsActivity extends ScaledActivity {
         }));
         dialog.show();
         sized(dialog);
-    }
-
-    private void editDriveModeConfig(Runnable onSaved) {
-        LinearLayout box = column();
-        box.setPadding(dp(24), dp(12), dp(24), dp(8));
-        box.addView(Ui.text(this, "Укажите числовой ID свойства режима езды из GIB / ECarX (десятичный или 0x…), "
-                + "необязательную зону и подписи кодов вида 0=Eco,1=Comfort,2=Sport.", 13, Ui.TEXT_SECONDARY));
-        EditText idInput = new EditText(this);
-        idInput.setSingleLine(true);
-        idInput.setHint("Property ID (например 570491136)");
-        idInput.setText(prefs.getString(TelemetryHub.KEY_DRIVE_MODE_PROP_ID, ""));
-        box.addView(idInput, margin(10, -2));
-        EditText areaInput = new EditText(this);
-        areaInput.setSingleLine(true);
-        areaInput.setHint("Зона (пусто = глобальная)");
-        areaInput.setText(prefs.getString(TelemetryHub.KEY_DRIVE_MODE_AREA, ""));
-        box.addView(areaInput, margin(8, -2));
-        EditText labelsInput = new EditText(this);
-        labelsInput.setHint("Подписи: 0=Eco,1=Comfort,2=Sport");
-        labelsInput.setText(prefs.getString(TelemetryHub.KEY_DRIVE_MODE_LABELS, ""));
-        box.addView(labelsInput, margin(8, -2));
-        show(new AlertDialog.Builder(this)
-                .setTitle("Режим езды (GIB / ECarX)")
-                .setView(box)
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton("Сохранить", (d, w) -> {
-                    prefs.edit()
-                            .putString(TelemetryHub.KEY_DRIVE_MODE_PROP_ID, idInput.getText().toString().trim())
-                            .putString(TelemetryHub.KEY_DRIVE_MODE_AREA, areaInput.getText().toString().trim())
-                            .putString(TelemetryHub.KEY_DRIVE_MODE_LABELS, labelsInput.getText().toString().trim())
-                            .apply();
-                    onSaved.run();
-                }));
     }
 
     private void editAdbEndpoint(Runnable onSaved) {
@@ -1297,26 +1950,49 @@ public final class SettingsActivity extends ScaledActivity {
     /** Opacity of the widget cards in steps of 5%. */
     private void opacitySlider(LinearLayout parent, String key, Runnable changed) {
         LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(Ui.text(this, "Непрозрачность фона", 14, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1));
         TextView value = Ui.text(this, "", 14, Ui.TEXT_SECONDARY);
         head.addView(value);
+        Button reset = Ui.button(this, "По теме");
+        reset.setTextSize(12);
+        reset.setPadding(dp(10), dp(4), dp(10), dp(4));
+        LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(-2, -2);
+        resetParams.leftMargin = dp(8);
+        head.addView(reset, resetParams);
         parent.addView(head, margin(14, -2));
+
         SeekBar slider = new SeekBar(this);
         slider.setMax(20);
-        slider.setProgress(Math.max(0, Math.min(100, prefs.getInt(key, 100))) / 5);
         slider.setContentDescription("Непрозрачность фона");
-        value.setText(slider.getProgress() * 5 + "%");
+        Runnable syncUi = () -> {
+            boolean custom = prefs.contains(key);
+            int effective = custom
+                    ? Math.max(0, Math.min(100, prefs.getInt(key, 100)))
+                    : AtlasTheme.effectiveOpacity(this, ThemeMode.isNight(this));
+            slider.setProgress(effective / 5);
+            value.setText(custom ? effective + "%" : "По теме (" + effective + "%)");
+            reset.setVisibility(custom ? View.VISIBLE : View.GONE);
+        };
+        syncUi.run();
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
-                value.setText(progress * 5 + "%");
+                int percent = progress * 5;
+                value.setText(percent + "%");
                 if (!user) return;
-                prefs.edit().putInt(key, progress * 5).apply();
+                prefs.edit().putInt(key, percent).apply();
+                reset.setVisibility(View.VISIBLE);
                 changed.run();
             }
 
             @Override public void onStartTrackingTouch(SeekBar bar) { }
 
             @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        reset.setOnClickListener(v -> {
+            prefs.edit().remove(key).apply();
+            syncUi.run();
+            changed.run();
         });
         parent.addView(slider, margin(4, -2));
     }
@@ -1337,7 +2013,7 @@ public final class SettingsActivity extends ScaledActivity {
         return HomeActivity.modeKey(key, editNight);
     }
 
-    /** Shows the settings of the mode being edited on the wallpaper tab. */
+    /** Shows the wallpaper settings of the mode being edited. */
     private void showEditedMode() {
         boolean byMode = prefs.getBoolean(HomeActivity.WALLPAPER_BY_MODE, false);
         modeChoice.removeAllViews();
@@ -1348,10 +2024,9 @@ public final class SettingsActivity extends ScaledActivity {
                 showEditedMode();
             });
         }
-        // The cards are long: each one names the mode it changes.
         String mode = !byMode ? "" : editNight ? " · ночь" : " · день";
-        ((TextView) wallpaperCard.getChildAt(0)).setText("Фон рабочего стола" + mode);
-        ((TextView) slideshowCard.getChildAt(0)).setText("Сменяемый фон" + mode);
+        ((TextView) wallpaperSection.getChildAt(0)).setText("Фон рабочего стола" + mode);
+        ((TextView) slideshowSection.getChildAt(0)).setText("Сменяемый фон" + mode);
         slideshowSwitch.setChecked(prefs.getBoolean(editKey(HomeActivity.SLIDESHOW), false));
         List<String> slides = HomeActivity.slideshowImages(this, editNight);
         for (int i = 0; i < slidePresets.getChildCount(); i++) {
@@ -1443,10 +2118,99 @@ public final class SettingsActivity extends ScaledActivity {
         catch (ActivityNotFoundException e) { Toast.makeText(this, "Выбор файла недоступен", Toast.LENGTH_SHORT).show(); }
     }
 
+    /** As in the Atlas widgets: a dated file in the cache, sent through the share sheet. */
+    private void exportBackup() {
+        String name = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date())
+                + "_" + SettingsBackup.FILE_NAME;
+        Uri uri;
+        try {
+            uri = BackupProvider.publish(this, name, SettingsBackup.read(this).toJson(appVersion()));
+        } catch (IOException | RuntimeException e) {
+            Log.w("AtlasLauncher", "Cannot export settings", e);
+            Toast.makeText(this, "Не удалось экспортировать настройки", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent send = new Intent(Intent.ACTION_SEND).setType(SettingsBackup.MIME)
+                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(ClipData.newRawUri(name, uri));
+        try {
+            startActivity(Intent.createChooser(send, "Экспорт настроек").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "Нет приложений, которые могут принять файл", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private String appVersion() {
+        try {
+            String name = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return name == null ? "" : name;
+        } catch (PackageManager.NameNotFoundException e) {
+            return "";
+        }
+    }
+
+    /** The system document picker, any type: JSON sent through messengers often arrives without one. */
+    private void chooseBackup() {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{SettingsBackup.MIME, "application/octet-stream",
+                        "text/plain", "*/*"});
+        try { startActivityForResult(picker, PICK_BACKUP); }
+        catch (ActivityNotFoundException e) { Toast.makeText(this, "В прошивке нет системного выбора файлов", Toast.LENGTH_LONG).show(); }
+    }
+
+    private void readBackup(Uri uri) {
+        String text;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("Cannot open " + uri);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+                if (out.size() > BACKUP_MAX_BYTES) throw new IOException("Settings file is larger than 256 KB");
+            }
+            text = new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException | RuntimeException e) {
+            Log.w("AtlasLauncher", "Cannot read settings " + uri, e);
+            Toast.makeText(this, "Не удалось прочитать настройки", Toast.LENGTH_LONG).show();
+            return;
+        }
+        SettingsBackup backup = SettingsBackup.parse(text);
+        if (backup == null) {
+            Toast.makeText(this, "Это не файл настроек AtlasLauncher", Toast.LENGTH_LONG).show();
+            return;
+        }
+        int lost = backup.widgets.size() - backup.restorableWidgets(this).size();
+        show(new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Импортировать настройки?")
+                .setMessage("Текущие настройки и рабочий стол будут заменены настройками из файла. Виджетов в файле — "
+                        + backup.widgets.size() + (lost > 0 ? ", из них " + lost + " не восстановятся: таких виджетов "
+                        + "приложений нет на этом ГУ, их нужно добавить заново." : "."))
+                .setPositiveButton("Импортировать", (dialog, which) -> {
+                    backup.apply(this);
+                    releaseUnusedFiles();
+                    ThemeProvider.notifyChanged(this);
+                    Toast.makeText(this, "Настройки импортированы", Toast.LENGTH_SHORT).show();
+                    // The theme and the interface scale may have changed too.
+                    recreate();
+                })
+                .setNegativeButton("Отмена", null));
+    }
+
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == PICK_GESTURE_SHORTCUT) {
+            GestureMap.Gesture gesture = shortcutGesture;
+            shortcutGesture = null;
+            if (gesture != null && result == RESULT_OK && data != null) saveGestureShortcut(gesture, data);
+            return;
+        }
         if (result != RESULT_OK || data == null) return;
+        if (request == PICK_BACKUP && data.getData() != null) {
+            readBackup(data.getData());
+            return;
+        }
         if ((request == PICK_WALLPAPER || request == PICK_VIDEO) && data.getData() != null) {
             Uri uri = data.getData();
             try {
@@ -1615,7 +2379,8 @@ public final class SettingsActivity extends ScaledActivity {
         for (HomeActivity.AppEntry app : apps()) {
             if (favorites.contains(app.component.flattenToString())) continue;
             available.add(app);
-            names.add(app.label + " · " + app.component.getPackageName());
+            String packageName = app.component.getPackageName();
+            names.add(packageName.equals(getPackageName()) ? app.label : app.label + " · " + packageName);
         }
         if (available.isEmpty()) {
             Toast.makeText(this, "Все приложения уже добавлены", Toast.LENGTH_SHORT).show();

@@ -19,10 +19,10 @@ final class EngineHoursTracker {
     static final int DEFAULT_SERVICE_INTERVAL_HOURS = 250;
     static final int MIN_SERVICE_INTERVAL_HOURS = 50;
     static final int MAX_SERVICE_INTERVAL_HOURS = 500;
-    /** RPM at or above this threshold counts as a running engine. */
-    static final double RPM_RUNNING_THRESHOLD = 300.0;
-    /** Maximum elapsed step credited from a single sample pair, guarding against sleep/gaps. */
-    static final long MAX_STEP_MS = 15_000L;
+    /** RPM at or above this threshold counts as a running engine (starter cranking on G636 is ~300 rpm). */
+    static final double RPM_RUNNING_THRESHOLD = 400.0;
+    /** Maximum elapsed step credited from a single sample pair (covers 30 s polling + 1 missed sample). */
+    static final long MAX_STEP_MS = 75_000L;
     /** Stop duration after which the next engine start begins a fresh trip session. */
     static final long SESSION_RESET_STOP_MS = 5 * 60_000L;
     private static final long PERSIST_INTERVAL_MS = 30_000L;
@@ -152,20 +152,25 @@ final class EngineHoursTracker {
         return Math.max(MIN_SERVICE_INTERVAL_HOURS, Math.min(MAX_SERVICE_INTERVAL_HOURS, hours));
     }
 
-    /** Compact hours string such as {@code 64.5 ч} or {@code 0.0 ч}. */
-    static String formatHoursDecimal(long seconds) {
+    /** Hours with one decimal and a Russian decimal comma, such as {@code 64,5}. */
+    static String formatHours(long seconds) {
         double hours = Math.max(0L, seconds) / 3600.0;
-        return String.format(Locale.US, "%.1f ч", hours);
+        return String.format(new Locale("ru", "RU"), "%.1f", hours);
     }
 
-    /** Duration string for a trip session: {@code 42 м} or {@code 1 ч 18 м}. */
+    /** Compact hours string such as {@code 64,5 ч} or {@code 0,0 ч}. */
+    static String formatHoursDecimal(long seconds) {
+        return formatHours(seconds) + " ч";
+    }
+
+    /** Duration string for a trip session: {@code 42 мин} or {@code 1 ч 18 мин}. */
     static String formatDuration(long seconds) {
         long clamped = Math.max(0L, seconds);
         long totalMinutes = clamped / 60L;
         long hours = totalMinutes / 60L;
         long minutes = totalMinutes % 60L;
-        if (hours == 0L) return minutes + " м";
-        return hours + " ч " + minutes + " м";
+        if (hours == 0L) return minutes + " мин";
+        return hours + " ч " + minutes + " мин";
     }
 
     static final class Snapshot {

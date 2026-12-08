@@ -197,7 +197,7 @@ final class DesktopShortcuts {
 
         int radius = Ui.dp(context, 24);
         if (style.cardEnabled) {
-            int surface = BuiltInWidgets.surface(context, R.color.tile_off, style.cardOpacity);
+            int surface = AtlasTheme.withAlpha(AtlasTheme.palette(context).tileOff, 255 * style.cardOpacity / 100);
             tile.setBackground(new RippleDrawable(context.getColorStateList(R.color.neutral_ripple),
                     Ui.rounded(surface, radius), Ui.rounded(Color.WHITE, radius)));
         } else {
@@ -234,7 +234,7 @@ final class DesktopShortcuts {
             label.setText(title);
             label.setTextSize(style.labelSizeSp);
             label.setGravity(Gravity.CENTER);
-            label.setMaxLines(placement.height >= HomeActivity.WIDGET_CELL_DP * 2 ? 2 : 1);
+            label.setMaxLines(placement.height >= HomeActivity.WIDGET_SIZE_UNIT_DP * 2 ? 2 : 1);
             label.setEllipsize(TextUtils.TruncateAt.END);
             if (style.cardEnabled) {
                 label.setTextColor(context.getColor(R.color.neutral_text));

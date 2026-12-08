@@ -3,7 +3,6 @@ package com.mmwtl.atlaslauncher;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
@@ -22,6 +21,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * Card over other apps that shows the value a gesture has just set: a title, a large value and
@@ -31,8 +31,7 @@ import java.util.Locale;
  * main thread.
  */
 final class GestureHud {
-    // Surface, outline, bar and text follow the day or night mode, as the dock and built-in widgets do.
-    private static final int ACCENT = Color.rgb(46, 150, 246);
+    // Surface, outline, bar and text follow the day or night mode and active AtlasTheme.
     private static final int COLD = Color.rgb(46, 150, 246);
     private static final int HOT = Color.rgb(240, 110, 60);
     private static final int CARD_WIDTH = 460;
@@ -42,7 +41,9 @@ final class GestureHud {
     private static final int TOP_MARGIN = 112;
     private static final long VISIBLE_MS = 1500;
 
-    private final Context context;
+    private final Context base;
+    // The base context in the theme the card was built in.
+    private Context context;
     private final WindowManager windows;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable hide = this::fadeOut;
@@ -59,10 +60,12 @@ final class GestureHud {
     private float fillFraction;
     private ValueAnimator fillAnimator;
     private WindowManager.LayoutParams params;
-    // The mode the card was built in.
+    // The mode and palette the card was built in.
     private boolean night;
+    private AtlasTheme.Palette palette;
 
     GestureHud(Context context) {
+        base = context;
         this.context = context;
         windows = context.getSystemService(WindowManager.class);
     }
@@ -139,15 +142,18 @@ final class GestureHud {
                 : kind == MultiFingerGestures.Kind.TEMPERATURE_RIGHT ? Gravity.END : Gravity.CENTER_HORIZONTAL);
     }
 
-    /** Builds the card, again after the day or night mode has changed. */
+    /** Builds the card, again after the day/night mode or colour theme has changed. */
     private void prepare() {
-        boolean nightNow = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
-        if (card != null && nightNow == night) {
+        boolean nightNow = ThemeMode.isNight(base);
+        AtlasTheme.Palette paletteNow = AtlasTheme.palette(base, nightNow);
+        if (card != null && nightNow == night && Objects.equals(paletteNow, palette)) {
             return;
         }
         dismiss();
         night = nightNow;
+        palette = paletteNow;
+        // The service's own resources follow the head unit; a theme fixed in the settings overrides them.
+        context = ThemeMode.withNight(base, night);
         create();
     }
 
@@ -177,14 +183,18 @@ final class GestureHud {
     }
 
     private void create() {
-        int surface = context.getColor(R.color.neutral_surface);
-        int raised = night ? context.getColor(R.color.neutral_raised) : context.getColor(R.color.tile_off);
-        int text = context.getColor(R.color.neutral_text);
+        AtlasTheme.Palette palette = this.palette != null ? this.palette : AtlasTheme.ATLAS.palette(night);
+        int surface = palette.surface;
+        int raised = night ? palette.raised : palette.tileOff;
+        int text = palette.text;
         card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(36), dp(30), dp(36), dp(36));
         GradientDrawable background = rounded(surface, dp(36));
-        background.setStroke(dp(1), raised);
+        int strokeColor = palette.strokeAlpha > 0
+                ? AtlasTheme.withAlpha(palette.stroke, palette.strokeAlpha)
+                : raised;
+        background.setStroke(dp(1), strokeColor);
         card.setBackground(background);
         card.setElevation(dp(12));
         card.setAlpha(0);
@@ -196,7 +206,7 @@ final class GestureHud {
         icon.setImageTintList(ColorStateList.valueOf(text));
         header.addView(icon, new LinearLayout.LayoutParams(dp(38), dp(38)));
         title = new TextView(context);
-        title.setTextColor(context.getColor(R.color.neutral_muted));
+        title.setTextColor(palette.textMuted);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
         title.setTypeface(null, Typeface.BOLD);
         title.setPadding(dp(14), 0, 0, 0);
@@ -231,7 +241,7 @@ final class GestureHud {
         GradientDrawable gradient = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {COLD, HOT});
         gradient.setCornerRadius(dp(BAR_HEIGHT / 2));
         temperatureFill = new ClipDrawable(gradient, Gravity.START, ClipDrawable.HORIZONTAL);
-        brightnessFill = new ClipDrawable(rounded(ACCENT, dp(BAR_HEIGHT / 2)), Gravity.START, ClipDrawable.HORIZONTAL);
+        brightnessFill = new ClipDrawable(rounded(palette.accent, dp(BAR_HEIGHT / 2)), Gravity.START, ClipDrawable.HORIZONTAL);
         fill = new View(context);
         bar.addView(fill, new FrameLayout.LayoutParams(-1, -1));
         card.addView(bar, new LinearLayout.LayoutParams(-1, dp(BAR_HEIGHT)));

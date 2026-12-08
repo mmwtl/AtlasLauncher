@@ -13,6 +13,15 @@ import java.util.regex.Pattern;
  * {@link LocalAdbClient}.
  */
 final class VhalTelemetry {
+    // Verified Geely/OneOS G636 vendor VHAL properties (confirmed on live G636 via local ADB).
+    /** CLUSTER_POWERFLOW_ENGSPDDISPD: int32 raw value, RPM = raw * 0.5 (standard ENGINE_RPM stays 0 on G636). */
+    static final int PROP_G636_ENGINE_RPM = 0x21401DA3;     // 557850019, int32, 0.5 rpm/unit
+    static final double G636_RPM_SCALE = 0.5;
+    /** Selector position on G636: 0=P, 1=R, 2=N, 3=D. */
+    static final int PROP_G636_SELECTOR = 0x21401A01;
+    /** Active drive gear number on G636 (1..8 while selector is D). */
+    static final int PROP_G636_DRIVE_GEAR = 0x21403204;
+
     // Public AOSP VehiclePropertyIds (hardware/interfaces/automotive/vehicle/2.0/types.hal).
     static final int PROP_ENGINE_RPM = 0x11600305;          // 291504901, float, rpm
     static final int PROP_PERF_VEHICLE_SPEED = 0x11600207;  // 291504647, float, m/s
@@ -23,6 +32,9 @@ final class VhalTelemetry {
 
     static final String VHAL_SERVICE = "android.hardware.automotive.vehicle@2.0::IVehicle/default";
     private static final String MARKER = "__ATLAS_VHAL__:";
+    private static final String G636_SELECTORS = "PRND";
+
+    private static final Pattern NON_ZERO_STATUS = Pattern.compile("status\\s*[:=]\\s*([1-9][0-9]*)");
 
     private static final Pattern FLOAT_ARRAY = Pattern.compile("floatValues\\s*[:=]\\s*\\[([^\\]]+)\\]");
     private static final Pattern INT32_ARRAY = Pattern.compile("int32Values\\s*[:=]\\s*\\[([^\\]]+)\\]");
@@ -36,8 +48,8 @@ final class VhalTelemetry {
 
     /**
      * Builds one shell command that queries every requested VHAL property ID in a single ADB round-trip.
-     * Tries {@code dumpsys IVehicle --get} first and falls back to {@code cmd car_service get-property-value}
-     * if VHAL dumpsys returns nothing or an error.
+     * Tries {@code cmd car_service get-property-value <id> 0} first (confirmed on G636 OneOS) and falls
+     * back to {@code dumpsys IVehicle --get} if car_service returns nothing or an error.
      */
     static String buildBatchCommand(List<Integer> propertyIds) {
         StringBuilder sb = new StringBuilder();
@@ -46,9 +58,9 @@ final class VhalTelemetry {
             sb.append(" 0x").append(Integer.toHexString(id));
         }
         sb.append("; do echo '").append(MARKER).append("'$p; ");
-        sb.append("out=$(dumpsys ").append(VHAL_SERVICE).append(" --get $p 2>/dev/null); ");
-        sb.append("case \"$out\" in *Values*) printf '%s\\n' \"$out\" ;; ");
-        sb.append("*) cmd car_service get-property-value $p 2>/dev/null ;; esac; ");
+        sb.append("out=$(cmd car_service get-property-value $p 0 2>/dev/null); ");
+        sb.append("case \"$out\" in *Values*|*mValue*) printf '%s\\n' \"$out\" ;; ");
+        sb.append("*) dumpsys ").append(VHAL_SERVICE).append(" --get $p 2>/dev/null ;; esac; ");
         sb.append("done");
         return sb.toString();
     }
@@ -88,7 +100,8 @@ final class VhalTelemetry {
         String lower = text.toLowerCase(Locale.US);
         if (lower.contains("status: error") || lower.contains("status: not_available")
                 || lower.contains("status: invalid_arg") || lower.contains("can't find service")
-                || lower.contains("exception") || lower.contains("unsupported")) {
+                || lower.contains("exception") || lower.contains("unsupported")
+                || NON_ZERO_STATUS.matcher(lower).find()) {
             return null;
         }
         Double fromFloat = matchFirstNumberInGroup(FLOAT_ARRAY, text);
@@ -114,6 +127,49 @@ final class VhalTelemetry {
         } catch (NumberFormatException ignored) {
             return -1;
         }
+    }
+
+    /**
+     * Resolves engine RPM from a parsed VHAL batch: prefers G636 {@link #PROP_G636_ENGINE_RPM}
+     * ({@code raw * 0.5}) because standard {@link #PROP_ENGINE_RPM} always reads 0 on G636,
+     * falling back to {@link #PROP_ENGINE_RPM} on other head units.
+     */
+    static Double resolveRpm(Map<Integer, Double> values) {
+        if (values == null) return null;
+        Double g636Raw = values.get(PROP_G636_ENGINE_RPM);
+        if (g636Raw != null && Double.isFinite(g636Raw) && g636Raw >= 0.0) {
+            return g636Raw * G636_RPM_SCALE;
+        }
+        Double stdRpm = values.get(PROP_ENGINE_RPM);
+        if (stdRpm != null && Double.isFinite(stdRpm) && stdRpm >= 0.0) {
+            return stdRpm;
+        }
+        return null;
+    }
+
+    /**
+     * Resolves transmission gear from a parsed VHAL batch: prefers G636 selector + drive gear
+     * ({@code P/R/N/D} and {@code D1..D8}), falling back to standard AOSP {@link #PROP_GEAR_SELECTION}.
+     */
+    static String resolveGear(Map<Integer, Double> values) {
+        if (values == null) return null;
+        Double selectorVal = values.get(PROP_G636_SELECTOR);
+        if (selectorVal != null && Double.isFinite(selectorVal)) {
+            int selector = (int) Math.round(selectorVal);
+            if (selector >= 0 && selector < G636_SELECTORS.length()) {
+                String base = String.valueOf(G636_SELECTORS.charAt(selector));
+                if (selector == 3) {
+                    Double gearVal = values.get(PROP_G636_DRIVE_GEAR);
+                    if (gearVal != null && Double.isFinite(gearVal)) {
+                        int gearNum = (int) Math.round(gearVal);
+                        if (gearNum >= 1 && gearNum <= 8) return base + gearNum;
+                    }
+                }
+                return base;
+            }
+        }
+        Double stdGear = values.get(PROP_GEAR_SELECTION);
+        return stdGear == null ? null : formatGear(stdGear.intValue());
     }
 
     /** Formats a standard AOSP {@link #PROP_GEAR_SELECTION} bitmask as P/R/N/D/M. */

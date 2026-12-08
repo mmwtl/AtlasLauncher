@@ -9,7 +9,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
@@ -24,6 +23,7 @@ import android.os.Parcel;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.Display;
 import android.view.InputDevice;
@@ -33,6 +33,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -77,6 +78,7 @@ public final class GestureFilterService extends Service {
     private static final Rect REGION = new Rect(0, 65, SCREEN_WIDTH, 1727);
 
     private static final String GIB = "com.salat.gbinder";
+    static final boolean DIRECT_BY_DEFAULT = true;
     private static final int TEMPERATURE = 268828928;
     private static final int TEMPERATURE_ROW_LEFT = 1;
     private static final int TEMPERATURE_ROW_RIGHT = 4;
@@ -110,6 +112,12 @@ public final class GestureFilterService extends Service {
     private static final int[][] CLIMATE_SWITCHES = {CLIMATE_POWER, CLIMATE_AUTO_SWITCH, AC, RECIRCULATION,
             DEFROST_FRONT, DEFROST_REAR};
     private static final int MAX_VOLUME_STEPS = 3;
+    // OneOS keeps the volume in the car's volume groups. Only adjustStreamVolume reaches them (AudioService hands
+    // it to CarAudioService); setStreamVolume changes an Android index nobody hears. CarAudioService stores the
+    // media group here, readable without its signature permission; there is no such key off the car.
+    private static final String CAR_MEDIA_VOLUME = "android.car.VOLUME_GROUP/0";
+    // maxVolume of the media group in /vendor/etc/int_amp_car_audio_configuration.xml.
+    private static final int CAR_VOLUME_MAX = 39;
     private static final long GIB_REFRESH_MS = 60_000;
     private static final String CHANNEL = "gestures";
     static final String EXTRA_PRIORITY = "priority";
@@ -121,6 +129,10 @@ public final class GestureFilterService extends Service {
     private static final long HOLD_MAX_MS = 500;
     // Within this time of a change the car may not report it yet, so a direct read could undo steps.
     private static final long DIRECT_SETTLE_MS = 1500;
+    // The climate applies every value it gets in turn, slowly: a drag across the scale would play back long after
+    // the fingers lift. So temperature and fan values wait until the fingers pause this long or lift, and only the
+    // last goes.
+    private static final long CAR_WRITE_DELAY_MS = 400;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean priority;
@@ -145,7 +157,10 @@ public final class GestureFilterService extends Service {
                 @Override
                 public void onEnd() {
                     // Through the queue the values go through, so no value shown late brings the scale back.
-                    actions.post(() -> main.post(scale::finish));
+                    actions.post(() -> {
+                        flushCarWrites();
+                        main.post(scale::finish);
+                    });
                 }
             });
     // GInputBridge subscriptions live in its memory only, so they are repeated.
@@ -197,6 +212,12 @@ public final class GestureFilterService extends Service {
     // Null while car values go through the bridge. Action thread, apart from the check in the receiver.
     private volatile DirectCar car;
     private long lastCarChange;
+    // Car values waiting for the fingers to pause or lift, by property. Action thread.
+    private final Map<String, Runnable> carWrites = new LinkedHashMap<>();
+    private final Runnable flushCarWrites = this::flushCarWrites;
+    // The volume the scale last set and when, for the car may not have stored it yet. Action thread.
+    private int scaleVolume;
+    private long lastVolumeChange;
     // Dispatcher state belongs to the control thread.
     private IBinder dispatcher;
     private boolean registrationAttempted;
@@ -257,20 +278,10 @@ public final class GestureFilterService extends Service {
                 : prefs.getBoolean(HomeActivity.GESTURES_SCALE_OVERLAY, true);
         gestures.setMap(GestureMap.parse(fromHome ? intent.getStringExtra(EXTRA_MAP)
                 : prefs.getString(HomeActivity.GESTURES_MAP, null)));
-        boolean direct = fromHome ? intent.getBooleanExtra(EXTRA_DIRECT, false)
-                : prefs.getBoolean(HomeActivity.GESTURES_DIRECT, directByDefault(this));
+        boolean direct = fromHome ? intent.getBooleanExtra(EXTRA_DIRECT, DIRECT_BY_DEFAULT)
+                : prefs.getBoolean(HomeActivity.GESTURES_DIRECT, DIRECT_BY_DEFAULT);
         actions.post(() -> useDirectCar(direct));
         return START_STICKY;
-    }
-
-    /** Without the bridge there is nothing else to reach the car through. */
-    static boolean directByDefault(Context context) {
-        try {
-            context.getPackageManager().getPackageInfo(GIB, 0);
-            return false;
-        } catch (PackageManager.NameNotFoundException missing) {
-            return true;
-        }
     }
 
     private void useDirectCar(boolean direct) {
@@ -463,10 +474,19 @@ public final class GestureFilterService extends Service {
             boolean overlay = scaleOverlay && GestureScale.canShow(this);
             switch (kind) {
                 case VOLUME:
-                    int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                    int stored = Settings.System.getInt(getContentResolver(), CAR_MEDIA_VOLUME, -1);
+                    int max = stored < 0 ? audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) : CAR_VOLUME_MAX;
                     int volume = Math.round(level * max);
-                    if (volume != audio.getStreamVolume(AudioManager.STREAM_MUSIC)) {
-                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, volume, overlay ? 0 : AudioManager.FLAG_SHOW_UI);
+                    int current = stored < 0 ? audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                            : SystemClock.uptimeMillis() - lastVolumeChange < DIRECT_SETTLE_MS ? scaleVolume : stored;
+                    if (volume != current) {
+                        int direction = volume > current ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER;
+                        for (int i = Math.abs(volume - current); i > 0; i--) {
+                            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction,
+                                    overlay ? 0 : AudioManager.FLAG_SHOW_UI);
+                        }
+                        scaleVolume = volume;
+                        lastVolumeChange = SystemClock.uptimeMillis();
                     }
                     if (overlay) {
                         showScale(kind, sideways, cross, R.drawable.ic_volume_up, "Громкость",
@@ -565,13 +585,39 @@ public final class GestureFilterService extends Service {
         }
         // The bridge reports the real value back and corrects this guess.
         gibValues.put(key, target);
-        lastCarChange = SystemClock.uptimeMillis();
-        DirectCar direct = car;
-        if (direct != null) {
-            direct.setFloat(id, area, target);
+        Runnable write = () -> {
+            DirectCar direct = car;
+            if (direct != null) {
+                direct.setFloat(id, area, target);
+            } else {
+                sendGib("SET_FLOAT_PROPERTY", id, area, target);
+            }
+        };
+        if (id == BRIGHTNESS) {
+            // The screen keeps up, and the driver wants to see the brightness while choosing it.
+            lastCarChange = SystemClock.uptimeMillis();
+            write.run();
         } else {
-            sendGib("SET_FLOAT_PROPERTY", id, area, target);
+            writeCar(key, write);
         }
+    }
+
+    /** Keeps {@code write} as the property's next car value, sent once the fingers pause or lift. */
+    private void writeCar(String key, Runnable write) {
+        // Counts as a change already, so a direct read does not undo the value before it is sent.
+        lastCarChange = SystemClock.uptimeMillis();
+        carWrites.put(key, write);
+        actions.removeCallbacks(flushCarWrites);
+        actions.postDelayed(flushCarWrites, CAR_WRITE_DELAY_MS);
+    }
+
+    private void flushCarWrites() {
+        actions.removeCallbacks(flushCarWrites);
+        for (Runnable write : carWrites.values()) {
+            write.run();
+        }
+        carWrites.clear();
+        lastCarChange = SystemClock.uptimeMillis();
     }
 
     private void sendInt(int id, int area, int value) {
@@ -630,7 +676,7 @@ public final class GestureFilterService extends Service {
             }
             if (next != index) {
                 gibInts.put(key, FAN_PROFILES[next]);
-                sendInt(AUTO_FAN_SETTING, FAN_ZONE, FAN_PROFILES[next]);
+                writeCar(key, () -> sendInt(AUTO_FAN_SETTING, FAN_ZONE, FAN_PROFILES[next]));
             }
             return;
         }
@@ -646,8 +692,9 @@ public final class GestureFilterService extends Service {
             main.post(() -> hud.showFan("Обдув", String.valueOf(next), (next - 1f) / (FAN_LEVELS - 1)));
         }
         if (next != speedLevel) {
-            gibInts.put(FAN_SPEED + "_" + FAN_ZONE, FAN_SPEED_LEVEL_1 + next - 1);
-            sendInt(FAN_SPEED, FAN_ZONE, FAN_SPEED_LEVEL_1 + next - 1);
+            String key = FAN_SPEED + "_" + FAN_ZONE;
+            gibInts.put(key, FAN_SPEED_LEVEL_1 + next - 1);
+            writeCar(key, () -> sendInt(FAN_SPEED, FAN_ZONE, FAN_SPEED_LEVEL_1 + next - 1));
         }
     }
 

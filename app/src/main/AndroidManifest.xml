@@ -2,11 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <!-- Local ADB-over-TCP (127.0.0.1:5555) for reading VHAL telemetry (RPM, speed, coolant, engine hours). -->
-    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Wi-Fi/Bluetooth widget: shows and switches the radios. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Whitelist fallback probe (HEAD https://ya.ru/) when Wi-Fi is connected without Android internet validation. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <!-- Android gives the connected Wi-Fi network name only with location access; asked for in the widget settings. -->
@@ -14,10 +15,15 @@
     <!-- Hotspot tile: tethering is allowed with "modify system settings"; granted by the user in Android settings. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- GPS tile: direct toggle works when granted via ADB; otherwise tapping opens system location settings. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <!-- Gesture value card over other apps; granted by the user in Android settings. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <queries>
         <package android:name="com.android.launcher3" />
+        <!-- Standalone climate dock installed by 2026 OneOS firmware. -->
+        <package android:name="com.geely.dockbar" />
         <!-- OneOS media center for the media widget. -->
         <package android:name="com.geely.mediacenterservice" />
         <!-- DIM key service: reports boot complete so QNX hides the boot logo. -->
@@ -26,6 +32,14 @@
         <package android:name="com.autolink.powerservice" />
         <!-- GInputBridge, for choosing how gestures reach the car. -->
         <package android:name="com.salat.gbinder" />
+        <!-- Atlas widgets receiving explicit theme sync broadcasts. -->
+        <package android:name="com.mmwtl.atlasclimatewidget" />
+        <package android:name="com.mmwtl.atlasmediawidget" />
+        <package android:name="com.mmwtl.atlasappwidget" />
+        <!-- Third-party widgets subscribing to AtlasLauncher theme sync broadcasts. -->
+        <intent>
+            <action android:name="com.geely.atlaslauncher.action.THEME_CHANGED" />
+        </intent>
         <!-- Widget layouts and view IDs: fixed-size OEM widgets, the media widget's source switch. -->
         <intent>
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -33,6 +47,9 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.CREATE_SHORTCUT" />
         </intent>
         <!-- A browser for the donation link; without one the dialog shows only its QR code. -->
         <intent>
@@ -68,6 +85,14 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.AtlasLauncher.Settings" />
+        <activity
+            android:name=".CarPlayLaunchActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:icon="@drawable/ic_carplay"
+            android:label="@string/carplay_shortcut_name"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <!-- Opens over the current app in its own task and closes once it leaves the screen. -->
         <activity
             android:name=".AllAppsActivity"
@@ -110,5 +135,17 @@
         <service
             android:name=".EngineHoursService"
             android:exported="false" />
+        <!-- Serves the settings export to the app picked in the share sheet. -->
+        <provider
+            android:name=".BackupProvider"
+            android:authorities="${applicationId}.backup"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <!-- Exposes the selected desktop colour theme and widget opacity to Atlas widgets. -->
+        <provider
+            android:name=".ThemeProvider"
+            android:authorities="${applicationId}.theme"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
     </application>
 </manifest>

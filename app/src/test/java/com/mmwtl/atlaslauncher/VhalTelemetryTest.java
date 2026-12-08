@@ -58,6 +58,25 @@ public class VhalTelemetryTest {
     }
 
     @Test
+    public void parsesLiveG636CarServiceOutputAndResolvesVendorRpmAndGear() {
+        String output = "__ATLAS_VHAL__:0x21401da3\n"
+                + "Property:0x21401da3,status: 0,timestamp:493032078874,zone:0x0,floatValues: [],int32Values: [1812],int64Values: [],bytes: [],string: \n"
+                + "__ATLAS_VHAL__:0x11600305\n"
+                + "Property:0x11600305,status: 0,timestamp:493032090000,zone:0x0,floatValues: [0.0],int32Values: [],int64Values: [],bytes: [],string: \n"
+                + "__ATLAS_VHAL__:0x21401a01\n"
+                + "Property:0x21401a01,status: 0,timestamp:493032100000,zone:0x0,floatValues: [],int32Values: [3],int64Values: [],bytes: [],string: \n"
+                + "__ATLAS_VHAL__:0x21403204\n"
+                + "Property:0x21403204,status: 0,timestamp:493032110000,zone:0x0,floatValues: [],int32Values: [4],int64Values: [],bytes: [],string: \n";
+
+        Map<Integer, Double> parsed = VhalTelemetry.parseBatchOutput(output);
+        assertEquals(906.0, VhalTelemetry.resolveRpm(parsed), 0.01);
+        assertEquals("D4", VhalTelemetry.resolveGear(parsed));
+
+        // Non-zero status must be rejected.
+        assertNull(VhalTelemetry.parsePropertyOutput("Property:0x21401da3,status: 1,int32Values: [1812]"));
+    }
+
+    @Test
     public void parsesHexAndDecimalPropertyIds() {
         assertEquals(0x11600305, VhalTelemetry.parsePropertyId("0x11600305"));
         assertEquals(291504901, VhalTelemetry.parsePropertyId("291504901"));

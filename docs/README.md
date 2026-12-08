@@ -10,6 +10,7 @@
 
 - [Сборка и проверки](development/building.md) — команды Gradle, подпись, версия, имя APK.
 - [Проверка на ГУ и возврат к штатному HOME](development/head-unit-testing.md).
+- [API синхронизации тем для виджетов](development/theme-sync-api.md) — протокол v3 (`AppWidgetOptions`, `ContentProvider`, broadcast) для виджетов Atlas и сторонних разработчиков.
 - [Gesture Probe](../gestureprobe/README.md) — диагностический APK для OEM-службы касаний.
 - [OEM APK для анализа](../reference-apks/README.md) — опись файлов и хеши.
 
