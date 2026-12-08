@@ -282,6 +282,7 @@ public final class HomeActivity extends Activity {
     private int desktopStatusBarInset;
     private FrameLayout widgetRow;
     private GradientDrawable shortcutDropOutline;
+    private int shortcutDragEdge;
     private int renderedGridHeight;
     private int renderedBottomMargin;
     private View dropTarget;
@@ -947,7 +948,7 @@ public final class HomeActivity extends Activity {
         applyWidgetMargins();
         widgetRow.setClickable(true);
         widgetRow.setOnClickListener(v -> onEmptyTap());
-        widgetRow.setOnDragListener((view, event) -> handleShortcutDrop(event));
+        content.setOnDragListener(this::handleShortcutDrop);
         widgetRow.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop)
                 scheduleShowWidgets();
@@ -2526,27 +2527,43 @@ public final class HomeActivity extends Activity {
         Toast.makeText(this, "Ярлык добавлен на рабочий стол", Toast.LENGTH_SHORT).show();
     }
 
-    private boolean handleShortcutDrop(DragEvent event) {
+    private boolean handleShortcutDrop(View desktop, DragEvent event) {
         int action = event.getAction();
         if (action == DragEvent.ACTION_DRAG_STARTED) {
             return AllAppsActivity.draggedShortcut != null
                     && event.getClipDescription().hasMimeType(AllAppsActivity.SHORTCUT_DRAG_MIME);
         }
-        if (action != DragEvent.ACTION_DRAG_LOCATION) clearShortcutDropOutline();
+        if (action != DragEvent.ACTION_DRAG_LOCATION) {
+            clearShortcutDropOutline();
+            shortcutDragEdge = 0;
+        }
         if (action != DragEvent.ACTION_DRAG_LOCATION && action != DragEvent.ACTION_DROP) return true;
         AppEntry app = AllAppsActivity.draggedShortcut;
         WidgetGrid grid = widgetGrid();
-        if (app == null || grid == null || event.getY() >= dp(grid.height)) {
+        int gridTop = widgetRow.getPaddingTop();
+        float x = event.getX() - widgetRow.getLeft();
+        float y = event.getY() - widgetRow.getTop() - gridTop;
+        if (app == null || grid == null || y < 0 || y >= dp(grid.height)) {
             clearShortcutDropOutline();
             return false;
         }
         int columns = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
         int rows = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
+        if (action == DragEvent.ACTION_DRAG_LOCATION) {
+            int edge = event.getX() < dp(PAGE_EDGE_DP) ? -1
+                    : event.getX() > desktop.getWidth() - dp(PAGE_EDGE_DP) ? 1 : 0;
+            if (edge != shortcutDragEdge) {
+                shortcutDragEdge = edge;
+                int page = currentPage + edge;
+                // One page per approach to the edge, so it is possible to drop there.
+                if (edge != 0 && page >= 0 && page < pages.size()) snapToPage(page);
+            }
+        }
         // The finger holds the center of the shortcut. Snap its top-left to the nearest grid line.
         int column = Math.max(0, Math.min(grid.columns - columns,
-                Math.round(event.getX() / dp(grid.cellWidth) - columns / 2f)));
+                Math.round(x / dp(grid.cellWidth) - columns / 2f)));
         int row = Math.max(0, Math.min(grid.rows - rows,
-                Math.round(event.getY() / dp(grid.cellHeight) - rows / 2f)));
+                Math.round(y / dp(grid.cellHeight) - rows / 2f)));
         boolean fits = gridSlotFree(grid, column, row, columns, rows, onPage(widgets, currentPage));
         if (action == DragEvent.ACTION_DROP) {
             if (!fits) return false;
@@ -2561,8 +2578,8 @@ public final class HomeActivity extends Activity {
         }
         shortcutDropOutline.setColor(withAlpha(color, 44));
         shortcutDropOutline.setStroke(dp(2), withAlpha(color, 210));
-        shortcutDropOutline.setBounds(dp(column * grid.cellWidth), dp(row * grid.cellHeight),
-                dp((column + columns) * grid.cellWidth), dp((row + rows) * grid.cellHeight));
+        shortcutDropOutline.setBounds(dp(column * grid.cellWidth), gridTop + dp(row * grid.cellHeight),
+                dp((column + columns) * grid.cellWidth), gridTop + dp((row + rows) * grid.cellHeight));
         return true;
     }
 
