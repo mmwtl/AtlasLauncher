@@ -275,6 +275,14 @@ final class DesktopShortcuts {
         });
     }
 
+    static String resolveTitle(Context context, HomeActivity.WidgetPlacement placement,
+                               List<HomeActivity.AppEntry> loadedApps) {
+        SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+        String customLabel = prefs.getString(perKey(CUSTOM_LABEL, placement.id), "").trim();
+        if (!customLabel.isEmpty()) return customLabel;
+        return resolveTarget(context, placement.component, loadedApps).label;
+    }
+
     static ResolvedTarget resolveTarget(Context context, String flattened, List<HomeActivity.AppEntry> loadedApps) {
         if (flattened == null || flattened.isEmpty()) {
             return new ResolvedTarget("Приложение", context.getDrawable(R.drawable.ic_apps), false);

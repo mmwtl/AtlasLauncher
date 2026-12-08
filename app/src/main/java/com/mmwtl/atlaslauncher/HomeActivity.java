@@ -291,6 +291,7 @@ public final class HomeActivity extends Activity {
     private Button addWidgetButton;
     private ImageView pageBackdropButton;
     private Button doneEditingButton;
+    private TextView deleteDropZone;
     private ImageView wallpaperView;
     private ImageView previousWallpaperView;
     private ValueAnimator wallpaperFade;
@@ -325,6 +326,8 @@ public final class HomeActivity extends Activity {
     private final Runnable markPaused = () -> pausedSinceResume = true;
     private final Runnable hideIndicator = () -> { if (!editingWidgets) pageIndicator.setVisibility(View.GONE); };
     private PopupWindow sourceListPopup;
+    private PopupWindow shortcutActionPopup;
+    private int resizingShortcutId;
     // The saved wallpaper on screen, so a change made in settings loads only a new image.
     private String shownWallpaper;
     private String shownVideo;
@@ -820,6 +823,7 @@ public final class HomeActivity extends Activity {
 
     @Override public void onStop() {
         if (sourceListPopup != null) sourceListPopup.dismiss();
+        dismissShortcutActionPopup();
         widgetHost.stopListening();
         homeVisible = false;
         TelemetryHub.get(this).setDesktopVisible(false, 0);
@@ -1003,6 +1007,15 @@ public final class HomeActivity extends Activity {
         editParams.setMargins(dp(8), 0, 0, 0);
         widgetControls.addView(doneEditingButton, editParams);
         applyEditChromeTheme();
+
+        deleteDropZone = label("×  Удалить", 18, EDIT_DELETE_COLOR, true);
+        deleteDropZone.setGravity(Gravity.CENTER);
+        deleteDropZone.setPadding(dp(28), 0, dp(28), 0);
+        deleteDropZone.setElevation(dp(8));
+        deleteDropZone.setVisibility(View.GONE);
+        FrameLayout.LayoutParams deleteParams = new FrameLayout.LayoutParams(-2, dp(76), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        deleteParams.topMargin = dp(16);
+        content.addView(deleteDropZone, deleteParams);
 
         recoveryBanner = new LinearLayout(this);
         recoveryBanner.setOrientation(LinearLayout.HORIZONTAL);
@@ -1595,6 +1608,11 @@ public final class HomeActivity extends Activity {
 
     private void setEditingWidgets(boolean editing) {
         editingWidgets = editing;
+        if (!editing) {
+            resizingShortcutId = 0;
+            dismissShortcutActionPopup();
+            if (deleteDropZone != null) deleteDropZone.setVisibility(View.GONE);
+        }
         if (editing && widgetsHidden) setWidgetsHidden(false);
         if (editing) applyEditChromeTheme();
         widgetControls.setVisibility(editing ? View.VISIBLE : View.GONE);
@@ -2723,6 +2741,7 @@ public final class HomeActivity extends Activity {
         renderedGridHeight = grid.height;
         renderedBottomMargin = bottomMargin;
         if (sourceListPopup != null) sourceListPopup.dismiss();
+        dismissShortcutActionPopup();
         widgetRow.removeAllViews();
         // Whole rows end at the climate panel; the leftover goes above them.
         widgetRow.setPadding(0, widgetRow.getHeight() - dp(grid.height), 0, 0);
@@ -3218,6 +3237,11 @@ public final class HomeActivity extends Activity {
 
     private void onEmptyTap() {
         if (editingWidgets) {
+            if (resizingShortcutId != 0) {
+                resizingShortcutId = 0;
+                showWidgets();
+                return;
+            }
             setEditingWidgets(false);
             return;
         }
@@ -3872,15 +3896,231 @@ public final class HomeActivity extends Activity {
         return params;
     }
 
+    private void dismissShortcutActionPopup() {
+        if (shortcutActionPopup != null) {
+            shortcutActionPopup.dismiss();
+            shortcutActionPopup = null;
+        }
+    }
+
+    private void deleteWidget(WidgetPlacement current, AppWidgetProviderInfo currentInfo) {
+        if (resizingShortcutId == current.id) resizingShortcutId = 0;
+        widgets.remove(current);
+        if (currentInfo != null) widgetHost.deleteAppWidgetId(current.id);
+        else if (isBuiltIn(current.id, SHORTCUT_WIDGET_ID)) DesktopShortcuts.deleteShortcutData(this, current.id);
+        if (current.stack != null) normalizeStack(stackMembers(current));
+        saveWidgets();
+        showWidgets();
+    }
+
+    private void setShortcutDragDeleteVisible(boolean visible, boolean active) {
+        if (deleteDropZone == null) return;
+        if (visible) {
+            AtlasTheme.Palette palette = AtlasTheme.palette(this);
+            widgetControls.setVisibility(View.GONE);
+            settingsButton.setVisibility(View.GONE);
+            pageIndicator.setVisibility(View.GONE);
+            deleteDropZone.setVisibility(View.VISIBLE);
+            deleteDropZone.setTextColor(active ? Color.WHITE : EDIT_DELETE_COLOR);
+            deleteDropZone.setBackground(active
+                    ? roundStroke(EDIT_DELETE_COLOR, Color.TRANSPARENT, 0, 38)
+                    : roundStroke(withAlpha(palette.surface, 232), withAlpha(EDIT_DELETE_COLOR, 180), dp(2), 38));
+            deleteDropZone.setScaleX(active ? 1.06f : 1f);
+            deleteDropZone.setScaleY(active ? 1.06f : 1f);
+        } else {
+            deleteDropZone.setVisibility(View.GONE);
+            deleteDropZone.setScaleX(1f);
+            deleteDropZone.setScaleY(1f);
+            widgetControls.setVisibility(editingWidgets ? View.VISIBLE : View.GONE);
+            settingsButton.setVisibility(editingWidgets ? View.VISIBLE : View.GONE);
+            updateIndicator(false);
+        }
+    }
+
+    private boolean isOverDeleteZone(float rawX, float rawY) {
+        if (deleteDropZone == null || deleteDropZone.getVisibility() != View.VISIBLE || deleteDropZone.getWidth() == 0)
+            return false;
+        int[] loc = new int[2];
+        deleteDropZone.getLocationOnScreen(loc);
+        int pad = dp(16);
+        return rawX >= loc[0] - pad && rawX <= loc[0] + deleteDropZone.getWidth() + pad
+                && rawY >= 0 && rawY <= loc[1] + deleteDropZone.getHeight() + pad;
+    }
+
+    private void addShortcutEditControls(FrameLayout container, Supplier<View> activeHost,
+                                         Supplier<WidgetPlacement> activePlacement,
+                                         List<WidgetPlacement> members, Point minSize) {
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
+        WidgetPlacement initial = activePlacement.get();
+        boolean resizingThis = resizingShortcutId == initial.id;
+        container.setForeground(resizingThis ? editStackTargetFrame(palette) : editWidgetFrame(palette));
+        String title = DesktopShortcuts.resolveTitle(this, initial, apps);
+
+        View dragSurface = new View(this);
+        dragSurface.setContentDescription("Ярлык " + title);
+        dragSurface.setOnTouchListener(widgetTouch(container, activeHost, activePlacement, members, minSize,
+                false, true, () -> showShortcutEditMenu(container, activePlacement.get())));
+        container.addView(dragSurface, new FrameLayout.LayoutParams(-1, -1));
+
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        boolean hideEnabled = prefs.getBoolean(HIDE_BY_DOUBLE_TAP, false) || prefs.getBoolean(HIDE_BY_PANEL_HOME, false);
+        if (hideEnabled && initial.pinned) {
+            ImageView pinBadge = new ImageView(this);
+            pinBadge.setImageResource(R.drawable.ic_pin);
+            pinBadge.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            pinBadge.setPadding(dp(4), dp(4), dp(4), dp(4));
+            pinBadge.setBackground(round(palette.accent, Color.TRANSPARENT, 11));
+            pinBadge.setImageTintList(ColorStateList.valueOf(palette.onAccent));
+            pinBadge.setElevation(dp(4));
+            pinBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            FrameLayout.LayoutParams pinParams = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.BOTTOM | Gravity.START);
+            pinParams.setMargins(dp(4), 0, 0, dp(4));
+            container.addView(pinBadge, pinParams);
+        }
+
+        if (resizingThis) {
+            int badgeStroke = withAlpha(palette.text, 44);
+            Button resize = editBadgeButton("↘", palette, palette.text, badgeStroke);
+            resize.setTextSize(18);
+            resize.setBackground(round(withAlpha(palette.raised, 232), badgeStroke, 20));
+            resize.setContentDescription("Изменить размер: " + title);
+            resize.setOnTouchListener(widgetTouch(container, activeHost, activePlacement, members, minSize, true, false, null));
+            FrameLayout.LayoutParams resizeParams = new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.BOTTOM | Gravity.END);
+            resizeParams.setMargins(0, 0, dp(4), dp(4));
+            container.addView(resize, resizeParams);
+        }
+    }
+
+    private void showShortcutEditMenu(FrameLayout container, WidgetPlacement placement) {
+        dismissShortcutActionPopup();
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
+        String title = DesktopShortcuts.resolveTitle(this, placement, apps);
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        boolean hideEnabled = prefs.getBoolean(HIDE_BY_DOUBLE_TAP, false) || prefs.getBoolean(HIDE_BY_PANEL_HOME, false);
+
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setPadding(dp(10), dp(10), dp(10), dp(10));
+        menu.setBackground(AtlasTheme.cardDrawable(this, palette.surface, 24, palette));
+
+        TextView header = label(title, 14, palette.textMuted, true);
+        header.setSingleLine(true);
+        header.setEllipsize(TextUtils.TruncateAt.END);
+        header.setPadding(dp(12), dp(4), dp(12), dp(8));
+        menu.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+        PopupWindow popup = new PopupWindow(this);
+        menu.addView(shortcutMenuButton("⚙   Настроить", null, palette.text, palette.raised, palette.ripple, () -> {
+            popup.dismiss();
+            openWidgetSettings(placement);
+        }), shortcutMenuRowParams(false));
+
+        boolean resizingThis = resizingShortcutId == placement.id;
+        menu.addView(shortcutMenuButton(resizingThis ? "✓   Завершить размер" : "↘   Изменить размер",
+                null, palette.text, palette.raised, palette.ripple, () -> {
+                    popup.dismiss();
+                    resizingShortcutId = resizingThis ? 0 : placement.id;
+                    showWidgets();
+                }), shortcutMenuRowParams(true));
+
+        if (hideEnabled) {
+            Drawable pinIcon = getDrawable(R.drawable.ic_pin);
+            if (pinIcon != null) {
+                pinIcon = pinIcon.mutate();
+                pinIcon.setTint(placement.pinned ? palette.accent : palette.text);
+                pinIcon.setBounds(0, 0, dp(20), dp(20));
+            }
+            menu.addView(shortcutMenuButton(placement.pinned ? "Открепить" : "Закрепить",
+                    pinIcon, palette.text, palette.raised, palette.ripple, () -> {
+                        popup.dismiss();
+                        placement.pinned = !placement.pinned;
+                        saveWidgets();
+                        showWidgets();
+                    }), shortcutMenuRowParams(true));
+        }
+
+        menu.addView(shortcutMenuButton("×   Удалить", null, EDIT_DELETE_COLOR,
+                withAlpha(EDIT_DELETE_COLOR, 28), palette.ripple, () -> {
+                    popup.dismiss();
+                    deleteWidget(placement, null);
+                }), shortcutMenuRowParams(true));
+
+        int screenW = getWindow().getDecorView().getWidth();
+        int screenH = getWindow().getDecorView().getHeight();
+        if (screenW <= 0) screenW = getResources().getDisplayMetrics().widthPixels;
+        if (screenH <= 0) screenH = getResources().getDisplayMetrics().heightPixels;
+        int menuWidth = Math.min(dp(256), screenW - dp(32));
+        menu.measure(View.MeasureSpec.makeMeasureSpec(menuWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int menuHeight = menu.getMeasuredHeight();
+
+        popup.setContentView(menu);
+        popup.setWidth(menuWidth);
+        popup.setHeight(ViewGroup.LayoutParams.WRAP_CONTENT);
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setElevation(dp(12));
+        popup.setOutsideTouchable(true);
+        popup.setFocusable(true);
+        container.setForeground(editStackTargetFrame(palette));
+        popup.setOnDismissListener(() -> {
+            if (shortcutActionPopup == popup) shortcutActionPopup = null;
+            container.setForeground(resizingShortcutId == placement.id
+                    ? editStackTargetFrame(AtlasTheme.palette(HomeActivity.this))
+                    : editWidgetFrame(AtlasTheme.palette(HomeActivity.this)));
+        });
+
+        Rect bounds = new Rect();
+        container.getGlobalVisibleRect(bounds);
+        int x = Math.max(dp(16), Math.min(screenW - menuWidth - dp(16), bounds.centerX() - menuWidth / 2));
+        int bottomLimit = screenH - ((FrameLayout.LayoutParams) widgetRow.getLayoutParams()).bottomMargin - dp(12);
+        int y = bounds.bottom + dp(8);
+        if (y + menuHeight > bottomLimit) y = bounds.top - menuHeight - dp(8);
+        y = Math.max(dp(16), Math.min(screenH - menuHeight - dp(16), y));
+        popup.showAtLocation(widgetRow, Gravity.TOP | Gravity.START, x, y);
+        shortcutActionPopup = popup;
+    }
+
+    private Button shortcutMenuButton(String title, Drawable startIcon, int textColor, int fillColor,
+                                      int rippleColor, Runnable action) {
+        Button b = new Button(this);
+        b.setText(title);
+        b.setTextColor(textColor);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor),
+                round(fillColor, Color.TRANSPARENT, 16), null));
+        b.setAllCaps(false);
+        b.setTextSize(16);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setPadding(dp(16), 0, dp(16), 0);
+        b.setMinimumHeight(dp(54));
+        b.setMinHeight(dp(54));
+        if (startIcon != null) {
+            b.setCompoundDrawables(startIcon, null, null, null);
+            b.setCompoundDrawablePadding(dp(12));
+        }
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    private LinearLayout.LayoutParams shortcutMenuRowParams(boolean withTopMargin) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(54));
+        if (withTopMargin) lp.topMargin = dp(6);
+        return lp;
+    }
+
     private Runnable addWidgetEditControls(FrameLayout container, Supplier<View> activeHost,
                                            Supplier<WidgetPlacement> activePlacement,
                                            Map<WidgetPlacement, AppWidgetProviderInfo> available,
                                            List<WidgetPlacement> members,
                                            List<WidgetPlacement> visible, Point minSize) {
+        WidgetPlacement initial = activePlacement.get();
+        if (members.size() == 1 && isBuiltIn(initial.id, SHORTCUT_WIDGET_ID)) {
+            addShortcutEditControls(container, activeHost, activePlacement, members, minSize);
+            return () -> { };
+        }
         AtlasTheme.Palette palette = AtlasTheme.palette(this);
         int badgeStroke = withAlpha(palette.text, 44);
         container.setForeground(editWidgetFrame(palette));
-        WidgetPlacement initial = activePlacement.get();
         AppWidgetProviderInfo initialInfo = available.get(initial);
         String initialTitle = widgetTitle(initial, initialInfo);
         String layoutTitle = initial.stack == null ? initialTitle : "стак";
@@ -3905,13 +4145,7 @@ public final class HomeActivity extends Activity {
         delete.setContentDescription("Удалить " + initialTitle);
         delete.setOnClickListener(v -> {
             WidgetPlacement current = activePlacement.get();
-            AppWidgetProviderInfo currentInfo = available.get(current);
-            widgets.remove(current);
-            if (currentInfo != null) widgetHost.deleteAppWidgetId(current.id);
-            else if (isBuiltIn(current.id, SHORTCUT_WIDGET_ID)) DesktopShortcuts.deleteShortcutData(this, current.id);
-            if (current.stack != null) normalizeStack(stackMembers(current));
-            saveWidgets();
-            showWidgets();
+            deleteWidget(current, available.get(current));
         });
         container.addView(delete, editBadgeParams(Gravity.TOP | Gravity.RIGHT,
                 0, EDIT_BUTTON_MARGIN_DP, EDIT_BUTTON_MARGIN_DP, 0));
@@ -3999,6 +4233,13 @@ public final class HomeActivity extends Activity {
     private View.OnTouchListener widgetTouch(FrameLayout container, Supplier<View> activeHost,
                                              Supplier<WidgetPlacement> activePlacement, List<WidgetPlacement> members,
                                              Point minSize, boolean resizing) {
+        return widgetTouch(container, activeHost, activePlacement, members, minSize, resizing, false, null);
+    }
+
+    private View.OnTouchListener widgetTouch(FrameLayout container, Supplier<View> activeHost,
+                                             Supplier<WidgetPlacement> activePlacement, List<WidgetPlacement> members,
+                                             Point minSize, boolean resizing, boolean allowDeleteZone,
+                                             Runnable onTap) {
         boolean canSwipeStack = !resizing && container instanceof WidgetStackView;
         int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         return new View.OnTouchListener() {
@@ -4016,6 +4257,7 @@ public final class HomeActivity extends Activity {
             boolean movedPage;
             boolean dragging;
             boolean swipingStack;
+            boolean overDeleteZone;
             int stackSwipeDirection;
             FrameLayout highlightedTarget;
             final Runnable edgeMove = new Runnable() {
@@ -4060,6 +4302,14 @@ public final class HomeActivity extends Activity {
             }
 
             private void updateDropPreview() {
+                if (overDeleteZone) {
+                    clearHighlightedTarget();
+                    container.setScaleX(0.85f);
+                    container.setScaleY(0.85f);
+                    container.setAlpha(0.65f);
+                    dropTarget.setVisibility(View.GONE);
+                    return;
+                }
                 FrameLayout mergeTarget = resizing ? null : findStackMergeTarget(placement, container, members, minSize);
                 if (mergeTarget != null) {
                     setHighlightedTarget(mergeTarget);
@@ -4102,6 +4352,7 @@ public final class HomeActivity extends Activity {
                     edgeDirection = 0;
                     movedPage = false;
                     swipingStack = false;
+                    overDeleteZone = false;
                     stackSwipeDirection = 0;
                     clearHighlightedTarget();
                     // Page swipes must not take the drag; the widget is drawn above the page it may move to.
@@ -4109,9 +4360,12 @@ public final class HomeActivity extends Activity {
                     if (canSwipeStack) {
                         dragging = false;
                         widgetRow.postDelayed(startStackDrag, STACK_DRAG_HOLD_MS);
+                    } else if (onTap != null) {
+                        dragging = false;
                     } else {
                         dragging = true;
                         beginDragVisuals();
+                        if (allowDeleteZone) setShortcutDragDeleteVisible(true, false);
                     }
                     return true;
                 }
@@ -4129,6 +4383,11 @@ public final class HomeActivity extends Activity {
                         }
                         dragging = true;
                         beginDragVisuals();
+                    } else if (!dragging) {
+                        if (Math.hypot(event.getRawX() - startX, event.getRawY() - startY) <= touchSlop) return true;
+                        dragging = true;
+                        beginDragVisuals();
+                        if (allowDeleteZone) setShortcutDragDeleteVisible(true, false);
                     }
                     int dx = pxToDp(event.getRawX() - startX);
                     int dy = pxToDp(event.getRawY() - startY);
@@ -4151,15 +4410,28 @@ public final class HomeActivity extends Activity {
                         placement.clockSize = Math.max(28, Math.round((float) originalClockSize * placement.width / originalWidth));
                     if (resizing && hostView != null && !(hostView instanceof AppWidgetHostView))
                         updateBuiltIn(hostView, placement);
+                    if (!resizing && allowDeleteZone) {
+                        boolean over = isOverDeleteZone(event.getRawX(), event.getRawY());
+                        if (over != overDeleteZone) {
+                            overDeleteZone = over;
+                            setShortcutDragDeleteVisible(true, over);
+                            if (over) deleteDropZone.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                        }
+                    }
                     if (!resizing && multiplePagesEnabled(HomeActivity.this)) {
-                        int[] row = new int[2];
-                        widgetRow.getLocationOnScreen(row);
-                        float x = event.getRawX() - row[0];
-                        int direction = x < dp(PAGE_EDGE_DP) ? -1 : x > widgetRow.getWidth() - dp(PAGE_EDGE_DP) ? 1 : 0;
-                        if (direction != edgeDirection) {
-                            edgeDirection = direction;
+                        if (overDeleteZone) {
+                            edgeDirection = 0;
                             widgetRow.removeCallbacks(edgeMove);
-                            if (direction != 0) widgetRow.postDelayed(edgeMove, PAGE_EDGE_DELAY_MS);
+                        } else {
+                            int[] row = new int[2];
+                            widgetRow.getLocationOnScreen(row);
+                            float x = event.getRawX() - row[0];
+                            int direction = x < dp(PAGE_EDGE_DP) ? -1 : x > widgetRow.getWidth() - dp(PAGE_EDGE_DP) ? 1 : 0;
+                            if (direction != edgeDirection) {
+                                edgeDirection = direction;
+                                widgetRow.removeCallbacks(edgeMove);
+                                if (direction != 0) widgetRow.postDelayed(edgeMove, PAGE_EDGE_DELAY_MS);
+                            }
                         }
                     }
                     updateDropPreview();
@@ -4169,6 +4441,9 @@ public final class HomeActivity extends Activity {
                     widgetRow.removeCallbacks(startStackDrag);
                     widgetRow.removeCallbacks(edgeMove);
                     clearHighlightedTarget();
+                    boolean wasOverDelete = overDeleteZone;
+                    overDeleteZone = false;
+                    if (allowDeleteZone && dragging) setShortcutDragDeleteVisible(false, false);
                     container.setScaleX(1f);
                     container.setScaleY(1f);
                     container.setAlpha(1f);
@@ -4179,7 +4454,17 @@ public final class HomeActivity extends Activity {
                         }
                         return true;
                     }
+                    if (!dragging) {
+                        if (event.getActionMasked() == MotionEvent.ACTION_UP && onTap != null) onTap.run();
+                        return true;
+                    }
                     dropTarget.setVisibility(View.GONE);
+                    if (allowDeleteZone && wasOverDelete && event.getActionMasked() == MotionEvent.ACTION_UP) {
+                        container.setTranslationZ(0);
+                        ((View) container.getParent()).setTranslationZ(0);
+                        deleteWidget(placement, null);
+                        return true;
+                    }
                     FrameLayout mergeTarget = !resizing && event.getActionMasked() == MotionEvent.ACTION_UP
                             ? findStackMergeTarget(placement, container, members, minSize) : null;
                     if (mergeTarget != null) {
