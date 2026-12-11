@@ -4,7 +4,8 @@ import com.mmwtl.atlaslauncher.GestureMap.Gesture;
 
 /**
  * Recognises multi-finger gestures from pointer samples and reports what {@link GestureMap} binds
- * to them. Two fingers swipe up and down in three zones of the screen (the centre and each edge)
+ * to them. Two fingers swipe up and down in three zones of the screen (the centre and each edge),
+ * or across the whole width when both edges are unbound or all three zones share the same actions,
  * or sideways anywhere; three fingers swipe in four directions anywhere; four or more swipe,
  * pinch and spread anywhere; three and four fingers also tap. Every finger has to travel the same
  * way and the fingers have to keep their spread, so pinch zoom, rotation and a zoom with one finger
@@ -252,7 +253,7 @@ final class MultiFingerGestures {
                 following = anyBound(Gesture.THREE_UP, Gesture.THREE_DOWN, Gesture.THREE_RIGHT, Gesture.THREE_LEFT,
                         Gesture.THREE_TAP);
             } else if (count == 2) {
-                zone = zone(xs[0]) == zone(xs[1]) ? zone(xs[0]) : -1;
+                zone = twoFingerFullWidth() ? 1 : zone(xs[0]) == zone(xs[1]) ? zone(xs[0]) : -1;
                 following = anyBound(gesture(false, 1), gesture(false, -1), gesture(true, 1), gesture(true, -1));
             }
         }
@@ -268,6 +269,17 @@ final class MultiFingerGestures {
             }
         }
         return false;
+    }
+
+    /** Whole width without zone splits when both edges are unbound or all three zones match. */
+    private boolean twoFingerFullWidth() {
+        if (!anyBound(Gesture.TWO_LEFT_UP, Gesture.TWO_LEFT_DOWN, Gesture.TWO_RIGHT_UP, Gesture.TWO_RIGHT_DOWN)) {
+            return true;
+        }
+        String up = map.action(Gesture.TWO_CENTER_UP);
+        String down = map.action(Gesture.TWO_CENTER_DOWN);
+        return up.equals(map.action(Gesture.TWO_LEFT_UP)) && up.equals(map.action(Gesture.TWO_RIGHT_UP))
+                && down.equals(map.action(Gesture.TWO_LEFT_DOWN)) && down.equals(map.action(Gesture.TWO_RIGHT_DOWN));
     }
 
     private void anchor() {

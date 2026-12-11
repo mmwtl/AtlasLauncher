@@ -178,6 +178,93 @@ public class MultiFingerGesturesTest {
     }
 
     @Test
+    public void centreOnlySpansWholeWidthWithoutZoneSplits() {
+        GestureMap map = new GestureMap();
+        map.set(GestureMap.Gesture.TWO_LEFT_UP, GestureMap.NONE);
+        map.set(GestureMap.Gesture.TWO_LEFT_DOWN, GestureMap.NONE);
+        map.set(GestureMap.Gesture.TWO_RIGHT_UP, GestureMap.NONE);
+        map.set(GestureMap.Gesture.TWO_RIGHT_DOWN, GestureMap.NONE);
+        gestures.setMap(map);
+
+        // Left edge.
+        twoFingersDown(100, 250, 1000);
+        send(MOVE, 0, 100, 870, 250, 870);
+        send(UP, 0, 100, 870);
+        // Right edge.
+        twoFingersDown(1200, 1350, 1000);
+        send(MOVE, 0, 1200, 1130, 1350, 1130);
+        send(UP, 0, 1200, 1130);
+        // Across zone boundaries.
+        twoFingersDown(200, 700, 1000);
+        send(MOVE, 0, 200, 870, 700, 870);
+        assertEquals(List.of("VOLUME:1", "VOLUME:-1", "VOLUME:1"), events);
+    }
+
+    @Test
+    public void identicalThreeZonesSpanWholeWidthWithoutZoneSplits() {
+        GestureMap map = new GestureMap();
+        map.set(GestureMap.Gesture.TWO_LEFT_UP, MultiFingerGestures.Kind.VOLUME.name());
+        map.set(GestureMap.Gesture.TWO_RIGHT_UP, MultiFingerGestures.Kind.VOLUME.name());
+        gestures.setMap(map);
+
+        twoFingersDown(200, 700, 1000);
+        send(MOVE, 0, 200, 870, 700, 870);
+        send(UP, 0, 200, 870);
+        twoFingersDown(100, 1300, 1000);
+        send(MOVE, 0, 100, 1130, 1300, 1130);
+        assertEquals(List.of("VOLUME:1", "VOLUME:-1"), events);
+    }
+
+    @Test
+    public void identicalOneOffThreeZonesSpanWholeWidth() {
+        GestureMap map = new GestureMap();
+        for (GestureMap.Gesture g : new GestureMap.Gesture[] {
+                GestureMap.Gesture.TWO_LEFT_UP, GestureMap.Gesture.TWO_CENTER_UP, GestureMap.Gesture.TWO_RIGHT_UP}) {
+            map.set(g, GestureMap.HOME);
+        }
+        gestures.setMap(map);
+
+        twoFingersDown(200, 700, 1000);
+        send(MOVE, 0, 200, 840, 700, 840);
+        send(UP, 0, 200, 840);
+        // Unbound opposite direction still stays with the app.
+        twoFingersDown(200, 700, 1000);
+        send(MOVE, 0, 200, 1200, 700, 1200);
+        assertEquals(List.of("HOME"), events);
+    }
+
+    @Test
+    public void singleBoundEdgeKeepsZonesSplit() {
+        GestureMap map = new GestureMap();
+        map.set(GestureMap.Gesture.TWO_RIGHT_UP, GestureMap.NONE);
+        map.set(GestureMap.Gesture.TWO_RIGHT_DOWN, GestureMap.NONE);
+        gestures.setMap(map);
+
+        // Fingers across zones are still ignored.
+        twoFingersDown(200, 700, 1000);
+        assertEquals(Decision.PASS, send(MOVE, 0, 200, 800, 700, 800));
+        send(UP, 0, 200, 800);
+        // Unbound right edge does not fall back to the centre.
+        twoFingersDown(1200, 1350, 1000);
+        assertEquals(Decision.PASS, send(MOVE, 0, 1200, 800, 1350, 800));
+        assertTrue(events.isEmpty());
+    }
+
+    @Test
+    public void zonesDifferingInOneDirectionStaySplit() {
+        GestureMap map = new GestureMap();
+        map.set(GestureMap.Gesture.TWO_LEFT_UP, GestureMap.HOME);
+        map.set(GestureMap.Gesture.TWO_CENTER_UP, GestureMap.HOME);
+        map.set(GestureMap.Gesture.TWO_RIGHT_UP, GestureMap.HOME);
+        map.set(GestureMap.Gesture.TWO_CENTER_DOWN, GestureMap.BACK);
+        gestures.setMap(map);
+
+        twoFingersDown(200, 700, 1000);
+        assertEquals(Decision.PASS, send(MOVE, 0, 200, 800, 700, 800));
+        assertTrue(events.isEmpty());
+    }
+
+    @Test
     public void threeFingersChangeBrightnessAnywhere() {
         fingersDown(100, 1000, 700, 1000, 1300, 1000);
         send(MOVE, 0, 100, 890, 700, 890, 1300, 890);
