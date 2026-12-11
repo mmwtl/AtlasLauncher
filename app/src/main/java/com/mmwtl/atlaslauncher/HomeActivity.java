@@ -243,6 +243,7 @@ public final class HomeActivity extends Activity {
     private static final long PAGE_EDGE_REPEAT_MS = 1000;
     // Hold time before a stacked widget starts dragging instead of swiping vertically in edit mode.
     private static final long STACK_DRAG_HOLD_MS = 200;
+    private static final long SHORTCUT_MENU_HOLD_MS = 300;
     // Per desktop page: [tint, blur] levels, 0 off, 1 weak, 2 strong; pages past the end have neither.
     static final String PAGE_BACKDROPS = "page_backdrops";
     // The tint is milky in the day mode and dark at night, as the theme of the dock and the built-in widgets.
@@ -1622,6 +1623,7 @@ public final class HomeActivity extends Activity {
     }
 
     private void startEditingByPress() {
+        int pressedShortcutId = shortcutIdAt(pressX, pressY);
         pressStartedEditing = true;
         long now = SystemClock.uptimeMillis();
         MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, pressX, pressY, 0);
@@ -1629,6 +1631,46 @@ public final class HomeActivity extends Activity {
         cancel.recycle();
         widgetRow.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         setEditingWidgets(true);
+        if (pressedShortcutId != 0) openShortcutMenuAfterLayout(pressedShortcutId);
+    }
+
+    private int shortcutIdAt(float rawX, float rawY) {
+        if (currentPage < 0 || currentPage >= pages.size()) return 0;
+        FrameLayout page = pages.get(currentPage);
+        Rect bounds = new Rect();
+        for (int i = page.getChildCount() - 1; i >= 0; i--) {
+            View child = page.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE || child instanceof WidgetStackView) continue;
+            Object tag = child.getTag();
+            if (!(tag instanceof WidgetPlacement)) continue;
+            WidgetPlacement placement = (WidgetPlacement) tag;
+            if (!isBuiltIn(placement.id, SHORTCUT_WIDGET_ID)) continue;
+            if (child.getGlobalVisibleRect(bounds)
+                    && bounds.contains(Math.round(rawX), Math.round(rawY))) {
+                return placement.id;
+            }
+        }
+        return 0;
+    }
+
+    private void openShortcutMenuAfterLayout(int shortcutId) {
+        if (currentPage < 0 || currentPage >= pages.size()) return;
+        FrameLayout page = pages.get(currentPage);
+        for (int i = 0; i < page.getChildCount(); i++) {
+            View child = page.getChildAt(i);
+            if (!(child instanceof FrameLayout) || child instanceof WidgetStackView) continue;
+            Object tag = child.getTag();
+            if (tag instanceof WidgetPlacement && ((WidgetPlacement) tag).id == shortcutId) {
+                FrameLayout container = (FrameLayout) child;
+                WidgetPlacement placement = (WidgetPlacement) tag;
+                container.post(() -> {
+                    if (editingWidgets && container.isAttachedToWindow()) {
+                        showShortcutEditMenu(container, placement);
+                    }
+                });
+                return;
+            }
+        }
     }
 
     private void setEditingWidgets(boolean editing) {
@@ -4531,6 +4573,7 @@ public final class HomeActivity extends Activity {
             boolean dragging;
             boolean swipingStack;
             boolean overDeleteZone;
+            boolean menuOpenedByHold;
             int stackSwipeDirection;
             FrameLayout highlightedTarget;
             final Runnable edgeMove = new Runnable() {
@@ -4547,6 +4590,14 @@ public final class HomeActivity extends Activity {
                     container.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                     beginDragVisuals();
                     updateDropPreview();
+                }
+            };
+            final Runnable openMenuByHold = new Runnable() {
+                @Override public void run() {
+                    if (dragging || onTap == null || placement == null) return;
+                    menuOpenedByHold = true;
+                    container.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    onTap.run();
                 }
             };
 
@@ -4626,6 +4677,7 @@ public final class HomeActivity extends Activity {
                     movedPage = false;
                     swipingStack = false;
                     overDeleteZone = false;
+                    menuOpenedByHold = false;
                     stackSwipeDirection = 0;
                     clearHighlightedTarget();
                     // Page swipes must not take the drag; the widget is drawn above the page it may move to.
@@ -4635,6 +4687,7 @@ public final class HomeActivity extends Activity {
                         widgetRow.postDelayed(startStackDrag, STACK_DRAG_HOLD_MS);
                     } else if (onTap != null) {
                         dragging = false;
+                        widgetRow.postDelayed(openMenuByHold, SHORTCUT_MENU_HOLD_MS);
                     } else {
                         dragging = true;
                         beginDragVisuals();
@@ -4658,6 +4711,8 @@ public final class HomeActivity extends Activity {
                         beginDragVisuals();
                     } else if (!dragging) {
                         if (Math.hypot(event.getRawX() - startX, event.getRawY() - startY) <= touchSlop) return true;
+                        widgetRow.removeCallbacks(openMenuByHold);
+                        if (menuOpenedByHold) dismissShortcutActionPopup();
                         dragging = true;
                         beginDragVisuals();
                         if (allowDeleteZone) setShortcutDragDeleteVisible(true, false);
@@ -4712,6 +4767,7 @@ public final class HomeActivity extends Activity {
                 }
                 if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
                     widgetRow.removeCallbacks(startStackDrag);
+                    widgetRow.removeCallbacks(openMenuByHold);
                     widgetRow.removeCallbacks(edgeMove);
                     clearHighlightedTarget();
                     boolean wasOverDelete = overDeleteZone;
@@ -4728,7 +4784,8 @@ public final class HomeActivity extends Activity {
                         return true;
                     }
                     if (!dragging) {
-                        if (event.getActionMasked() == MotionEvent.ACTION_UP && onTap != null) onTap.run();
+                        if (event.getActionMasked() == MotionEvent.ACTION_UP && onTap != null && !menuOpenedByHold)
+                            onTap.run();
                         return true;
                     }
                     dropTarget.setVisibility(View.GONE);
