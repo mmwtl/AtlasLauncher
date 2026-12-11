@@ -112,4 +112,45 @@ public class TelemetryCoreTest {
         assertTrue((TelemetryHub.NEED_GEAR & TelemetryHub.NEED_CAR_ANY) != 0);
         assertTrue((TelemetryHub.NEED_GEAR & TelemetryHub.NEED_VHAL_LIVE) != 0);
     }
+
+    @Test
+    public void infoWidgetsParseFormatAndReorderMetrics() {
+        assertTrue(InfoWidgets.isInfoPrefKey(InfoWidgets.INFO_ORDER));
+
+        int[] def = InfoWidgets.defaultMetricOrder();
+        assertEquals(InfoWidgets.INFO_METRIC_KEYS.length, def.length);
+        assertTrue(InfoWidgets.isDefaultOrder(def));
+        assertArrayEquals(def, InfoWidgets.parseMetricOrder(null));
+        assertArrayEquals(def, InfoWidgets.parseMetricOrder(""));
+
+        // Partial, duplicated and unknown keys fall back to appending remaining defaults in order.
+        int[] parsed = InfoWidgets.parseMetricOrder(" info_cpu , unknown_key, info_fuel, info_cpu ");
+        assertEquals(4, parsed[0]);
+        assertEquals(2, parsed[1]);
+        assertEquals(0, parsed[2]);
+        assertEquals(1, parsed[3]);
+        assertEquals(3, parsed[4]);
+        assertFalse(InfoWidgets.isDefaultOrder(parsed));
+        assertArrayEquals(parsed, InfoWidgets.parseMetricOrder(InfoWidgets.formatMetricOrder(parsed)));
+
+        // Move forward: ambient (0) -> fuel (2) yields [indoor(1), fuel(2), ambient(0), range(3), ...]
+        int[] forward = InfoWidgets.moveMetric(def, 0, 2);
+        assertEquals(1, forward[0]);
+        assertEquals(2, forward[1]);
+        assertEquals(0, forward[2]);
+        assertEquals(3, forward[3]);
+
+        // Move backward: ram (5) -> ambient (0) on default order yields [ram(5), ambient(0), indoor(1), ...]
+        int[] backward = InfoWidgets.moveMetric(def, 5, 0);
+        assertEquals(5, backward[0]);
+        assertEquals(0, backward[1]);
+        assertEquals(1, backward[2]);
+        assertEquals(4, backward[5]);
+        assertEquals(6, backward[6]);
+
+        // Moving back restores default order; same-item or invalid moves are no-ops.
+        assertTrue(InfoWidgets.isDefaultOrder(InfoWidgets.moveMetric(forward, 0, 1)));
+        assertArrayEquals(forward, InfoWidgets.moveMetric(forward, 2, 2));
+        assertArrayEquals(forward, InfoWidgets.moveMetric(forward, 99, 2));
+    }
 }

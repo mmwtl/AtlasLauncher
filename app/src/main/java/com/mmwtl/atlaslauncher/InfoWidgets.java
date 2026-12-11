@@ -1,11 +1,13 @@
 package com.mmwtl.atlaslauncher;
 
+import android.annotation.SuppressLint;
 import android.appwidget.AppWidgetHostView;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -16,19 +18,28 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Built-in informational telemetry panel ({@link HomeActivity#INFO_WIDGET_ID}) and engine-hours
@@ -59,6 +70,7 @@ final class InfoWidgets {
     static final String INFO_JOINED = "info_joined";
     static final String INFO_SHOW_BARS = "info_show_bars";
     static final String INFO_OPACITY = "info_opacity";
+    static final String INFO_ORDER = "info_order";
 
     // Engine hours widget keys (multi-instance via BuiltInWidgets.key).
     static final String EH_PRIMARY = "eh_primary"; // 0 = since service, 1 = total
@@ -138,6 +150,105 @@ final class InfoWidgets {
         return prefs.getBoolean(BuiltInWidgets.key(INFO_METRIC_KEYS[index], widgetId), INFO_METRIC_DEFAULTS[index]);
     }
 
+    static int[] defaultMetricOrder() {
+        int[] order = new int[INFO_METRIC_KEYS.length];
+        for (int i = 0; i < order.length; i++) order[i] = i;
+        return order;
+    }
+
+    private static int metricIndexForKey(String key) {
+        for (int i = 0; i < INFO_METRIC_KEYS.length; i++) {
+            if (INFO_METRIC_KEYS[i].equals(key)) return i;
+        }
+        return -1;
+    }
+
+    /** Parses a saved comma-separated order into a full valid permutation of metric indices. */
+    static int[] parseMetricOrder(String raw) {
+        int n = INFO_METRIC_KEYS.length;
+        int[] result = new int[n];
+        boolean[] seen = new boolean[n];
+        int pos = 0;
+        if (raw != null && !raw.isEmpty()) {
+            for (String part : raw.split(",")) {
+                int idx = metricIndexForKey(part.trim());
+                if (idx >= 0 && !seen[idx]) {
+                    seen[idx] = true;
+                    result[pos++] = idx;
+                }
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            if (!seen[i]) result[pos++] = i;
+        }
+        return result;
+    }
+
+    /** Serializes a metric order permutation as comma-separated keys. */
+    static String formatMetricOrder(int[] order) {
+        int n = INFO_METRIC_KEYS.length;
+        boolean[] seen = new boolean[n];
+        StringBuilder sb = new StringBuilder();
+        if (order != null) {
+            for (int idx : order) {
+                if (idx >= 0 && idx < n && !seen[idx]) {
+                    seen[idx] = true;
+                    if (sb.length() > 0) sb.append(',');
+                    sb.append(INFO_METRIC_KEYS[idx]);
+                }
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            if (!seen[i]) {
+                if (sb.length() > 0) sb.append(',');
+                sb.append(INFO_METRIC_KEYS[i]);
+            }
+        }
+        return sb.toString();
+    }
+
+    static int[] metricOrder(SharedPreferences prefs, int widgetId) {
+        return parseMetricOrder(prefs.getString(BuiltInWidgets.key(INFO_ORDER, widgetId), null));
+    }
+
+    static boolean isDefaultOrder(int[] order) {
+        if (order == null || order.length != INFO_METRIC_KEYS.length) return true;
+        for (int i = 0; i < order.length; i++) {
+            if (order[i] != i) return false;
+        }
+        return true;
+    }
+
+    /** Moves {@code fromMetricIndex} to the slot currently occupied by {@code toMetricIndex}. */
+    static int[] moveMetric(int[] order, int fromMetricIndex, int toMetricIndex) {
+        int[] normalized = order != null && order.length == INFO_METRIC_KEYS.length
+                ? order.clone() : defaultMetricOrder();
+        if (fromMetricIndex == toMetricIndex) return normalized;
+        int fromPos = -1;
+        int toPos = -1;
+        for (int i = 0; i < normalized.length; i++) {
+            if (normalized[i] == fromMetricIndex) fromPos = i;
+            if (normalized[i] == toMetricIndex) toPos = i;
+        }
+        if (fromPos < 0 || toPos < 0 || fromPos == toPos) return normalized;
+        if (fromPos < toPos) {
+            System.arraycopy(normalized, fromPos + 1, normalized, fromPos, toPos - fromPos);
+        } else {
+            System.arraycopy(normalized, toPos, normalized, toPos + 1, fromPos - toPos);
+        }
+        normalized[toPos] = fromMetricIndex;
+        return normalized;
+    }
+
+    static void saveMetricOrder(SharedPreferences prefs, int widgetId, int[] order) {
+        String prefKey = BuiltInWidgets.key(INFO_ORDER, widgetId);
+        if (isDefaultOrder(order)) {
+            prefs.edit().remove(prefKey).apply();
+        } else {
+            prefs.edit().putString(prefKey, formatMetricOrder(order)).apply();
+        }
+    }
+
     static TelemetryHub.Snapshot demoSnapshot() {
         FuelCalculator fuel = FuelCalculator.of(68.0, FuelCalculator.DEFAULT_MULTIPLIER, FuelCalculator.DEFAULT_OFFSET);
         EngineHoursTracker.Snapshot eh = new EngineHoursTracker.Snapshot(
@@ -175,14 +286,23 @@ final class InfoWidgets {
         int surface = BuiltInWidgets.surface(context, palette.tileOff, prefs, INFO_OPACITY, placement.id);
         boolean[] enabled = new boolean[INFO_METRIC_KEYS.length];
         enabled[0] = enabled[2] = enabled[4] = enabled[5] = true;
-        renderGrid(context, root, buildMetrics(enabled, true, demoSnapshot()),
-                placement.width, placement.height, true, surface, palette, isNight(context));
+        renderGrid(context, root, buildMetrics(enabled, defaultMetricOrder(), true, demoSnapshot()),
+                placement.width, placement.height, true, surface, palette, isNight(context), -1);
         return root;
+    }
+
+    static ReorderablePreview createReorderablePreview(Context context, HomeActivity.WidgetPlacement placement,
+                                                       TelemetryHub.Snapshot snapshot, Runnable onOrderChanged) {
+        return new ReorderablePreview(context, placement, snapshot, onOrderChanged);
     }
 
     static void updateInfo(Context context, View hostView, HomeActivity.WidgetPlacement placement,
                            TelemetryHub.Snapshot snapshot) {
-        LinearLayout root = (LinearLayout) hostView;
+        updateInfo(context, (LinearLayout) hostView, placement, snapshot, null, -1);
+    }
+
+    private static void updateInfo(Context context, LinearLayout root, HomeActivity.WidgetPlacement placement,
+                                   TelemetryHub.Snapshot snapshot, int[] orderOverride, int hiddenMetricIndex) {
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
         boolean joined = prefs.getBoolean(BuiltInWidgets.key(INFO_JOINED, placement.id), true);
         boolean showBars = prefs.getBoolean(BuiltInWidgets.key(INFO_SHOW_BARS, placement.id), true);
@@ -190,10 +310,11 @@ final class InfoWidgets {
         int surface = BuiltInWidgets.surface(context, palette.tileOff, prefs, INFO_OPACITY, placement.id);
         boolean[] enabled = new boolean[INFO_METRIC_KEYS.length];
         for (int i = 0; i < enabled.length; i++) enabled[i] = metricEnabled(prefs, placement.id, i);
+        int[] order = orderOverride != null ? orderOverride : metricOrder(prefs, placement.id);
 
         int[] dims = effectiveSizeDp(context, placement);
-        renderGrid(context, root, buildMetrics(enabled, showBars, snapshot), dims[0], dims[1],
-                joined, surface, palette, isNight(context));
+        renderGrid(context, root, buildMetrics(enabled, order, showBars, snapshot), dims[0], dims[1],
+                joined, surface, palette, isNight(context), hiddenMetricIndex);
     }
 
     /**
@@ -203,7 +324,7 @@ final class InfoWidgets {
      */
     private static void renderGrid(Context context, LinearLayout root, List<MetricItem> items,
                                    int widthDp, int heightDp, boolean joinedPref, int surface,
-                                   AtlasTheme.Palette palette, boolean night) {
+                                   AtlasTheme.Palette palette, boolean night, int hiddenMetricIndex) {
         root.removeAllViews();
         if (items.isEmpty()) return;
         boolean single = items.size() == 1;
@@ -262,9 +383,16 @@ final class InfoWidgets {
                 MetricItem item = items.get(offset + c);
                 LinearLayout cell = metricCell(context, item, type, rowHasBar, 0, rowContentW,
                         null, palette, night);
+                cell.setTag(item.metricIndex);
                 cell.setPadding(Ui.dp(context, cellPadH), Ui.dp(context, cellPadV),
                         Ui.dp(context, cellPadH), Ui.dp(context, cellPadV));
-                if (joined) {
+                if (item.metricIndex >= 0 && item.metricIndex == hiddenMetricIndex) {
+                    for (int ch = 0; ch < cell.getChildCount(); ch++) {
+                        cell.getChildAt(ch).setVisibility(View.INVISIBLE);
+                    }
+                    cell.setBackground(placeholderBackground(context, joined, cardRadius, palette, night));
+                    cell.setClipToOutline(!joined);
+                } else if (joined) {
                     Drawable wash = statusWash(item.status, item.value != null, night);
                     cell.setBackground(wash);
                 } else {
@@ -283,6 +411,18 @@ final class InfoWidgets {
             if (!joined && r > 0) rp.topMargin = Ui.dp(context, gap);
             root.addView(row, rp);
         }
+    }
+
+    private static Drawable placeholderBackground(Context context, boolean joined, int cardRadius,
+                                                  AtlasTheme.Palette palette, boolean night) {
+        GradientDrawable dash = new GradientDrawable();
+        dash.setColor(withAlpha(palette.accent, night ? 0x1E : 0x12));
+        int radius = joined ? clamp(cardRadius - 4, 10, 16) : cardRadius;
+        dash.setCornerRadius(Ui.dp(context, radius));
+        dash.setStroke(Math.max(1, Ui.dp(context, 2)),
+                withAlpha(palette.accent, night ? 0x99 : 0x80),
+                Ui.dp(context, 6), Ui.dp(context, 4));
+        return joined ? new InsetDrawable(dash, Ui.dp(context, 4)) : dash;
     }
 
     /** Chooses a balanced column count for {@code count} metrics inside {@code widthDp x heightDp}. */
@@ -321,82 +461,99 @@ final class InfoWidgets {
         return result;
     }
 
-    private static List<MetricItem> buildMetrics(boolean[] enabled, boolean showBars, TelemetryHub.Snapshot snap) {
+    private static List<MetricItem> buildMetrics(boolean[] enabled, int[] order, boolean showBars,
+                                                 TelemetryHub.Snapshot snap) {
         List<MetricItem> items = new ArrayList<>();
-        if (enabled[0]) {
-            Double t = snap == null ? null : snap.ambientTempC;
-            MetricItem item = new MetricItem("Улица", temp(t), null, R.drawable.ic_temperature);
-            if (t != null && t <= 0.0) item.status = STATUS_COLD;
-            item.tintValue = false;
-            items.add(item);
-        }
-        if (enabled[1]) {
-            items.add(new MetricItem("Салон", temp(snap == null ? null : snap.indoorTempC), null, R.drawable.ic_cabin));
-        }
-        if (enabled[2]) {
-            FuelCalculator fuel = snap == null ? null : snap.fuel;
-            Integer range = snap == null ? null : snap.fuelRangeKm;
-            MetricItem item = new MetricItem("Топливо", fuel == null ? null : (fuel.atFloor ? "<" : "") + fuel.liters,
-                    "л", R.drawable.ic_fuel);
-            item.barSlot = showBars;
-            if (fuel != null) {
-                if (!enabled[3] && range != null) {
-                    item.caption = fuel.percent + "% · " + range + " км";
-                    item.shortCaption = range + " км";
-                } else {
-                    item.caption = fuel.percent + "%";
-                }
-                item.progress = showBars ? fuel.percent : -1;
-                item.status = fuel.percent <= 15 ? STATUS_ALERT : fuel.percent <= 25 ? STATUS_WARN : STATUS_NORMAL;
+        for (int idx : order) {
+            if (idx < 0 || idx >= enabled.length || !enabled[idx]) continue;
+            MetricItem item = buildMetric(idx, enabled, showBars, snap);
+            if (item != null) {
+                item.metricIndex = idx;
+                items.add(item);
             }
-            items.add(item);
-        }
-        if (enabled[3]) {
-            Integer range = snap == null ? null : snap.fuelRangeKm;
-            items.add(new MetricItem("Запас хода", range == null ? null : String.valueOf(range), "км", R.drawable.ic_range));
-        }
-        if (enabled[4]) items.add(percentItem("CPU", snap == null ? null : snap.cpuPercent, showBars, R.drawable.ic_cpu));
-        if (enabled[5]) items.add(percentItem("RAM", snap == null ? null : snap.ramPercent, showBars, R.drawable.ic_ram));
-        if (enabled[6]) {
-            Double rpm = snap == null ? null : snap.rpm;
-            MetricItem item = new MetricItem("Обороты", rpm == null ? null : String.valueOf(Math.max(0, Math.round(rpm))),
-                    "об/м", R.drawable.ic_rpm);
-            item.barSlot = showBars;
-            if (rpm != null) {
-                item.progress = showBars ? (int) Math.max(0, Math.min(100, Math.round(rpm * 100.0 / MAX_RPM_SCALE))) : -1;
-                item.status = rpm >= 5_000.0 ? STATUS_ALERT : rpm >= 3_500.0 ? STATUS_WARN : STATUS_NORMAL;
-            }
-            items.add(item);
-        }
-        if (enabled[7]) {
-            Integer speed = snap == null ? null : snap.speedKmh;
-            items.add(new MetricItem("Скорость", speed == null ? null : String.valueOf(speed), "км/ч", R.drawable.ic_speed));
-        }
-        if (enabled[8]) {
-            MetricItem item = new MetricItem("Передача", snap == null ? null : snap.gear, null, R.drawable.ic_gear);
-            item.badgeValue = true;
-            items.add(item);
-        }
-        if (enabled[9]) {
-            MetricItem item = new MetricItem("Режим", snap == null ? null : snap.driveMode, null, R.drawable.ic_drive_mode);
-            item.badgeValue = true;
-            items.add(item);
-        }
-        if (enabled[10]) {
-            EngineHoursTracker.Snapshot eh = snap == null ? null : snap.engineHours;
-            MetricItem item = new MetricItem("После ТО", eh == null ? null : EngineHoursTracker.formatHours(eh.serviceSeconds),
-                    "ч", R.drawable.ic_engine_hours);
-            item.barSlot = showBars;
-            if (eh != null) {
-                int pct = eh.serviceProgressPercent();
-                item.caption = "из " + eh.serviceIntervalHours + " ч";
-                item.shortCaption = pct + "%";
-                item.progress = showBars ? pct : -1;
-                item.status = eh.serviceOverdue() ? STATUS_ALERT : pct >= 85 ? STATUS_WARN : STATUS_NORMAL;
-            }
-            items.add(item);
         }
         return items;
+    }
+
+    private static MetricItem buildMetric(int idx, boolean[] enabled, boolean showBars, TelemetryHub.Snapshot snap) {
+        switch (idx) {
+            case 0: {
+                Double t = snap == null ? null : snap.ambientTempC;
+                MetricItem item = new MetricItem("Улица", temp(t), null, R.drawable.ic_temperature);
+                if (t != null && t <= 0.0) item.status = STATUS_COLD;
+                item.tintValue = false;
+                return item;
+            }
+            case 1:
+                return new MetricItem("Салон", temp(snap == null ? null : snap.indoorTempC), null, R.drawable.ic_cabin);
+            case 2: {
+                FuelCalculator fuel = snap == null ? null : snap.fuel;
+                Integer range = snap == null ? null : snap.fuelRangeKm;
+                MetricItem item = new MetricItem("Топливо", fuel == null ? null : (fuel.atFloor ? "<" : "") + fuel.liters,
+                        "л", R.drawable.ic_fuel);
+                item.barSlot = showBars;
+                if (fuel != null) {
+                    if (!enabled[3] && range != null) {
+                        item.caption = fuel.percent + "% · " + range + " км";
+                        item.shortCaption = range + " км";
+                    } else {
+                        item.caption = fuel.percent + "%";
+                    }
+                    item.progress = showBars ? fuel.percent : -1;
+                    item.status = fuel.percent <= 15 ? STATUS_ALERT : fuel.percent <= 25 ? STATUS_WARN : STATUS_NORMAL;
+                }
+                return item;
+            }
+            case 3: {
+                Integer range = snap == null ? null : snap.fuelRangeKm;
+                return new MetricItem("Запас хода", range == null ? null : String.valueOf(range), "км", R.drawable.ic_range);
+            }
+            case 4:
+                return percentItem("CPU", snap == null ? null : snap.cpuPercent, showBars, R.drawable.ic_cpu);
+            case 5:
+                return percentItem("RAM", snap == null ? null : snap.ramPercent, showBars, R.drawable.ic_ram);
+            case 6: {
+                Double rpm = snap == null ? null : snap.rpm;
+                MetricItem item = new MetricItem("Обороты", rpm == null ? null : String.valueOf(Math.max(0, Math.round(rpm))),
+                        "об/м", R.drawable.ic_rpm);
+                item.barSlot = showBars;
+                if (rpm != null) {
+                    item.progress = showBars ? (int) Math.max(0, Math.min(100, Math.round(rpm * 100.0 / MAX_RPM_SCALE))) : -1;
+                    item.status = rpm >= 5_000.0 ? STATUS_ALERT : rpm >= 3_500.0 ? STATUS_WARN : STATUS_NORMAL;
+                }
+                return item;
+            }
+            case 7: {
+                Integer speed = snap == null ? null : snap.speedKmh;
+                return new MetricItem("Скорость", speed == null ? null : String.valueOf(speed), "км/ч", R.drawable.ic_speed);
+            }
+            case 8: {
+                MetricItem item = new MetricItem("Передача", snap == null ? null : snap.gear, null, R.drawable.ic_gear);
+                item.badgeValue = true;
+                return item;
+            }
+            case 9: {
+                MetricItem item = new MetricItem("Режим", snap == null ? null : snap.driveMode, null, R.drawable.ic_drive_mode);
+                item.badgeValue = true;
+                return item;
+            }
+            case 10: {
+                EngineHoursTracker.Snapshot eh = snap == null ? null : snap.engineHours;
+                MetricItem item = new MetricItem("После ТО", eh == null ? null : EngineHoursTracker.formatHours(eh.serviceSeconds),
+                        "ч", R.drawable.ic_engine_hours);
+                item.barSlot = showBars;
+                if (eh != null) {
+                    int pct = eh.serviceProgressPercent();
+                    item.caption = "из " + eh.serviceIntervalHours + " ч";
+                    item.shortCaption = pct + "%";
+                    item.progress = showBars ? pct : -1;
+                    item.status = eh.serviceOverdue() ? STATUS_ALERT : pct >= 85 ? STATUS_WARN : STATUS_NORMAL;
+                }
+                return item;
+            }
+            default:
+                return null;
+        }
     }
 
     private static MetricItem percentItem(String label, Integer percent, boolean showBars, int iconRes) {
@@ -1172,11 +1329,416 @@ final class InfoWidgets {
         }
     }
 
+    /**
+     * Settings preview wrapper that lets the user drag metric cells directly inside the live
+     * preview to reorder them. Slot rectangles stay constant throughout a drag because balanced
+     * row counts depend only on metric count and widget geometry.
+     */
+    @SuppressLint("ViewConstructor") // Programmatic settings preview, never inflated from XML.
+    static final class ReorderablePreview extends FrameLayout {
+        private static final long HOLD_PICKUP_MS = 160L;
+        private static final long SHIFT_ANIM_MS = 150L;
+        private static final long DROP_ANIM_MS = 130L;
+
+        private final HomeActivity.WidgetPlacement placement;
+        private final TelemetryHub.Snapshot snapshot;
+        private final Runnable onOrderChanged;
+        private final LinearLayout gridView;
+        private final int touchSlop;
+
+        private final List<Rect> dragSlotRects = new ArrayList<>();
+        private int[] initialOrder;
+        private int[] workingOrder;
+        private int pressedMetric = -1;
+        private View pressedCell;
+        private int draggedMetric = -1;
+        private float downX;
+        private float downY;
+        private float grabOffsetX;
+        private float grabOffsetY;
+        private boolean dragging;
+        private boolean dropping;
+        private ImageView ghostView;
+        private Bitmap ghostBitmap;
+
+        private final Runnable holdPickup = () -> {
+            if (!dragging && pressedMetric >= 0) {
+                beginDrag(downX, downY);
+            }
+        };
+
+        ReorderablePreview(Context context, HomeActivity.WidgetPlacement placement,
+                           TelemetryHub.Snapshot snapshot, Runnable onOrderChanged) {
+            super(context);
+            this.placement = placement;
+            this.snapshot = snapshot;
+            this.onOrderChanged = onOrderChanged;
+            this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+            setClipChildren(false);
+            setClipToPadding(false);
+
+            gridView = new LinearLayout(context);
+            addView(gridView, new LayoutParams(-1, -1));
+            refresh();
+        }
+
+        int preferredHeightDp() {
+            SharedPreferences prefs = getContext().getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+            int enabledCount = 0;
+            for (int i = 0; i < INFO_METRIC_KEYS.length; i++) {
+                if (metricEnabled(prefs, placement.id, i)) enabledCount++;
+            }
+            int cols = chooseColumns(enabledCount, placement.width, 144);
+            int rows = enabledCount > 0 ? distributeRows(enabledCount, cols).length : 1;
+            return rows >= 3 ? 192 : 144;
+        }
+
+        void refresh() {
+            cancelActiveInteraction(false);
+            int heightDp = preferredHeightDp();
+            placement.height = heightDp;
+            ViewGroup.LayoutParams lp = getLayoutParams();
+            int heightPx = Ui.dp(getContext(), heightDp);
+            if (lp != null && lp.height != heightPx) {
+                lp.height = heightPx;
+                setLayoutParams(lp);
+            }
+            updateInfo(getContext(), gridView, placement, snapshot, null, -1);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            cancelActiveInteraction(false);
+            super.onDetachedFromWindow();
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (dropping) cancelActiveInteraction(true);
+                List<CellSlot> slots = collectCells();
+                if (slots.size() < 2) return false;
+                float x = event.getX();
+                float y = event.getY();
+                CellSlot hit = findSlotAt(slots, x, y, Ui.dp(getContext(), 8));
+                if (hit == null) return false;
+                pressedMetric = hit.metricIndex;
+                pressedCell = hit.view;
+                downX = x;
+                downY = y;
+                grabOffsetX = x - hit.rect.left;
+                grabOffsetY = y - hit.rect.top;
+                dragging = false;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                removeCallbacks(holdPickup);
+                postDelayed(holdPickup, HOLD_PICKUP_MS);
+                return true;
+            }
+            if (pressedMetric < 0 && !dragging) return false;
+
+            if (action == MotionEvent.ACTION_MOVE) {
+                float x = event.getX();
+                float y = event.getY();
+                if (!dragging) {
+                    if (Math.hypot(x - downX, y - downY) >= touchSlop) {
+                        beginDrag(x, y);
+                    } else {
+                        return true;
+                    }
+                }
+                updateDrag(x, y);
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                removeCallbacks(holdPickup);
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                if (!dragging) {
+                    pressedMetric = -1;
+                    pressedCell = null;
+                    return true;
+                }
+                finishDragWithDrop();
+                return true;
+            }
+            if (action == MotionEvent.ACTION_CANCEL) {
+                cancelActiveInteraction(true);
+                return true;
+            }
+            return true;
+        }
+
+        private void beginDrag(float currentX, float currentY) {
+            if (dragging || pressedMetric < 0 || pressedCell == null) return;
+            int cellW = pressedCell.getWidth();
+            int cellH = pressedCell.getHeight();
+            if (cellW <= 0 || cellH <= 0) return;
+
+            List<CellSlot> slots = collectCells();
+            if (slots.size() < 2) return;
+            dragSlotRects.clear();
+            for (CellSlot slot : slots) dragSlotRects.add(new Rect(slot.rect));
+
+            removeCallbacks(holdPickup);
+            dragging = true;
+            draggedMetric = pressedMetric;
+            SharedPreferences prefs = getContext().getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+            initialOrder = metricOrder(prefs, placement.id);
+            workingOrder = initialOrder.clone();
+
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            ghostView = createGhost(pressedCell, cellW, cellH);
+            addView(ghostView, new LayoutParams(cellW, cellH));
+            positionGhost(currentX, currentY);
+
+            updateInfo(getContext(), gridView, placement, snapshot, workingOrder, draggedMetric);
+        }
+
+        private void updateDrag(float x, float y) {
+            if (!dragging || ghostView == null || dragSlotRects.isEmpty()) return;
+            positionGhost(x, y);
+
+            float cx = Math.max(0f, Math.min(Math.max(0, getWidth() - 1), x));
+            float cy = Math.max(0f, Math.min(Math.max(0, getHeight() - 1), y));
+            int targetSlotIndex = findNearestSlotRectIndex(cx, cy);
+            if (targetSlotIndex < 0) return;
+
+            List<Integer> activeOrder = activeMetricsInOrder(workingOrder);
+            if (targetSlotIndex >= activeOrder.size()) return;
+            int targetMetric = activeOrder.get(targetSlotIndex);
+            if (targetMetric == draggedMetric) return;
+
+            // Record visual centers before re-rendering so shifted cells smoothly glide into place.
+            Map<Integer, float[]> oldCenters = new HashMap<>();
+            List<CellSlot> before = collectCells();
+            for (int i = 0; i < before.size() && i < dragSlotRects.size(); i++) {
+                CellSlot slot = before.get(i);
+                Rect rect = dragSlotRects.get(i);
+                oldCenters.put(slot.metricIndex, new float[]{
+                        rect.centerX() + slot.view.getTranslationX(),
+                        rect.centerY() + slot.view.getTranslationY()
+                });
+            }
+
+            workingOrder = moveMetric(workingOrder, draggedMetric, targetMetric);
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            updateInfo(getContext(), gridView, placement, snapshot, workingOrder, draggedMetric);
+
+            List<CellSlot> after = collectCells();
+            for (int i = 0; i < after.size() && i < dragSlotRects.size(); i++) {
+                CellSlot slot = after.get(i);
+                if (slot.metricIndex == draggedMetric) continue;
+                float[] prev = oldCenters.get(slot.metricIndex);
+                if (prev == null) continue;
+                Rect targetRect = dragSlotRects.get(i);
+                float dx = prev[0] - targetRect.centerX();
+                float dy = prev[1] - targetRect.centerY();
+                if (Math.abs(dx) > 1f || Math.abs(dy) > 1f) {
+                    slot.view.setTranslationX(dx);
+                    slot.view.setTranslationY(dy);
+                    slot.view.animate().translationX(0f).translationY(0f).setDuration(SHIFT_ANIM_MS).start();
+                }
+            }
+        }
+
+        private void finishDragWithDrop() {
+            dragging = false;
+            SharedPreferences prefs = getContext().getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+            boolean changed = initialOrder != null && workingOrder != null && !Arrays.equals(initialOrder, workingOrder);
+            if (changed) {
+                saveMetricOrder(prefs, placement.id, workingOrder);
+                if (onOrderChanged != null) onOrderChanged.run();
+            }
+
+            int finalSlotIndex = activeMetricsInOrder(workingOrder).indexOf(draggedMetric);
+            if (ghostView != null && finalSlotIndex >= 0 && finalSlotIndex < dragSlotRects.size()) {
+                dropping = true;
+                Rect target = dragSlotRects.get(finalSlotIndex);
+                float tx = target.centerX() - ghostView.getWidth() / 2f;
+                float ty = target.centerY() - ghostView.getHeight() / 2f;
+                ghostView.animate()
+                        .translationX(tx)
+                        .translationY(ty)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .alpha(1f)
+                        .setDuration(DROP_ANIM_MS)
+                        .withEndAction(() -> {
+                            dropping = false;
+                            clearGhostAndState();
+                            updateInfo(getContext(), gridView, placement, snapshot, null, -1);
+                        })
+                        .start();
+            } else {
+                clearGhostAndState();
+                updateInfo(getContext(), gridView, placement, snapshot, null, -1);
+            }
+        }
+
+        private void cancelActiveInteraction(boolean rerender) {
+            removeCallbacks(holdPickup);
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+            boolean hadActive = dragging || dropping || ghostView != null;
+            dragging = false;
+            dropping = false;
+            clearGhostAndState();
+            if (rerender && hadActive) {
+                updateInfo(getContext(), gridView, placement, snapshot, null, -1);
+            }
+        }
+
+        private void clearGhostAndState() {
+            if (ghostView != null) {
+                ghostView.animate().cancel();
+                removeView(ghostView);
+                ghostView = null;
+            }
+            if (ghostBitmap != null) {
+                ghostBitmap.recycle();
+                ghostBitmap = null;
+            }
+            dragSlotRects.clear();
+            draggedMetric = -1;
+            pressedMetric = -1;
+            pressedCell = null;
+            workingOrder = null;
+            initialOrder = null;
+        }
+
+        private void positionGhost(float x, float y) {
+            if (ghostView == null) return;
+            float gw = ghostView.getLayoutParams().width;
+            float gh = ghostView.getLayoutParams().height;
+            float gx = Math.max(-gw * 0.25f, Math.min(getWidth() - gw * 0.75f, x - grabOffsetX));
+            float gy = Math.max(-gh * 0.25f, Math.min(getHeight() - gh * 0.75f, y - grabOffsetY));
+            ghostView.setTranslationX(gx);
+            ghostView.setTranslationY(gy);
+        }
+
+        private ImageView createGhost(View cell, int width, int height) {
+            ghostBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            cell.draw(new Canvas(ghostBitmap));
+
+            Context ctx = getContext();
+            SharedPreferences prefs = ctx.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+            boolean joinedPref = prefs.getBoolean(BuiltInWidgets.key(INFO_JOINED, placement.id), true);
+            boolean night = isNight(ctx);
+            AtlasTheme.Palette palette = AtlasTheme.palette(ctx);
+            int surface = BuiltInWidgets.surface(ctx, palette.tileOff, prefs, INFO_OPACITY, placement.id);
+            int ghostSurface = Color.alpha(surface) < 0xB0 ? withAlpha(palette.tileOff, 0xD9) : surface;
+
+            int cellMinDp = Math.round(Math.min(width, height) / ctx.getResources().getDisplayMetrics().density);
+            int radiusDp = joinedPref ? 16 : clamp(cellMinDp / 3, 14, 24);
+
+            ImageView ghost = new ImageView(ctx);
+            ghost.setImageBitmap(ghostBitmap);
+            ghost.setBackground(cardBackground(ctx, ghostSurface, radiusDp, palette, night));
+            GradientDrawable border = new GradientDrawable();
+            border.setColor(Color.TRANSPARENT);
+            border.setCornerRadius(Ui.dp(ctx, radiusDp));
+            border.setStroke(Math.max(1, Ui.dp(ctx, 2)), palette.accent);
+            ghost.setForeground(border);
+            ghost.setClipToOutline(true);
+            ghost.setElevation(Ui.dp(ctx, 8));
+            ghost.setScaleX(1.04f);
+            ghost.setScaleY(1.04f);
+            ghost.setAlpha(0.96f);
+            return ghost;
+        }
+
+        private List<Integer> activeMetricsInOrder(int[] order) {
+            SharedPreferences prefs = getContext().getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+            int[] effective = order != null ? order : metricOrder(prefs, placement.id);
+            List<Integer> active = new ArrayList<>();
+            for (int idx : effective) {
+                if (idx >= 0 && idx < INFO_METRIC_KEYS.length && metricEnabled(prefs, placement.id, idx)) {
+                    active.add(idx);
+                }
+            }
+            return active;
+        }
+
+        private List<CellSlot> collectCells() {
+            List<CellSlot> cells = new ArrayList<>();
+            for (int r = 0; r < gridView.getChildCount(); r++) {
+                View rowChild = gridView.getChildAt(r);
+                if (!(rowChild instanceof LinearLayout)) continue;
+                LinearLayout row = (LinearLayout) rowChild;
+                for (int c = 0; c < row.getChildCount(); c++) {
+                    View cell = row.getChildAt(c);
+                    Object tag = cell.getTag();
+                    if (!(tag instanceof Integer)) continue;
+                    int left = gridView.getLeft() + row.getLeft() + cell.getLeft();
+                    int top = gridView.getTop() + row.getTop() + cell.getTop();
+                    Rect rect = new Rect(left, top, left + cell.getWidth(), top + cell.getHeight());
+                    cells.add(new CellSlot(cell, (Integer) tag, rect));
+                }
+            }
+            return cells;
+        }
+
+        private static CellSlot findSlotAt(List<CellSlot> slots, float x, float y, int slopPx) {
+            int ix = Math.round(x);
+            int iy = Math.round(y);
+            for (CellSlot slot : slots) {
+                if (slot.rect.contains(ix, iy)) return slot;
+            }
+            CellSlot nearest = null;
+            float bestDistSq = (float) slopPx * slopPx;
+            for (CellSlot slot : slots) {
+                float d2 = distSqToRect(x, y, slot.rect);
+                if (d2 <= bestDistSq) {
+                    bestDistSq = d2;
+                    nearest = slot;
+                }
+            }
+            return nearest;
+        }
+
+        private int findNearestSlotRectIndex(float x, float y) {
+            int ix = Math.round(x);
+            int iy = Math.round(y);
+            for (int i = 0; i < dragSlotRects.size(); i++) {
+                if (dragSlotRects.get(i).contains(ix, iy)) return i;
+            }
+            int best = -1;
+            float bestDistSq = Float.MAX_VALUE;
+            for (int i = 0; i < dragSlotRects.size(); i++) {
+                float d2 = distSqToRect(x, y, dragSlotRects.get(i));
+                if (d2 < bestDistSq) {
+                    bestDistSq = d2;
+                    best = i;
+                }
+            }
+            return best;
+        }
+
+        private static float distSqToRect(float x, float y, Rect r) {
+            float dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0f;
+            float dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0f;
+            return dx * dx + dy * dy;
+        }
+
+        private static final class CellSlot {
+            final View view;
+            final int metricIndex;
+            final Rect rect;
+
+            CellSlot(View view, int metricIndex, Rect rect) {
+                this.view = view;
+                this.metricIndex = metricIndex;
+                this.rect = rect;
+            }
+        }
+    }
+
     private static final class MetricItem {
         final String label;
         final String value; // null = no data
         final String unit;
         final int iconRes;
+        int metricIndex = -1;
         String caption;      // secondary text on the right side of header (or first footer line)
         String shortCaption; // compact fallback when header space is tight
         String extra;        // second footer line

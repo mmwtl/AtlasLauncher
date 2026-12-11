@@ -1749,12 +1749,24 @@ public final class SettingsActivity extends ScaledActivity {
 
     private void buildInfoPage(LinearLayout content) {
         LinearLayout preview = card(content, "Предпросмотр (демо-данные)",
-                "Виджет автоматически подстраивает сетку под свой размер и следует выбранной цветовой теме лаунчера.");
+                "Перетаскивайте показатели на предпросмотре, чтобы менять их порядок. Сетка автоматически подстраивается под размер виджета.");
+        preview.setClipChildren(false);
         HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 384, 144);
         TelemetryHub.Snapshot demo = InfoWidgets.demoSnapshot();
-        View infoView = InfoWidgets.createInfo(this, previewPlacement, demo);
-        preview.addView(infoView, margin(12, dp(144)));
-        Runnable changed = () -> InfoWidgets.updateInfo(this, infoView, previewPlacement, demo);
+        Button resetOrderBtn = Ui.button(this, "Сбросить порядок");
+        Runnable syncReset = () -> resetOrderBtn.setVisibility(
+                InfoWidgets.isDefaultOrder(InfoWidgets.metricOrder(prefs, widgetId)) ? View.GONE : View.VISIBLE);
+        InfoWidgets.ReorderablePreview infoPreview = InfoWidgets.createReorderablePreview(
+                this, previewPlacement, demo, syncReset);
+        preview.addView(infoPreview, margin(12, dp(infoPreview.preferredHeightDp())));
+        resetOrderBtn.setOnClickListener(v -> {
+            prefs.edit().remove(key(InfoWidgets.INFO_ORDER)).apply();
+            syncReset.run();
+            infoPreview.refresh();
+        });
+        preview.addView(resetOrderBtn, margin(10, -2));
+        syncReset.run();
+        Runnable changed = infoPreview::refresh;
 
         LinearLayout metricsCard = card(content, "Показатели",
                 "Выберите, какие показатели отображать в этом экземпляре инфопанели. Можно добавить несколько "
