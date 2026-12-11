@@ -41,12 +41,13 @@ final class DesktopShortcuts {
 
     static final int ICON_SIZE_AUTO = 0;
     static final int MIN_ICON_DP = 40;
-    static final int MAX_ICON_DP = 144;
+    static final int MAX_ICON_DP = 288;
     static final int DEFAULT_ICON_DP = 68;
+    static final int LABEL_SIZE_AUTO = 0;
     static final int MIN_LABEL_SP = 11;
-    static final int MAX_LABEL_SP = 22;
+    static final int MAX_LABEL_SP = 40;
     static final int DEFAULT_LABEL_SP = 14;
-    private static final int CUSTOM_ICON_MAX_PX = 256;
+    private static final int CUSTOM_ICON_MAX_PX = 512;
 
     // Global default keys.
     static final String ICON_SIZE = "shortcut_icon_size";
@@ -77,19 +78,27 @@ final class DesktopShortcuts {
 
     static Style resolveStyle(SharedPreferences prefs, int widgetId) {
         boolean own = widgetId != 0 && prefs.getBoolean(perKey(OWN_STYLE, widgetId), false);
-        int iconSize = prefs.getInt(own ? perKey(ICON_SIZE, widgetId) : ICON_SIZE, DEFAULT_ICON_DP);
+        if (!own) {
+            int shape = Math.max(SHAPE_ORIGINAL, Math.min(SHAPE_SQUARE,
+                    prefs.getInt(ICON_SHAPE, SHAPE_ROUNDED)));
+            boolean showLabel = prefs.getBoolean(SHOW_LABEL, true);
+            return new Style(ICON_SIZE_AUTO, shape, showLabel, LABEL_SIZE_AUTO, true, false, 100);
+        }
+        int iconSize = prefs.getInt(perKey(ICON_SIZE, widgetId), ICON_SIZE_AUTO);
         if (iconSize != ICON_SIZE_AUTO) {
             iconSize = Math.max(MIN_ICON_DP, Math.min(MAX_ICON_DP, iconSize));
         }
         int shape = Math.max(SHAPE_ORIGINAL, Math.min(SHAPE_SQUARE,
-                prefs.getInt(own ? perKey(ICON_SHAPE, widgetId) : ICON_SHAPE, SHAPE_ROUNDED)));
-        boolean showLabel = prefs.getBoolean(own ? perKey(SHOW_LABEL, widgetId) : SHOW_LABEL, true);
-        int labelSize = Math.max(MIN_LABEL_SP, Math.min(MAX_LABEL_SP,
-                prefs.getInt(own ? perKey(LABEL_SIZE, widgetId) : LABEL_SIZE, DEFAULT_LABEL_SP)));
-        boolean labelShadow = prefs.getBoolean(own ? perKey(LABEL_SHADOW, widgetId) : LABEL_SHADOW, true);
-        boolean cardEnabled = prefs.getBoolean(own ? perKey(CARD_ENABLED, widgetId) : CARD_ENABLED, false);
+                prefs.getInt(perKey(ICON_SHAPE, widgetId), SHAPE_ROUNDED)));
+        boolean showLabel = prefs.getBoolean(perKey(SHOW_LABEL, widgetId), true);
+        int labelSize = prefs.getInt(perKey(LABEL_SIZE, widgetId), LABEL_SIZE_AUTO);
+        if (labelSize != LABEL_SIZE_AUTO) {
+            labelSize = Math.max(MIN_LABEL_SP, Math.min(MAX_LABEL_SP, labelSize));
+        }
+        boolean labelShadow = prefs.getBoolean(perKey(LABEL_SHADOW, widgetId), true);
+        boolean cardEnabled = prefs.getBoolean(perKey(CARD_ENABLED, widgetId), false);
         int cardOpacity = Math.max(0, Math.min(100,
-                prefs.getInt(own ? perKey(CARD_OPACITY, widgetId) : CARD_OPACITY, 100)));
+                prefs.getInt(perKey(CARD_OPACITY, widgetId), 100)));
         return new Style(iconSize, shape, showLabel, labelSize, labelShadow, cardEnabled, cardOpacity);
     }
 
@@ -193,11 +202,12 @@ final class DesktopShortcuts {
 
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
-        int padDp = style.cardEnabled ? 10 : 4;
+        int tileMin = Math.max(1, Math.min(placement.width, placement.height));
+        int padDp = paddingDp(tileMin, style.cardEnabled);
         int pad = Ui.dp(context, padDp);
         tile.setPadding(pad, pad, pad, pad);
 
-        int radius = Ui.dp(context, 22);
+        int radius = Ui.dp(context, Math.max(20, Math.min(36, tileMin / 6)));
         if (style.cardEnabled) {
             int surface = AtlasTheme.withAlpha(AtlasTheme.palette(context).tileOff, 255 * style.cardOpacity / 100);
             int cardInset = Ui.dp(context, 4);
@@ -216,23 +226,19 @@ final class DesktopShortcuts {
             tile.setClickable(false);
         }
 
-        int maxLines = placement.height >= HomeActivity.WIDGET_SIZE_UNIT_DP * 2 ? 2 : 1;
+        int maxLines = labelMaxLines(placement.width, placement.height);
+        int labelSp = style.labelSizeSp == LABEL_SIZE_AUTO
+                ? autoLabelSp(placement.width, placement.height) : style.labelSizeSp;
         float fontScale = Math.max(1f, context.getResources().getConfiguration().fontScale);
-        int labelLineDp = (int) Math.ceil(style.labelSizeSp * fontScale * 1.35f) + 2;
-        int labelGapDp = 4;
-        int labelReserveDp = style.showLabel ? labelLineDp * maxLines + labelGapDp : 0;
-        int maxIconW = Math.max(24, placement.width - padDp * 2);
-        int maxIconH = Math.max(24, placement.height - padDp * 2 - labelReserveDp);
-        int fitDp = Math.max(24, Math.min(maxIconW, maxIconH));
-        int iconDp = style.iconSizeDp == ICON_SIZE_AUTO
-                ? Math.min(MAX_ICON_DP, fitDp)
-                : Math.min(style.iconSizeDp, fitDp);
+        int labelGapDp = labelGapDp(tileMin);
+        int iconDp = computeIconDp(placement.width, placement.height, padDp, style.showLabel,
+                labelSp, maxLines, labelGapDp, fontScale, style.iconSizeDp);
 
         Drawable customDrawable = loadCustomIcon(context, prefs, placement.id);
+        Drawable iconDrawable = cloneDrawable(customDrawable != null ? customDrawable : target.icon);
         ImageView iconView = new ImageView(context);
-        iconView.setImageDrawable(customDrawable != null ? customDrawable : target.icon);
-        iconView.setScaleType(customDrawable != null || style.shape != SHAPE_ORIGINAL
-                ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+        iconView.setImageDrawable(iconDrawable);
+        iconView.setScaleType(resolveScaleType(iconDrawable, customDrawable != null || style.shape != SHAPE_ORIGINAL));
         if (!target.available) iconView.setAlpha(0.45f);
         applyIconShape(iconView, style.shape);
         tile.addView(iconView, new LinearLayout.LayoutParams(Ui.dp(context, iconDp), Ui.dp(context, iconDp)));
@@ -240,7 +246,7 @@ final class DesktopShortcuts {
         if (style.showLabel) {
             TextView label = new TextView(context);
             label.setText(title);
-            label.setTextSize(style.labelSizeSp);
+            label.setTextSize(labelSp);
             label.setIncludeFontPadding(false);
             label.setGravity(Gravity.CENTER);
             label.setMaxLines(maxLines);
@@ -258,6 +264,57 @@ final class DesktopShortcuts {
             lp.topMargin = Ui.dp(context, labelGapDp);
             tile.addView(label, lp);
         }
+    }
+
+    static int paddingDp(int tileMinDp, boolean cardEnabled) {
+        return cardEnabled
+                ? Math.max(8, Math.min(18, tileMinDp / 14))
+                : Math.max(4, Math.min(12, tileMinDp / 24));
+    }
+
+    static int labelGapDp(int tileMinDp) {
+        return Math.max(4, Math.min(12, tileMinDp / 28));
+    }
+
+    static int labelMaxLines(int widthDp, int heightDp) {
+        return heightDp > widthDp ? 2 : 1;
+    }
+
+    static int autoLabelSp(int widthDp, int heightDp) {
+        int basis = Math.min(widthDp, heightDp);
+        return Math.max(12, Math.round(basis * 0.07f + 6f));
+    }
+
+    static int computeIconDp(int widthDp, int heightDp, int padDp, boolean showLabel, int labelSp,
+                             int maxLines, int labelGapDp, float fontScale, int iconSizeDp) {
+        int labelLineDp = (int) Math.ceil(labelSp * fontScale * 1.35f) + 2;
+        int labelReserveDp = showLabel ? labelLineDp * maxLines + labelGapDp : 0;
+        int maxIconW = Math.max(24, widthDp - padDp * 2);
+        int maxIconH = Math.max(24, heightDp - padDp * 2 - labelReserveDp);
+        int fitDp = Math.max(24, Math.min(maxIconW, maxIconH));
+        return iconSizeDp == ICON_SIZE_AUTO ? fitDp : Math.min(iconSizeDp, fitDp);
+    }
+
+    /**
+     * Square icons use FIT_XY so AdaptiveIconDrawable and VectorDrawable receive exact view bounds
+     * and rasterize natively at any enlarged tile size instead of upscaling a small intrinsic bitmap.
+     */
+    private static ImageView.ScaleType resolveScaleType(Drawable drawable, boolean cropNonSquare) {
+        if (drawable != null) {
+            int w = drawable.getIntrinsicWidth();
+            int h = drawable.getIntrinsicHeight();
+            if (w <= 0 || h <= 0 || w == h) return ImageView.ScaleType.FIT_XY;
+        }
+        return cropNonSquare ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER;
+    }
+
+    static Drawable cloneDrawable(Drawable source) {
+        if (source == null) return null;
+        Drawable.ConstantState state = source.getConstantState();
+        Drawable copy = state != null ? state.newDrawable() : source;
+        copy = copy.mutate();
+        copy.setFilterBitmap(true);
+        return copy;
     }
 
     static void applyIconShape(ImageView view, int shape) {
@@ -308,7 +365,8 @@ final class DesktopShortcuts {
             PackageManager pm = context.getPackageManager();
             try {
                 ActivityInfo info = pm.getActivityInfo(component, 0);
-                return new ResolvedTarget(String.valueOf(info.loadLabel(pm)), info.loadIcon(pm), true);
+                return new ResolvedTarget(String.valueOf(info.loadLabel(pm)),
+                        HomeActivity.loadHighResIcon(context, pm, info), true);
             } catch (PackageManager.NameNotFoundException ignored) {
             }
             return new ResolvedTarget(component.getPackageName(), context.getDrawable(R.drawable.ic_apps), false);

@@ -27,9 +27,11 @@ import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
@@ -1139,13 +1141,34 @@ public final class HomeActivity extends Activity {
             if (info.activityInfo == null || !info.activityInfo.exported) continue;
             ComponentName component = new ComponentName(info.activityInfo.packageName, info.activityInfo.name);
             if (component.getPackageName().equals(context.getPackageName())) continue;
-            loaded.add(new AppEntry(component, info.loadLabel(pm).toString(), info.loadIcon(pm)));
+            loaded.add(new AppEntry(component, info.loadLabel(pm).toString(),
+                    loadHighResIcon(context, pm, info.activityInfo)));
         }
         loaded.add(new AppEntry(new ComponentName(context, CarPlayLaunchActivity.class),
                 context.getString(R.string.carplay_shortcut_name), context.getDrawable(R.drawable.ic_carplay)));
         Collator collator = Collator.getInstance(Locale.getDefault());
         Collections.sort(loaded, (a, b) -> collator.compare(a.label, b.label));
         return Collections.unmodifiableList(loaded);
+    }
+
+    /**
+     * Loads the launcher icon at xxxhdpi density so enlarged desktop shortcuts do not stretch
+     * 48×48 mdpi bitmaps on the 160 dpi head unit.
+     */
+    static Drawable loadHighResIcon(Context context, PackageManager pm, ActivityInfo info) {
+        int iconRes = info.getIconResource();
+        if (iconRes != 0) {
+            try {
+                Context pkgContext = context.createPackageContext(info.packageName, 0);
+                Configuration config = new Configuration(pkgContext.getResources().getConfiguration());
+                config.densityDpi = Math.max(config.densityDpi, DisplayMetrics.DENSITY_XXXHIGH);
+                Resources hiRes = pkgContext.createConfigurationContext(config).getResources();
+                Drawable drawable = hiRes.getDrawable(iconRes, null);
+                if (drawable != null) return drawable;
+            } catch (PackageManager.NameNotFoundException | Resources.NotFoundException | SecurityException ignored) {
+            }
+        }
+        return info.loadIcon(pm);
     }
 
     private AppEntry findApp(String flattened) {
@@ -2771,8 +2794,8 @@ public final class HomeActivity extends Activity {
     private void addShortcutWidget(String component) {
         WidgetGrid grid = widgetGrid();
         if (grid == null) return;
-        int columns = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
-        int rows = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
+        int columns = grid.initialSpan(2 * WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
+        int rows = grid.initialSpan(2 * WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
         // Prefer placing below the top edit bar so a newly added shortcut is immediately visible.
         int wantedY = editingWidgets && grid.height > WIDGET_SIZE_UNIT_DP * 2 ? WIDGET_SIZE_UNIT_DP : 0;
         Point slot = findGridSlot(grid, 0, wantedY, columns, rows, onPage(widgets, currentPage));
@@ -2814,8 +2837,8 @@ public final class HomeActivity extends Activity {
             clearShortcutDropOutline();
             return false;
         }
-        int columns = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
-        int rows = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
+        int columns = grid.initialSpan(2 * WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
+        int rows = grid.initialSpan(2 * WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
         if (action == DragEvent.ACTION_DRAG_LOCATION) {
             int edge = event.getX() < dp(PAGE_EDGE_DP) ? -1
                     : event.getX() > desktop.getWidth() - dp(PAGE_EDGE_DP) ? 1 : 0;
@@ -3080,6 +3103,7 @@ public final class HomeActivity extends Activity {
             boolean clockWidget = isBuiltIn(placement.id, CLOCK_WIDGET_ID);
             boolean connectivityWidget = isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID);
             boolean infoWidget = isBuiltIn(placement.id, INFO_WIDGET_ID);
+            boolean shortcutWidget = isBuiltIn(placement.id, SHORTCUT_WIDGET_ID);
             int availableWidth = grid.width;
             int availableHeight = grid.height;
             Point padding = info == null ? new Point(0, 0) : widgetPaddingDp(info);
@@ -3088,10 +3112,11 @@ public final class HomeActivity extends Activity {
             if (placement.width == 0 || placement.height == 0) {
                 placement.width = Math.min(availableWidth, clockWidget ? 4 * WIDGET_SIZE_UNIT_DP
                         : (connectivityWidget || infoWidget) ? 4 * WIDGET_SIZE_UNIT_DP
-                        : isBuiltIn(placement.id, SHORTCUT_WIDGET_ID) ? WIDGET_SIZE_UNIT_DP
+                        : shortcutWidget ? 2 * WIDGET_SIZE_UNIT_DP
                         : info == null ? 3 * WIDGET_SIZE_UNIT_DP
                         : pxToDp(Math.max(info.minWidth, info.minResizeWidth)) + padding.x);
-                placement.height = Math.min(availableHeight, (clockWidget || infoWidget) ? 2 * WIDGET_SIZE_UNIT_DP
+                placement.height = Math.min(availableHeight, (clockWidget || infoWidget || shortcutWidget)
+                        ? 2 * WIDGET_SIZE_UNIT_DP
                         : info == null ? WIDGET_SIZE_UNIT_DP
                         : pxToDp(Math.max(info.minHeight, info.minResizeHeight)) + padding.y);
                 placement.width = grid.initialSpan(placement.width, grid.cellWidth, grid.columns) * grid.cellWidth;

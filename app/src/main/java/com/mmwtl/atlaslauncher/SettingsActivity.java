@@ -444,9 +444,12 @@ public final class SettingsActivity extends ScaledActivity {
                 HomeActivity.multiplePagesEnabled(this), () -> { });
 
         LinearLayout shortcuts = card(page, "Ярлыки на рабочем столе",
-                "Общий вид ярлыков приложений, добавленных прямо на рабочий стол. Для любого ярлыка "
-                        + "можно задать индивидуальный стиль, свою иконку и подпись через ⚙ в режиме редактирования.");
-        addShortcutStyleControls(shortcuts, 0, () -> { });
+                "Форма значков и подписи ярлыков. Размер иконки и текста подстраивается под ячейку; "
+                        + "индивидуальный вид можно задать через ⚙ ярлыка в режиме редактирования.");
+        shortcuts.addView(label("Форма иконки"));
+        choice(shortcuts, DesktopShortcuts.ICON_SHAPE, new String[]{"Оригинал", "Скруглённая", "Круг", "Квадрат"},
+                DesktopShortcuts.SHAPE_ROUNDED, () -> { });
+        toggle(shortcuts, "Показывать подписи ярлыков", DesktopShortcuts.SHOW_LABEL, true, () -> { });
 
         LinearLayout edit = card(page, "Вход в редактирование",
                 "Сколько держать палец на рабочем столе, доке или виджете, чтобы начать перемещать и настраивать "
@@ -1566,14 +1569,14 @@ public final class SettingsActivity extends ScaledActivity {
     private void buildShortcutPage(LinearLayout content) {
         LinearLayout preview = card(content, "Предпросмотр",
                 "Ярлык размещается прямо на сетке рабочего стола без сторонних виджетов.");
-        HomeActivity.WidgetPlacement sample = new HomeActivity.WidgetPlacement(widgetId, 0, 0,
-                HomeActivity.WIDGET_SIZE_UNIT_DP + 32, HomeActivity.WIDGET_SIZE_UNIT_DP + 32);
+        int previewDp = 144;
+        HomeActivity.WidgetPlacement sample = new HomeActivity.WidgetPlacement(widgetId, 0, 0, previewDp, previewDp);
         sample.component = shortcutComponent;
         FrameLayout previewBox = new FrameLayout(this);
         previewBox.setBackground(Ui.rounded(Ui.SURFACE_RAISED, dp(16)));
         View tile = DesktopShortcuts.createView(this, sample, apps(), null);
-        previewBox.addView(tile, new FrameLayout.LayoutParams(dp(128), dp(128), Gravity.CENTER));
-        preview.addView(previewBox, margin(12, dp(148)));
+        previewBox.addView(tile, new FrameLayout.LayoutParams(dp(previewDp), dp(previewDp), Gravity.CENTER));
+        preview.addView(previewBox, margin(12, dp(previewDp + 24)));
 
         Button clearIconBtn = Ui.button(this, "Вернуть стандартную иконку");
         Runnable refresh = () -> {
@@ -1623,7 +1626,8 @@ public final class SettingsActivity extends ScaledActivity {
         targetCard.addView(clearIconBtn, margin(10, -2));
 
         LinearLayout styleCard = card(content, "Вид иконки",
-                "По умолчанию ярлык следует общему стилю со вкладки «Рабочий стол».");
+                "По умолчанию ярлык следует общим настройкам формы и подписей со вкладки «Рабочий стол», "
+                        + "а размер иконки и текста подстраивается под ячейку.");
         LinearLayout ownControls = column();
         boolean own = prefs.getBoolean(DesktopShortcuts.perKey(DesktopShortcuts.OWN_STYLE, widgetId), false);
         toggle(styleCard, "Индивидуальный стиль для этого ярлыка", own, checked -> {
@@ -1648,19 +1652,19 @@ public final class SettingsActivity extends ScaledActivity {
     }
 
     private void addShortcutStyleControls(LinearLayout parent, int targetWidgetId, Runnable changed) {
-        String kSize = targetWidgetId == 0 ? DesktopShortcuts.ICON_SIZE : DesktopShortcuts.perKey(DesktopShortcuts.ICON_SIZE, targetWidgetId);
-        String kShape = targetWidgetId == 0 ? DesktopShortcuts.ICON_SHAPE : DesktopShortcuts.perKey(DesktopShortcuts.ICON_SHAPE, targetWidgetId);
-        String kShowLabel = targetWidgetId == 0 ? DesktopShortcuts.SHOW_LABEL : DesktopShortcuts.perKey(DesktopShortcuts.SHOW_LABEL, targetWidgetId);
-        String kLabelSize = targetWidgetId == 0 ? DesktopShortcuts.LABEL_SIZE : DesktopShortcuts.perKey(DesktopShortcuts.LABEL_SIZE, targetWidgetId);
-        String kLabelShadow = targetWidgetId == 0 ? DesktopShortcuts.LABEL_SHADOW : DesktopShortcuts.perKey(DesktopShortcuts.LABEL_SHADOW, targetWidgetId);
-        String kCard = targetWidgetId == 0 ? DesktopShortcuts.CARD_ENABLED : DesktopShortcuts.perKey(DesktopShortcuts.CARD_ENABLED, targetWidgetId);
-        String kOpacity = targetWidgetId == 0 ? DesktopShortcuts.CARD_OPACITY : DesktopShortcuts.perKey(DesktopShortcuts.CARD_OPACITY, targetWidgetId);
+        String kSize = DesktopShortcuts.perKey(DesktopShortcuts.ICON_SIZE, targetWidgetId);
+        String kShape = DesktopShortcuts.perKey(DesktopShortcuts.ICON_SHAPE, targetWidgetId);
+        String kShowLabel = DesktopShortcuts.perKey(DesktopShortcuts.SHOW_LABEL, targetWidgetId);
+        String kLabelSize = DesktopShortcuts.perKey(DesktopShortcuts.LABEL_SIZE, targetWidgetId);
+        String kLabelShadow = DesktopShortcuts.perKey(DesktopShortcuts.LABEL_SHADOW, targetWidgetId);
+        String kCard = DesktopShortcuts.perKey(DesktopShortcuts.CARD_ENABLED, targetWidgetId);
+        String kOpacity = DesktopShortcuts.perKey(DesktopShortcuts.CARD_OPACITY, targetWidgetId);
 
         parent.addView(label("Форма иконки"));
         choice(parent, kShape, new String[]{"Оригинал", "Скруглённая", "Круг", "Квадрат"},
                 DesktopShortcuts.SHAPE_ROUNDED, changed);
 
-        int savedSize = prefs.getInt(kSize, DesktopShortcuts.DEFAULT_ICON_DP);
+        int savedSize = prefs.getInt(kSize, DesktopShortcuts.ICON_SIZE_AUTO);
         LinearLayout manualSizeBox = column();
         LinearLayout sizeHead = new LinearLayout(this);
         sizeHead.addView(Ui.text(this, "Размер иконки", 14, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1));
@@ -1694,21 +1698,32 @@ public final class SettingsActivity extends ScaledActivity {
         manualSizeBox.setVisibility(savedSize == DesktopShortcuts.ICON_SIZE_AUTO ? View.GONE : View.VISIBLE);
         parent.addView(manualSizeBox);
 
-        toggle(parent, "Подложка в теме лаунчера", kCard, false, changed);
-        opacitySlider(parent, kOpacity, changed);
+        LinearLayout cardOpacityBox = column();
+        opacitySlider(cardOpacityBox, kOpacity, changed);
+        boolean savedCard = prefs.getBoolean(kCard, false);
+        toggle(parent, "Подложка в теме лаунчера", savedCard, enabled -> {
+            prefs.edit().putBoolean(kCard, enabled).apply();
+            cardOpacityBox.setVisibility(enabled ? View.VISIBLE : View.GONE);
+            changed.run();
+        });
+        cardOpacityBox.setVisibility(savedCard ? View.VISIBLE : View.GONE);
+        parent.addView(cardOpacityBox);
 
         toggle(parent, "Показывать подпись", kShowLabel, true, changed);
         toggle(parent, "Тень подписи на обоях", kLabelShadow, true, changed);
+
+        int savedLbl = prefs.getInt(kLabelSize, DesktopShortcuts.LABEL_SIZE_AUTO);
+        LinearLayout manualLblBox = column();
         LinearLayout lblHead = new LinearLayout(this);
         lblHead.addView(Ui.text(this, "Размер подписи", 14, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1));
-        int savedLbl = Math.max(DesktopShortcuts.MIN_LABEL_SP, Math.min(DesktopShortcuts.MAX_LABEL_SP,
-                prefs.getInt(kLabelSize, DesktopShortcuts.DEFAULT_LABEL_SP)));
-        TextView lblVal = Ui.text(this, savedLbl + " sp", 14, Ui.TEXT_SECONDARY);
+        int sliderSp = savedLbl == DesktopShortcuts.LABEL_SIZE_AUTO ? DesktopShortcuts.DEFAULT_LABEL_SP
+                : Math.max(DesktopShortcuts.MIN_LABEL_SP, Math.min(DesktopShortcuts.MAX_LABEL_SP, savedLbl));
+        TextView lblVal = Ui.text(this, sliderSp + " sp", 14, Ui.TEXT_SECONDARY);
         lblHead.addView(lblVal);
-        parent.addView(lblHead, margin(10, -2));
+        manualLblBox.addView(lblHead, margin(10, -2));
         SeekBar lblSlider = new SeekBar(this);
         lblSlider.setMax(DesktopShortcuts.MAX_LABEL_SP - DesktopShortcuts.MIN_LABEL_SP);
-        lblSlider.setProgress(savedLbl - DesktopShortcuts.MIN_LABEL_SP);
+        lblSlider.setProgress(sliderSp - DesktopShortcuts.MIN_LABEL_SP);
         lblSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
                 int spVal = DesktopShortcuts.MIN_LABEL_SP + progress;
@@ -1720,7 +1735,16 @@ public final class SettingsActivity extends ScaledActivity {
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        parent.addView(lblSlider, margin(4, -2));
+        manualLblBox.addView(lblSlider, margin(4, -2));
+        toggle(parent, "Размер подписи по размеру ячейки", savedLbl == DesktopShortcuts.LABEL_SIZE_AUTO, auto -> {
+            int nextSp = auto ? DesktopShortcuts.LABEL_SIZE_AUTO
+                    : DesktopShortcuts.MIN_LABEL_SP + lblSlider.getProgress();
+            prefs.edit().putInt(kLabelSize, nextSp).apply();
+            manualLblBox.setVisibility(auto ? View.GONE : View.VISIBLE);
+            changed.run();
+        });
+        manualLblBox.setVisibility(savedLbl == DesktopShortcuts.LABEL_SIZE_AUTO ? View.GONE : View.VISIBLE);
+        parent.addView(manualLblBox);
     }
 
     private void buildInfoPage(LinearLayout content) {

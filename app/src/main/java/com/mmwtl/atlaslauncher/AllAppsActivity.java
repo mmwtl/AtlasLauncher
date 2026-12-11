@@ -338,7 +338,7 @@ public final class AllAppsActivity extends Activity {
                 null, Ui.rounded(Color.WHITE, Ui.dp(context, 20))));
 
         ImageView icon = new ImageView(context);
-        icon.setImageDrawable(app.icon);
+        icon.setImageDrawable(DesktopShortcuts.cloneDrawable(app.icon));
         icon.setScaleType(iconShape != DesktopShortcuts.SHAPE_ORIGINAL
                 ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
         DesktopShortcuts.applyIconShape(icon, iconShape);
