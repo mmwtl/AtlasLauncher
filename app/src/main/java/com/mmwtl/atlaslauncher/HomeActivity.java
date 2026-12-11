@@ -2794,8 +2794,8 @@ public final class HomeActivity extends Activity {
     private void addShortcutWidget(String component) {
         WidgetGrid grid = widgetGrid();
         if (grid == null) return;
-        int columns = grid.initialSpan(2 * WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
-        int rows = grid.initialSpan(2 * WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
+        int columns = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
+        int rows = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
         // Prefer placing below the top edit bar so a newly added shortcut is immediately visible.
         int wantedY = editingWidgets && grid.height > WIDGET_SIZE_UNIT_DP * 2 ? WIDGET_SIZE_UNIT_DP : 0;
         Point slot = findGridSlot(grid, 0, wantedY, columns, rows, onPage(widgets, currentPage));
@@ -2837,8 +2837,8 @@ public final class HomeActivity extends Activity {
             clearShortcutDropOutline();
             return false;
         }
-        int columns = grid.initialSpan(2 * WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
-        int rows = grid.initialSpan(2 * WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
+        int columns = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
+        int rows = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
         if (action == DragEvent.ACTION_DRAG_LOCATION) {
             int edge = event.getX() < dp(PAGE_EDGE_DP) ? -1
                     : event.getX() > desktop.getWidth() - dp(PAGE_EDGE_DP) ? 1 : 0;
@@ -3103,7 +3103,6 @@ public final class HomeActivity extends Activity {
             boolean clockWidget = isBuiltIn(placement.id, CLOCK_WIDGET_ID);
             boolean connectivityWidget = isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID);
             boolean infoWidget = isBuiltIn(placement.id, INFO_WIDGET_ID);
-            boolean shortcutWidget = isBuiltIn(placement.id, SHORTCUT_WIDGET_ID);
             int availableWidth = grid.width;
             int availableHeight = grid.height;
             Point padding = info == null ? new Point(0, 0) : widgetPaddingDp(info);
@@ -3112,11 +3111,10 @@ public final class HomeActivity extends Activity {
             if (placement.width == 0 || placement.height == 0) {
                 placement.width = Math.min(availableWidth, clockWidget ? 4 * WIDGET_SIZE_UNIT_DP
                         : (connectivityWidget || infoWidget) ? 4 * WIDGET_SIZE_UNIT_DP
-                        : shortcutWidget ? 2 * WIDGET_SIZE_UNIT_DP
+                        : isBuiltIn(placement.id, SHORTCUT_WIDGET_ID) ? WIDGET_SIZE_UNIT_DP
                         : info == null ? 3 * WIDGET_SIZE_UNIT_DP
                         : pxToDp(Math.max(info.minWidth, info.minResizeWidth)) + padding.x);
-                placement.height = Math.min(availableHeight, (clockWidget || infoWidget || shortcutWidget)
-                        ? 2 * WIDGET_SIZE_UNIT_DP
+                placement.height = Math.min(availableHeight, (clockWidget || infoWidget) ? 2 * WIDGET_SIZE_UNIT_DP
                         : info == null ? WIDGET_SIZE_UNIT_DP
                         : pxToDp(Math.max(info.minHeight, info.minResizeHeight)) + padding.y);
                 placement.width = grid.initialSpan(placement.width, grid.cellWidth, grid.columns) * grid.cellWidth;
