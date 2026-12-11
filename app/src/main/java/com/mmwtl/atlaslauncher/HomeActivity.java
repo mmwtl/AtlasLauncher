@@ -235,6 +235,7 @@ public final class HomeActivity extends Activity {
     static final String HIDE_BY_DOUBLE_TAP = "hide_widgets_double_tap";
     static final String HIDE_BY_PANEL_HOME = "hide_widgets_panel_home";
     static final String MULTIPLE_PAGES = "multiple_desktop_pages";
+    static final String STACK_INDICATORS = "stack_indicators";
     static final String WIDGETS_HIDDEN = "widgets_hidden";
     private static final long PAGE_SNAP_MS = 250;
     // A widget dragged this close to the side of the grid moves to the next page after a pause.
@@ -479,6 +480,9 @@ public final class HomeActivity extends Activity {
             case MULTIPLE_PAGES:
                 currentPage = 0;
                 scheduleShowWidgets();
+                break;
+            case STACK_INDICATORS:
+                if (!editingWidgets) scheduleShowWidgets();
                 break;
             case CLIMATE_PANEL_HIDDEN:
                 applyClimatePanel();
@@ -3392,41 +3396,51 @@ public final class HomeActivity extends Activity {
                     .setInterpolator(interpolator)
                     .withEndAction(null)
                     .start();
-            dots.get(previous).animate().alpha(0.45f).scaleX(1f).scaleY(1f).setDuration(180).start();
-            dots.get(next).animate().alpha(1f).scaleX(1.35f).scaleY(1.35f).setDuration(180).start();
+            if (!dots.isEmpty()) {
+                dots.get(previous).animate().alpha(0.45f).scaleX(1f).scaleY(1f).setDuration(180).start();
+                dots.get(next).animate().alpha(1f).scaleX(1.35f).scaleY(1.35f).setDuration(180).start();
+            }
             WidgetPlacement nextWidget = visible.get(next);
             selectStackWidget(members, nextWidget);
             if (onActiveChanged != null) onActiveChanged.accept(nextWidget);
         });
         stackRef[0] = stack;
         stack.setClipChildren(true);
-        LinearLayout indicator = new LinearLayout(this);
-        indicator.setOrientation(LinearLayout.VERTICAL);
-        indicator.setPadding(dp(3), dp(3), dp(3), dp(3));
-        indicator.setBackground(round(0x77000000, Color.TRANSPARENT, 6));
-        indicator.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        boolean showIndicator = editingWidgets
+                || getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(STACK_INDICATORS, true);
+        LinearLayout indicator = showIndicator ? new LinearLayout(this) : null;
+        if (indicator != null) {
+            indicator.setOrientation(LinearLayout.VERTICAL);
+            indicator.setPadding(dp(3), dp(3), dp(3), dp(3));
+            indicator.setBackground(round(0x77000000, Color.TRANSPARENT, 6));
+            indicator.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
         for (int i = 0; i < visible.size(); i++) {
             WidgetPlacement widget = visible.get(i);
             View card = createWidgetContainer(widget, available.get(widget));
             card.setVisibility(i == selected[0] ? View.VISIBLE : View.GONE);
             stack.addView(card, new FrameLayout.LayoutParams(-1, -1));
             cards.add(card);
-            View dot = new View(this);
-            dot.setBackground(round(Color.WHITE, Color.TRANSPARENT, 2));
-            boolean isActive = i == selected[0];
-            dot.setAlpha(isActive ? 1f : 0.45f);
-            if (isActive) {
-                dot.setScaleX(1.35f);
-                dot.setScaleY(1.35f);
+            if (indicator != null) {
+                View dot = new View(this);
+                dot.setBackground(round(Color.WHITE, Color.TRANSPARENT, 2));
+                boolean isActive = i == selected[0];
+                dot.setAlpha(isActive ? 1f : 0.45f);
+                if (isActive) {
+                    dot.setScaleX(1.35f);
+                    dot.setScaleY(1.35f);
+                }
+                LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(4), dp(4));
+                dotParams.setMargins(0, dp(2), 0, dp(2));
+                indicator.addView(dot, dotParams);
+                dots.add(dot);
             }
-            LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(4), dp(4));
-            dotParams.setMargins(0, dp(2), 0, dp(2));
-            indicator.addView(dot, dotParams);
-            dots.add(dot);
         }
-        FrameLayout.LayoutParams indicatorParams = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
-        indicatorParams.setMarginEnd(dp(6));
-        stack.addView(indicator, indicatorParams);
+        if (indicator != null) {
+            FrameLayout.LayoutParams indicatorParams = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
+            indicatorParams.setMarginEnd(dp(6));
+            stack.addView(indicator, indicatorParams);
+        }
         return stack;
     }
 

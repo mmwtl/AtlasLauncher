@@ -451,6 +451,11 @@ public final class SettingsActivity extends ScaledActivity {
                 DesktopShortcuts.SHAPE_ROUNDED, () -> { });
         toggle(shortcuts, "Показывать подписи ярлыков", DesktopShortcuts.SHOW_LABEL, true, () -> { });
 
+        LinearLayout stacks = card(page, "Стаки виджетов",
+                "Точки сбоку виджета показывают, какой элемент стака сейчас открыт. "
+                        + "В режиме редактирования индикатор виден всегда.");
+        toggle(stacks, "Показывать индикатор на рабочем столе", HomeActivity.STACK_INDICATORS, true, () -> { });
+
         LinearLayout edit = card(page, "Вход в редактирование",
                 "Сколько держать палец на рабочем столе, доке или виджете, чтобы начать перемещать и настраивать "
                         + "виджеты. Долгое удержание защищает от случайного входа в редактирование.");
