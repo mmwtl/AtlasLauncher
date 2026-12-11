@@ -503,7 +503,7 @@ public final class SettingsActivity extends ScaledActivity {
         bottom.addView(bottomSlider, margin(4, -2));
 
         LinearLayout drawer = card(page, "Все приложения",
-                "Что открывают кнопка «Все приложения» в доке и такая же кнопка на панели климата.");
+                "Что открывают кнопка «Все приложения» в доке, свайп вверх на рабочем столе и кнопка на панели климата.");
         Button action = action(drawer, "", () -> { });
         Runnable refreshAction = () -> action.setText("Открывать: "
                 + drawerActionLabel(prefs.getString(HomeActivity.DRAWER_ACTIVITY, "")));
@@ -512,6 +512,10 @@ public final class SettingsActivity extends ScaledActivity {
     }
 
     private void buildGesturesTab(LinearLayout page) {
+        LinearLayout desktopGestures = card(page, "Жесты рабочего стола",
+                "Работают на рабочем столе без разрешения «Поверх других приложений».");
+        toggle(desktopGestures, "Все приложения свайпом вверх", HomeActivity.SWIPE_UP_ALL_APPS, true, () -> { });
+
         LinearLayout gestures = card(page, "Жесты",
                 "Работают поверх любых приложений. Жест начинается между верхней и климатической панелями. "
                         + "Касания в этой области проходят через AtlasLauncher, а не через штатную службу жестов.");

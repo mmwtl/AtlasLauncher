@@ -24,6 +24,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AbsListView;
 import android.widget.BaseAdapter;
@@ -49,6 +50,7 @@ import java.util.function.Consumer;
 public final class AllAppsActivity extends Activity {
     static final int ICON_DP = 76;
     static final String SHORTCUT_DRAG_MIME = "application/vnd.atlaslauncher.shortcut";
+    static final String EXTRA_FROM_PULL_UP = "from_pull_up";
     static HomeActivity.AppEntry draggedShortcut;
     private boolean draggingShortcut;
     // Read by the climate panel service on the main thread.
@@ -62,8 +64,12 @@ public final class AllAppsActivity extends Activity {
     private TextView emptyView;
 
     /** Opens the "All apps" activity chosen in AtlasLauncher settings, or toggles the built-in catalog. */
-    @SuppressWarnings("deprecation")
     static void open(Context context) {
+        open(context, false);
+    }
+
+    @SuppressWarnings("deprecation")
+    static void open(Context context, boolean fromPullUp) {
         // The gesture service runs in its own process; MULTI_PROCESS rereads the file HOME changed.
         String target = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_MULTI_PROCESS)
                 .getString(HomeActivity.DRAWER_ACTIVITY, "");
@@ -81,7 +87,12 @@ public final class AllAppsActivity extends Activity {
                 Toast.makeText(context, "Выбранная Activity недоступна. Открыт встроенный каталог.", Toast.LENGTH_LONG).show();
             }
         }
-        context.startActivity(new Intent(context, AllAppsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), options);
+        Intent intent = new Intent(context, AllAppsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (fromPullUp) intent.putExtra(EXTRA_FROM_PULL_UP, true);
+        context.startActivity(intent, options);
+        if (fromPullUp && context instanceof Activity) {
+            ((Activity) context).overridePendingTransition(0, 0);
+        }
     }
 
     @Override protected void attachBaseContext(Context base) {
@@ -151,6 +162,20 @@ public final class AllAppsActivity extends Activity {
 
         setContentView(content);
         styleOverlayWindow(getWindow(), this);
+        boolean fromPullUp = getIntent().getBooleanExtra(EXTRA_FROM_PULL_UP, false);
+        if (fromPullUp && getWindow() != null) {
+            getWindow().setWindowAnimations(R.style.Animation_AtlasLauncher_AllApps_FromPull);
+        }
+        if (fromPullUp && state == null) {
+            listHost.setAlpha(0f);
+            listHost.setTranslationY(dp(18));
+            listHost.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(140)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+        }
 
         // HOME keeps the loaded list; the process may also have been started by a service before HOME loaded it.
         if (HomeActivity.loadedApps != null) {
@@ -363,16 +388,22 @@ public final class AllAppsActivity extends Activity {
         return view;
     }
 
+    static int overlayWidth(Context context) {
+        return Math.min(context.getResources().getDisplayMetrics().widthPixels - Ui.dp(context, 32),
+                Ui.dp(context, 1120));
+    }
+
+    static int overlayHeight(Context context) {
+        return Math.min(context.getResources().getDisplayMetrics().heightPixels - Ui.dp(context, 64),
+                Ui.dp(context, 1360));
+    }
+
     static void styleOverlayWindow(Window window, Context context) {
         if (window == null) return;
         window.setBackgroundDrawableResource(android.R.color.transparent);
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.setDimAmount(0.44f);
-        int width = Math.min(context.getResources().getDisplayMetrics().widthPixels - Ui.dp(context, 32),
-                Ui.dp(context, 1120));
-        int height = Math.min(context.getResources().getDisplayMetrics().heightPixels - Ui.dp(context, 64),
-                Ui.dp(context, 1360));
-        window.setLayout(width, height);
+        window.setLayout(overlayWidth(context), overlayHeight(context));
     }
 
     private static TextView label(Context context, String value, float sizeSp, int color, boolean bold) {

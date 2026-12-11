@@ -8,4 +8,10 @@
         <item name="android:statusBarColor">@color/atlas_background</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+
+    <!-- AllAppsActivity opened from the desktop pull-up: HOME already slid the sheet into place. -->
+    <style name="Animation.AtlasLauncher.AllApps.FromPull" parent="android:style/Animation">
+        <item name="android:windowEnterAnimation">@null</item>
+        <item name="android:windowExitAnimation">@anim/all_apps_exit</item>
+    </style>
 </resources>

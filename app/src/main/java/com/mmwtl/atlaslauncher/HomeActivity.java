@@ -234,10 +234,13 @@ public final class HomeActivity extends Activity {
     private static final long[] EDIT_DELAYS_MS = {0, 1000, 2000, 3000};
     static final String HIDE_BY_DOUBLE_TAP = "hide_widgets_double_tap";
     static final String HIDE_BY_PANEL_HOME = "hide_widgets_panel_home";
+    static final String SWIPE_UP_ALL_APPS = "swipe_up_all_apps";
     static final String MULTIPLE_PAGES = "multiple_desktop_pages";
     static final String STACK_INDICATORS = "stack_indicators";
     static final String WIDGETS_HIDDEN = "widgets_hidden";
     private static final long PAGE_SNAP_MS = 250;
+    private static final float DRAWER_PULL_DIM = 0.44f;
+    private static final long DRAWER_PULL_RESET_MS = 180;
     // A widget dragged this close to the side of the grid moves to the next page after a pause.
     private static final int PAGE_EDGE_DP = 56;
     private static final long PAGE_EDGE_DELAY_MS = 500;
@@ -283,7 +286,17 @@ public final class HomeActivity extends Activity {
     // The view the host made last: createView registers it before it fetches the widget's views.
     private AppWidgetHostView createdWidgetView;
     private Dialog widgetPicker;
+    private FrameLayout rootBackdrop;
     private FrameLayout desktopContent;
+    private FrameLayout drawerPullOverlay;
+    private View drawerPullScrim;
+    private FrameLayout drawerPullSheet;
+    private float drawerPullStartY;
+    private boolean drawerPullLaunching;
+    private int drawerPullToken;
+    private final Runnable drawerPullCleanup = () -> {
+        if (drawerPullLaunching && !AllAppsActivity.shown) resetDrawerPull(true);
+    };
     private boolean standaloneClimateDock;
     private int desktopStatusBarInset;
     private FrameLayout widgetRow;
@@ -798,6 +811,7 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        resetDrawerPull(false);
         applyClimatePanel();
         // Home returns to a clean desktop, like the stock launcher; the settings above HOME close with its task.
         boolean onMainPage = currentPage == 0;
@@ -821,7 +835,15 @@ public final class HomeActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) applyClimatePanel();
+        if (hasFocus) {
+            applyClimatePanel();
+            if (!drawerPullLaunching) restorePageLayer(true);
+        } else if (drawerPullLaunching && drawerPullOverlay != null) {
+            // The All Apps activity has taken focus over HOME; drop the preview overlay so its dim does not double.
+            drawerPullOverlay.removeCallbacks(drawerPullCleanup);
+            drawerPullOverlay.setVisibility(View.GONE);
+            drawerPullLaunching = false;
+        }
     }
 
     @Override public void onPause() {
@@ -831,6 +853,7 @@ public final class HomeActivity extends Activity {
     }
 
     @Override public void onStop() {
+        resetDrawerPull(false);
         if (sourceListPopup != null) sourceListPopup.dismiss();
         dismissShortcutActionPopup();
         widgetHost.stopListening();
@@ -894,7 +917,7 @@ public final class HomeActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) getWindow().setNavigationBarContrastEnforced(false);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-        FrameLayout backdrop = new FrameLayout(this);
+        FrameLayout backdrop = rootBackdrop = new FrameLayout(this);
         wallpaperView = new ImageView(this);
         wallpaperView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         videoWallpaper = new VideoWallpaperView(this, wallpaperLoader, () -> {
@@ -1678,6 +1701,7 @@ public final class HomeActivity extends Activity {
     }
 
     private void setEditingWidgets(boolean editing) {
+        if (editing) resetDrawerPull(false);
         editingWidgets = editing;
         if (!editing) {
             resizingShortcutId = 0;
@@ -4989,6 +5013,211 @@ public final class HomeActivity extends Activity {
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
     private int pxToDp(float value) { return Math.round(value / getResources().getDisplayMetrics().density); }
 
+    private boolean swipeUpAllAppsEnabled() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(SWIPE_UP_ALL_APPS, true);
+    }
+
+    private void beginDrawerPull() {
+        drawerPullToken++;
+        drawerPullLaunching = false;
+        if (drawerPullOverlay == null) {
+            drawerPullOverlay = new FrameLayout(this);
+            drawerPullOverlay.setVisibility(View.GONE);
+            drawerPullScrim = new View(this);
+            drawerPullScrim.setBackgroundColor(Color.BLACK);
+            drawerPullOverlay.addView(drawerPullScrim, new FrameLayout.LayoutParams(-1, -1));
+            drawerPullSheet = new FrameLayout(this);
+            drawerPullOverlay.addView(drawerPullSheet,
+                    new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.TOP));
+            rootBackdrop.addView(drawerPullOverlay, new FrameLayout.LayoutParams(-1, -1));
+        }
+        drawerPullOverlay.removeCallbacks(drawerPullCleanup);
+        drawerPullScrim.animate().cancel();
+        drawerPullSheet.animate().cancel();
+        if (pageLayer != null) pageLayer.animate().cancel();
+
+        int statusTop = desktopContent.getPaddingTop();
+        int navBottom = desktopContent.getPaddingBottom();
+        int rootHeight = rootBackdrop.getHeight();
+        int availableHeight = Math.max(dp(200), rootHeight - statusTop - navBottom);
+        int sheetWidth = AllAppsActivity.overlayWidth(this);
+        int sheetHeight = Math.min(availableHeight, AllAppsActivity.overlayHeight(this));
+        int sheetTop = statusTop + (availableHeight - sheetHeight) / 2;
+        FrameLayout.LayoutParams sheetParams = (FrameLayout.LayoutParams) drawerPullSheet.getLayoutParams();
+        sheetParams.width = sheetWidth;
+        sheetParams.height = sheetHeight;
+        sheetParams.topMargin = sheetTop;
+        drawerPullSheet.setLayoutParams(sheetParams);
+
+        AtlasTheme.Palette palette = AtlasTheme.palette(this);
+        drawerPullSheet.setBackground(AtlasTheme.panelDrawable(this, 30, palette));
+        drawerPullSheet.removeAllViews();
+
+        View handle = new View(this);
+        handle.setBackground(Ui.rounded(withAlpha(palette.textMuted, 110), dp(2)));
+        FrameLayout.LayoutParams handleParams = new FrameLayout.LayoutParams(dp(42), dp(4),
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        handleParams.topMargin = dp(7);
+        drawerPullSheet.addView(handle, handleParams);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(dp(22), dp(18), dp(22), dp(12));
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.addView(label("Все приложения", 22, palette.text, true), new LinearLayout.LayoutParams(0, -2, 1));
+        Button close = AllAppsActivity.createCloseButton(this, palette, "", () -> { });
+        close.setClickable(false);
+        close.setFocusable(false);
+        titleRow.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, dp(56));
+        titleParams.bottomMargin = dp(10);
+        header.addView(titleRow, titleParams);
+
+        LinearLayout searchStub = new LinearLayout(this);
+        searchStub.setOrientation(LinearLayout.HORIZONTAL);
+        searchStub.setGravity(Gravity.CENTER_VERTICAL);
+        searchStub.setBackground(AtlasTheme.inputDrawable(this, 18, palette));
+        searchStub.setPadding(dp(16), 0, dp(16), 0);
+        ImageView searchIcon = new ImageView(this);
+        searchIcon.setImageResource(R.drawable.ic_search);
+        searchIcon.setImageTintList(ColorStateList.valueOf(palette.textMuted));
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(20), dp(20));
+        iconParams.rightMargin = dp(12);
+        searchStub.addView(searchIcon, iconParams);
+        searchStub.addView(label("Поиск приложений", 16, palette.textMuted, false));
+        header.addView(searchStub, new LinearLayout.LayoutParams(-1, dp(54)));
+
+        drawerPullSheet.addView(header, new FrameLayout.LayoutParams(-1, -1));
+
+        // Start emerging from the bottom edge of the visible desktop (right above the climate panel).
+        int visibleBottom = desktopContent.getTop() + widgetRow.getBottom();
+        drawerPullStartY = Math.max(dp(120), visibleBottom - sheetTop);
+        drawerPullOverlay.setVisibility(View.VISIBLE);
+        drawerPullScrim.setAlpha(0f);
+        drawerPullSheet.setTranslationY(drawerPullStartY);
+        drawerPullSheet.setAlpha(0f);
+        if (pageLayer != null) {
+            pageLayer.setPivotX(pageLayer.getWidth() / 2f);
+            pageLayer.setPivotY(pageLayer.getHeight() / 2f);
+        }
+    }
+
+    private void updateDrawerPull(float drag) {
+        if (drawerPullOverlay == null) return;
+        float clamped = Math.max(0f, drag);
+        float travel = Math.max(dp(220), drawerPullStartY * 0.55f);
+        float progress = Math.min(1f, clamped / travel);
+        float sheetY = clamped <= drawerPullStartY
+                ? drawerPullStartY - clamped
+                : -Math.min(dp(18), (clamped - drawerPullStartY) * 0.15f);
+        drawerPullSheet.setTranslationY(sheetY);
+        drawerPullSheet.setAlpha(Math.min(1f, clamped / dp(28)));
+        drawerPullScrim.setAlpha(DRAWER_PULL_DIM * progress);
+        if (pageLayer != null) {
+            float scale = 1f - 0.04f * progress;
+            pageLayer.setScaleX(scale);
+            pageLayer.setScaleY(scale);
+            pageLayer.setTranslationY(-dp(28) * progress);
+            pageLayer.setAlpha(1f - 0.25f * progress);
+        }
+    }
+
+    private void cancelDrawerPull() {
+        if (drawerPullOverlay == null || drawerPullOverlay.getVisibility() != View.VISIBLE) return;
+        int token = ++drawerPullToken;
+        drawerPullLaunching = false;
+        drawerPullOverlay.removeCallbacks(drawerPullCleanup);
+        DecelerateInterpolator ease = new DecelerateInterpolator(1.8f);
+        drawerPullScrim.animate().cancel();
+        drawerPullScrim.animate().alpha(0f).setDuration(DRAWER_PULL_RESET_MS).setInterpolator(ease).start();
+        drawerPullSheet.animate().cancel();
+        drawerPullSheet.animate()
+                .translationY(drawerPullStartY)
+                .alpha(0f)
+                .setDuration(DRAWER_PULL_RESET_MS)
+                .setInterpolator(ease)
+                .withEndAction(() -> {
+                    if (token != drawerPullToken) return;
+                    drawerPullOverlay.setVisibility(View.GONE);
+                })
+                .start();
+        restorePageLayer(true);
+    }
+
+    private void completeDrawerPull(float velocityY) {
+        if (drawerPullOverlay == null) {
+            AllAppsActivity.open(this, true);
+            return;
+        }
+        int token = ++drawerPullToken;
+        drawerPullLaunching = true;
+        drawerPullOverlay.removeCallbacks(drawerPullCleanup);
+        float remaining = Math.max(0f, drawerPullSheet.getTranslationY());
+        float fraction = drawerPullStartY > 0f ? Math.min(1f, remaining / drawerPullStartY) : 0f;
+        float speedBoost = Math.min(0.45f, Math.max(0f, -velocityY) / dp(4000));
+        long duration = Math.max(90L, Math.round((80 + 140 * fraction) * (1f - speedBoost)));
+        DecelerateInterpolator ease = new DecelerateInterpolator(2f);
+        drawerPullScrim.animate().cancel();
+        drawerPullScrim.animate().alpha(DRAWER_PULL_DIM).setDuration(duration).setInterpolator(ease).start();
+        if (pageLayer != null) {
+            pageLayer.animate().cancel();
+            pageLayer.animate()
+                    .scaleX(0.96f)
+                    .scaleY(0.96f)
+                    .translationY(-dp(28))
+                    .alpha(0.75f)
+                    .setDuration(duration)
+                    .setInterpolator(ease)
+                    .start();
+        }
+        drawerPullSheet.animate().cancel();
+        drawerPullSheet.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(duration)
+                .setInterpolator(ease)
+                .withEndAction(() -> {
+                    if (token != drawerPullToken) return;
+                    AllAppsActivity.open(HomeActivity.this, true);
+                    drawerPullOverlay.postDelayed(drawerPullCleanup, 600);
+                })
+                .start();
+    }
+
+    private void restorePageLayer(boolean animate) {
+        if (pageLayer == null) return;
+        pageLayer.animate().cancel();
+        if (animate && (pageLayer.getScaleX() != 1f || pageLayer.getTranslationY() != 0f || pageLayer.getAlpha() != 1f)) {
+            pageLayer.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .translationY(0f)
+                    .alpha(1f)
+                    .setDuration(DRAWER_PULL_RESET_MS)
+                    .setInterpolator(new DecelerateInterpolator(1.8f))
+                    .start();
+        } else {
+            pageLayer.setScaleX(1f);
+            pageLayer.setScaleY(1f);
+            pageLayer.setTranslationY(0f);
+            pageLayer.setAlpha(1f);
+        }
+    }
+
+    private void resetDrawerPull(boolean animatePageLayer) {
+        drawerPullToken++;
+        drawerPullLaunching = false;
+        if (drawerPullOverlay != null) {
+            drawerPullOverlay.removeCallbacks(drawerPullCleanup);
+            drawerPullScrim.animate().cancel();
+            drawerPullSheet.animate().cancel();
+            drawerPullOverlay.setVisibility(View.GONE);
+        }
+        restorePageLayer(animatePageLayer);
+    }
+
     /** The widget area: horizontal swipes switch pages, and a single-finger swipe up opens All Apps. */
     private final class PagedRow extends FrameLayout {
         private final int touchSlop = ViewConfiguration.get(HomeActivity.this).getScaledTouchSlop();
@@ -5005,7 +5234,7 @@ public final class HomeActivity extends Activity {
         }
 
         @Override public boolean shouldDelayChildPressedState() {
-            return pages.size() > 1 || !editingWidgets;
+            return pages.size() > 1 || (!editingWidgets && swipeUpAllAppsEnabled());
         }
 
         @Override public boolean onInterceptTouchEvent(MotionEvent event) {
@@ -5038,12 +5267,13 @@ public final class HomeActivity extends Activity {
                 downY = event.getY();
                 paging = false;
                 swipingUp = false;
-                blocked = false;
+                blocked = drawerPullLaunching;
             }
             velocity.addMovement(event);
             if (action == MotionEvent.ACTION_POINTER_DOWN) {
                 // Multi-finger gestures are neither page swipes nor All Apps swipes.
                 if (paging && !blocked) snapToPage(currentPage);
+                if (swipingUp && !blocked) cancelDrawerPull();
                 swipingUp = false;
                 blocked = true;
             } else if (action == MotionEvent.ACTION_MOVE && !blocked) {
@@ -5059,12 +5289,15 @@ public final class HomeActivity extends Activity {
                         downX += Math.signum(dx) * touchSlop;
                         dx = event.getX() - downX;
                     } else if (Math.abs(dy) > touchSlop && Math.abs(dy) > Math.abs(dx)) {
-                        // Swipe up opens All Apps unless a stack or scrollable widget under the finger takes it.
-                        if (dy > 0 || editingWidgets || canScrollVertical(this, downX, downY, 1)) {
+                        // Swipe up opens All Apps unless disabled, editing, or a stack/scrollable widget under the finger takes it.
+                        if (dy > 0 || editingWidgets || !swipeUpAllAppsEnabled() || canScrollVertical(this, downX, downY, 1)) {
                             blocked = true;
                             return false;
                         }
                         swipingUp = true;
+                        downY -= touchSlop;
+                        beginDrawerPull();
+                        updateDrawerPull(downY - event.getY());
                         return true;
                     } else {
                         return false;
@@ -5074,6 +5307,8 @@ public final class HomeActivity extends Activity {
                     // Past the first and the last page the pages follow the finger only a little.
                     if (dx > 0 && currentPage == 0 || dx < 0 && currentPage == pages.size() - 1) dx /= 3;
                     layoutPages(dx);
+                } else if (swipingUp) {
+                    updateDrawerPull(downY - event.getY());
                 }
             } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && !blocked) {
                 if (paging) {
@@ -5086,9 +5321,12 @@ public final class HomeActivity extends Activity {
                 } else if (swipingUp) {
                     velocity.computeCurrentVelocity(1000);
                     float upDistance = downY - event.getY();
-                    if (action == MotionEvent.ACTION_UP && upDistance > touchSlop
-                            && (upDistance > dp(72) || velocity.getYVelocity() < -minFling)) {
-                        AllAppsActivity.open(HomeActivity.this);
+                    float yVelocity = velocity.getYVelocity();
+                    if (action == MotionEvent.ACTION_UP && upDistance > 0
+                            && (upDistance > dp(72) || yVelocity < -minFling)) {
+                        completeDrawerPull(yVelocity);
+                    } else {
+                        cancelDrawerPull();
                     }
                     swipingUp = false;
                     return true;
