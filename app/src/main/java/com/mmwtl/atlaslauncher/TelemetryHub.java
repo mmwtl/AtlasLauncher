@@ -152,21 +152,72 @@ final class TelemetryHub {
     private volatile long fuelRangeAt;
     private volatile Integer driveModeRaw;
     private volatile long driveModeAt;
-    private volatile Integer carSpeedIpkKmh;
-    private volatile long carSpeedIpkAt;
-    private volatile Integer carSpeedKmh;
-    private volatile long carSpeedAt;
-    private volatile String carGear;
-    private volatile long carGearAt;
+    private final MotionReadings motion = new MotionReadings();
+    private long nextGibRefresh;
+
+    // Speed and gear age independently. A successful RPM poll must never revive an old speed.
+    static final class MotionReadings {
+        static final long TTL_MS = 5_000L;
+        private Integer clusterSpeed, carSpeed, vhalSpeed;
+        private String carGear, vhalGear;
+        private long clusterUntil, carUntil, speedUntil, carGearUntil, gearUntil;
+
+        synchronized void setSpeed(int sensor, Integer value, long now) {
+            if (sensor == SENSOR_CAR_SPEED_IPK) {
+                clusterSpeed = value;
+                clusterUntil = now + TTL_MS;
+            } else {
+                carSpeed = value;
+                carUntil = now + TTL_MS;
+            }
+        }
+
+        synchronized void setGear(String value, long now) {
+            carGear = value;
+            carGearUntil = now + TTL_MS;
+        }
+
+        synchronized void setVhalSpeed(Integer value, long now, long interval) {
+            vhalSpeed = value;
+            speedUntil = now + vhalLifetime(interval);
+        }
+
+        synchronized void setVhalGear(String value, long now, long interval) {
+            vhalGear = value;
+            gearUntil = now + vhalLifetime(interval);
+        }
+
+        private static long vhalLifetime(long interval) {
+            // Allow time for the configured 5 s poll, never extend readings to the 30 s hours cadence.
+            return interval == 5_000L ? 7_000L : TTL_MS;
+        }
+
+        synchronized Integer speed(long now, boolean allowVhal) {
+            if (now < clusterUntil && clusterSpeed != null) return clusterSpeed;
+            if (now < carUntil && carSpeed != null) return carSpeed;
+            return allowVhal && now < speedUntil ? vhalSpeed : null;
+        }
+
+        synchronized String gear(long now, boolean allowVhal) {
+            if (allowVhal && now < gearUntil && vhalGear != null) return vhalGear;
+            return now < carGearUntil ? carGear : null;
+        }
+
+        synchronized long nextExpiry(long now) {
+            long next = Long.MAX_VALUE;
+            for (long end : new long[]{clusterUntil, carUntil, speedUntil, carGearUntil, gearUntil}) {
+                if (end > now) next = Math.min(next, end);
+            }
+            return next;
+        }
+    }
 
     private volatile Integer cpuPercent;
     private volatile Integer ramPercent;
 
     private volatile Double rpm;
-    private volatile Integer speedKmh;
     private volatile Double coolantTempC;
     private volatile Double oilTempC;
-    private volatile String gear;
     private volatile long vhalAt;
     private volatile boolean adbConnected;
     private volatile String adbStatus = "Отключён";
@@ -199,8 +250,12 @@ final class TelemetryHub {
                         ? DIRECT_FAST_POLL_MS : DIRECT_SENSOR_POLL_MS;
                 worker.postDelayed(this, delay);
             } else {
-                requestGibSensors(demand);
-                worker.postDelayed(this, GIB_REFRESH_MS);
+                long now = SystemClock.elapsedRealtime();
+                boolean refresh = now >= nextGibRefresh;
+                requestGibSensors(demand, refresh);
+                if (refresh) nextGibRefresh = now + GIB_REFRESH_MS;
+                // LISTEN only reports changes. Refresh constant speed/gear before they expire.
+                worker.postDelayed(this, (demand & (NEED_SPEED | NEED_GEAR)) != 0 ? 2_000L : GIB_REFRESH_MS);
             }
         }
     };
@@ -229,12 +284,14 @@ final class TelemetryHub {
                 Double value = parseDoubleExtra(intent, "value");
                 if (id != null && value != null) {
                     applyCarSensor(id, value);
+                    notifyListeners();
                 }
             } else if (GIB_SENSOR_INT_RESULT.equals(action) || GIB_SENSOR_INT_CHANGED.equals(action)) {
                 Integer id = parseIntExtra(intent, "id");
                 Integer value = parseIntExtra(intent, "value");
                 if (id != null && value != null && id == SENSOR_GEAR) {
                     applyCarGear(value);
+                    notifyListeners();
                 }
             } else if (GIB_PROPERTY_INT_RESULT.equals(action) || GIB_PROPERTY_INT_CHANGED.equals(action)) {
                 Integer id = parseIntExtra(intent, "id");
@@ -278,7 +335,7 @@ final class TelemetryHub {
         this.worker = new Handler(workerThread.getLooper());
         this.systemSampler = new SystemMetricsSampler(context);
         this.adbClient = new LocalAdbClient(context);
-        this.engineHours = EngineHoursTracker.load(prefs);
+        this.engineHours = new EngineHoursTracker(prefs);
     }
 
     void addListener(Listener listener) {
@@ -297,6 +354,8 @@ final class TelemetryHub {
         this.desktopVisible = visible;
         this.desktopDemand = visible ? demand : 0;
         reconcile();
+        if (visible) notifyListeners();
+        else main.removeCallbacks(expireMotion);
     }
 
     void setBackgroundEngineHours(boolean active) {
@@ -305,7 +364,6 @@ final class TelemetryHub {
     }
 
     void onSettingsChanged() {
-        engineHours.reloadConfig(prefs);
         worker.post(adbClient::close);
         reconcile();
         notifyListeners();
@@ -370,11 +428,7 @@ final class TelemetryHub {
         FuelCalculator fuel = FuelCalculator.of(freshFuelPct, mult, offset);
         Integer range = isFresh(fuelRangeAt, now) ? FuelCalculator.rangeKm(fuelRangeKm) : null;
         String modeLabel = isFresh(driveModeAt, now) ? formatDriveMode(driveModeRaw) : null;
-        Integer resolvedSpeed = isFresh(carSpeedIpkAt, now) ? carSpeedIpkKmh
-                : isFresh(carSpeedAt, now) ? carSpeedKmh
-                : (vhalFresh ? speedKmh : null);
-        String resolvedGear = vhalFresh && gear != null ? gear
-                : (isFresh(carGearAt, now) ? carGear : null);
+        boolean connected = adbConnected && prefs.getBoolean(KEY_ADB_ENABLED, false);
         return new Snapshot(
                 isFresh(ambientAt, now) ? ambientTempC : null,
                 isFresh(indoorAt, now) ? indoorTempC : null,
@@ -383,13 +437,13 @@ final class TelemetryHub {
                 range,
                 cpuPercent,
                 ramPercent,
-                vhalFresh ? rpm : null,
-                resolvedSpeed,
+                connected && vhalFresh ? rpm : null,
+                motion.speed(now, connected),
                 vhalFresh ? coolantTempC : null,
                 vhalFresh ? oilTempC : null,
-                resolvedGear,
+                motion.gear(now, connected),
                 modeLabel,
-                adbConnected,
+                connected,
                 adbStatus,
                 gnssUsed,
                 gnssVisible,
@@ -441,6 +495,7 @@ final class TelemetryHub {
             worker.removeCallbacks(carPollTask);
             boolean needCar = (demand & NEED_CAR_ANY) != 0;
             if (needCar) {
+                nextGibRefresh = 0L;
                 if (!useDirectCar()) ensureGibReceiver(true);
                 else ensureGibReceiver(false);
                 worker.post(carPollTask);
@@ -451,6 +506,10 @@ final class TelemetryHub {
             // VHAL over local ADB
             worker.removeCallbacks(vhalPollTask);
             boolean adbEnabled = prefs.getBoolean(KEY_ADB_ENABLED, false);
+            if (!adbEnabled || (demand & (NEED_ENGINE_HOURS | NEED_VHAL_RPM)) == 0) {
+                // Leaving HOME without background tracking breaks the pair of RPM samples.
+                if (rpm != null) recordRpm(null, SystemClock.elapsedRealtime());
+            }
             if (adbEnabled && (demand & NEED_VHAL_ANY) != 0) {
                 worker.post(vhalPollTask);
             } else {
@@ -564,8 +623,8 @@ final class TelemetryHub {
         }
     }
 
-    private void requestGibSensors(int demand) {
-        if ((demand & NEED_CAR_SENSORS) != 0) {
+    private void requestGibSensors(int demand, boolean refresh) {
+        if (refresh && (demand & NEED_CAR_SENSORS) != 0) {
             int[] sensors = {SENSOR_TEMPERATURE_AMBIENT, SENSOR_TEMPERATURE_INDOOR,
                     SENSOR_FUEL_PERCENTAGE, SENSOR_RANGE_FUEL};
             for (int id : sensors) {
@@ -576,16 +635,16 @@ final class TelemetryHub {
         if ((demand & NEED_SPEED) != 0) {
             int[] speedSensors = {SENSOR_CAR_SPEED_IPK, SENSOR_CAR_SPEED};
             for (int id : speedSensors) {
-                sendGib(new Intent(GIB_LISTEN_SENSOR).setPackage(GIB_PACKAGE).putExtra("id", id));
+                if (refresh) sendGib(new Intent(GIB_LISTEN_SENSOR).setPackage(GIB_PACKAGE).putExtra("id", id));
                 sendGib(new Intent(GIB_GET_FLOAT_SENSOR).setPackage(GIB_PACKAGE).putExtra("id", id));
             }
         }
         if ((demand & NEED_GEAR) != 0) {
-            sendGib(new Intent(GIB_LISTEN_SENSOR).setPackage(GIB_PACKAGE).putExtra("id", SENSOR_GEAR));
+            if (refresh) sendGib(new Intent(GIB_LISTEN_SENSOR).setPackage(GIB_PACKAGE).putExtra("id", SENSOR_GEAR));
             sendGib(new Intent(GIB_GET_INT_SENSOR).setPackage(GIB_PACKAGE).putExtra("id", SENSOR_GEAR));
         }
         int driveProp = configuredDriveModePropId();
-        if ((demand & NEED_DRIVE_MODE) != 0 && driveProp != 0 && driveProp != -1) {
+        if (refresh && (demand & NEED_DRIVE_MODE) != 0 && driveProp != 0 && driveProp != -1) {
             int area = configuredDriveModeArea();
             sendGib(new Intent(GIB_LISTEN_PROPERTY).setPackage(GIB_PACKAGE)
                     .putExtra("id", driveProp).putExtra("area", area));
@@ -620,6 +679,7 @@ final class TelemetryHub {
             if (ipk != null && Float.isFinite(ipk) && ipk >= 0f && ipk != Float.MIN_VALUE) {
                 applyCarSensor(SENSOR_CAR_SPEED_IPK, ipk.doubleValue());
             } else {
+                motion.setSpeed(SENSOR_CAR_SPEED_IPK, null, SystemClock.elapsedRealtime());
                 Float raw = directLink.getFloatSensor(SENSOR_CAR_SPEED);
                 if (raw != null && Float.isFinite(raw) && raw >= 0f && raw != Float.MIN_VALUE) {
                     applyCarSensor(SENSOR_CAR_SPEED, raw.doubleValue());
@@ -638,14 +698,13 @@ final class TelemetryHub {
             if (val != null) {
                 driveModeRaw = val;
                 driveModeAt = SystemClock.elapsedRealtime();
-                notifyListeners();
             }
         }
+        notifyListeners();
     }
 
     private void applyCarSensor(int id, double value) {
         long now = SystemClock.elapsedRealtime();
-        boolean changed = true;
         if (id == SENSOR_TEMPERATURE_AMBIENT) {
             ambientTempC = value;
             ambientAt = now;
@@ -658,42 +717,16 @@ final class TelemetryHub {
         } else if (id == SENSOR_RANGE_FUEL) {
             fuelRangeKm = value;
             fuelRangeAt = now;
-        } else if (id == SENSOR_CAR_SPEED_IPK) {
+        } else if (id == SENSOR_CAR_SPEED_IPK || id == SENSOR_CAR_SPEED) {
             if (value >= 0.0 && value != Float.MIN_VALUE) {
-                Integer kmh = VhalTelemetry.speedKmh(value);
-                if (kmh != null) {
-                    carSpeedIpkKmh = kmh;
-                    carSpeedIpkAt = now;
-                } else {
-                    changed = false;
-                }
-            } else {
-                changed = false;
+                motion.setSpeed(id, VhalTelemetry.speedKmh(value), now);
             }
-        } else if (id == SENSOR_CAR_SPEED) {
-            if (value >= 0.0 && value != Float.MIN_VALUE) {
-                Integer kmh = VhalTelemetry.speedKmh(value);
-                if (kmh != null) {
-                    carSpeedKmh = kmh;
-                    carSpeedAt = now;
-                } else {
-                    changed = false;
-                }
-            } else {
-                changed = false;
-            }
-        } else {
-            changed = false;
         }
-        if (changed) notifyListeners();
     }
 
     private void applyCarGear(int rawGear) {
         String formatted = formatEcarxGear(rawGear);
-        if (formatted == null) return;
-        carGear = formatted;
-        carGearAt = SystemClock.elapsedRealtime();
-        notifyListeners();
+        if (formatted != null) motion.setGear(formatted, SystemClock.elapsedRealtime());
     }
 
     /** Formats ECarX {@code ISensorEvent.GEAR_*} event codes to P/R/N/D/M1..M10. */
@@ -711,6 +744,11 @@ final class TelemetryHub {
         }
     }
 
+    private void recordRpm(Double value, long now) {
+        rpm = value;
+        if (engineHours.onRpmSample(value, now)) engineHours.save(prefs);
+    }
+
     private void pollVhalOnce(int demand) {
         long now = SystemClock.elapsedRealtime();
         List<Integer> props = new ArrayList<>();
@@ -720,7 +758,7 @@ final class TelemetryHub {
             props.add(VhalTelemetry.PROP_ENGINE_RPM);
         }
         boolean wantVhalSpeed = (demand & NEED_SPEED) != 0
-                && !isFresh(carSpeedIpkAt, now) && !isFresh(carSpeedAt, now);
+                && motion.speed(now, false) == null;
         if (wantVhalSpeed) props.add(VhalTelemetry.PROP_PERF_VEHICLE_SPEED);
         if ((demand & NEED_VHAL_COOLANT) != 0) props.add(VhalTelemetry.PROP_ENGINE_COOLANT_TEMP);
         if ((demand & NEED_VHAL_OIL) != 0) props.add(VhalTelemetry.PROP_ENGINE_OIL_TEMP);
@@ -739,15 +777,10 @@ final class TelemetryHub {
             adbConnected = true;
             adbStatus = "Подключено";
             vhalAt = now;
-            if (wantRpm) {
-                Double rpmVal = VhalTelemetry.resolveRpm(parsed);
-                rpm = rpmVal;
-                if (engineHours.onRpmSample(rpmVal, now)) {
-                    engineHours.save(prefs);
-                }
-            }
+            if (wantRpm) recordRpm(VhalTelemetry.resolveRpm(parsed), now);
             if (wantVhalSpeed) {
-                speedKmh = VhalTelemetry.speedKmh(parsed.get(VhalTelemetry.PROP_PERF_VEHICLE_SPEED));
+                motion.setVhalSpeed(VhalTelemetry.speedKmh(parsed.get(VhalTelemetry.PROP_PERF_VEHICLE_SPEED)),
+                        now, vhalPollIntervalMs(demand));
             }
             if ((demand & NEED_VHAL_COOLANT) != 0) {
                 coolantTempC = parsed.get(VhalTelemetry.PROP_ENGINE_COOLANT_TEMP);
@@ -756,14 +789,12 @@ final class TelemetryHub {
                 oilTempC = parsed.get(VhalTelemetry.PROP_ENGINE_OIL_TEMP);
             }
             if ((demand & NEED_GEAR) != 0) {
-                gear = VhalTelemetry.resolveGear(parsed);
+                motion.setVhalGear(VhalTelemetry.resolveGear(parsed), now, vhalPollIntervalMs(demand));
             }
         } catch (IOException error) {
             adbConnected = false;
             adbStatus = "Нет связи";
-            if (wantRpm && engineHours.onRpmSample(null, now)) {
-                engineHours.save(prefs);
-            }
+            if (wantRpm) recordRpm(null, now);
             Log.d(TAG, "VHAL ADB poll failed: " + error.getMessage());
         }
         notifyListeners();
@@ -797,14 +828,30 @@ final class TelemetryHub {
         }
     }
 
-    private void notifyListeners() {
-        if (listeners.isEmpty()) return;
-        Snapshot snap = snapshot();
-        main.post(() -> {
-            for (Listener listener : listeners) {
-                listener.onTelemetryUpdated(snap);
+    private boolean updatePending;
+    private final Runnable expireMotion = this::dispatchUpdate;
+
+    /** Batch replies from the same GIB request without postponing delivery during a stream of events. */
+    private synchronized void notifyListeners() {
+        if (!desktopVisible || listeners.isEmpty() || updatePending) return;
+        updatePending = true;
+        main.postDelayed(() -> {
+            synchronized (TelemetryHub.this) {
+                updatePending = false;
             }
-        });
+            dispatchUpdate();
+        }, 60L);
+    }
+
+    private void dispatchUpdate() {
+        main.removeCallbacks(expireMotion);
+        if (!desktopVisible || listeners.isEmpty()) return;
+        // Expire the last value even when there are no other sensors or the worker is blocked.
+        long now = SystemClock.elapsedRealtime();
+        long next = motion.nextExpiry(now);
+        if (next != Long.MAX_VALUE) main.postDelayed(expireMotion, next - now);
+        Snapshot snap = snapshot();
+        for (Listener listener : listeners) listener.onTelemetryUpdated(snap);
     }
 
     private static boolean isFresh(long timestamp, long now) {

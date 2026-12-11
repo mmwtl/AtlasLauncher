@@ -6,8 +6,12 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.content.SharedPreferences;
+
 import org.junit.Test;
 
+import java.lang.reflect.Proxy;
+import java.util.HashMap;
 import java.util.Map;
 
 public class TelemetryCoreTest {
@@ -40,6 +44,122 @@ public class TelemetryCoreTest {
         assertFalse(tracker.snapshot().running);
         tracker.onRpmSample(800.0, stopAt + EngineHoursTracker.SESSION_RESET_STOP_MS + 1_000L);
         assertEquals(0L, tracker.snapshot().sessionSeconds);
+    }
+
+    @Test
+    public void importReplacesRunningTrackerAndClearsPreviousSample() {
+        Map<String, Object> values = new HashMap<>();
+        SharedPreferences prefs = preferences(values);
+        EngineHoursTracker tracker = new EngineHoursTracker(prefs);
+        tracker.onRpmSample(800.0, 1000);
+        tracker.onRpmSample(800.0, 3900);
+        values.put(EngineHoursTracker.KEY_TOTAL_SECONDS, 360000L);
+        values.put(EngineHoursTracker.KEY_SERVICE_SECONDS, 90000L);
+        values.put(EngineHoursTracker.KEY_SESSION_SECONDS, 1200L);
+        values.put(EngineHoursTracker.KEY_SERVICE_INTERVAL, 200);
+        tracker.restore(prefs);
+        assertEquals(200, tracker.snapshot().serviceIntervalHours);
+        tracker.onRpmSample(800.0, 30000);
+        tracker.onRpmSample(800.0, 31200);
+        tracker.save(prefs);
+        assertEquals(360001L, values.get(EngineHoursTracker.KEY_TOTAL_SECONDS));
+        assertEquals(90001L, values.get(EngineHoursTracker.KEY_SERVICE_SECONDS));
+        assertEquals(1201L, values.get(EngineHoursTracker.KEY_SESSION_SECONDS));
+
+        values.clear(); // Older export without engine hours.
+        tracker.restore(prefs);
+        tracker.save(prefs);
+        assertEquals(0L, tracker.snapshot().totalSeconds);
+        assertEquals(0L, tracker.snapshot().serviceSeconds);
+        assertEquals(0L, tracker.snapshot().sessionSeconds);
+        assertEquals(EngineHoursTracker.DEFAULT_SERVICE_INTERVAL_HOURS, tracker.snapshot().serviceIntervalHours);
+        assertEquals(3, values.size());
+        for (String key : values.keySet()) assertFalse(InfoWidgets.isEngineHoursPrefKey(key));
+        assertTrue(InfoWidgets.isEngineHoursPrefKey(InfoWidgets.EH_PRIMARY));
+    }
+
+    @Test
+    public void missingRpmNeitherSplitsTripNorCreditsOutage() {
+        EngineHoursTracker tracker = new EngineHoursTracker(3600, 1800, 1000, 250);
+        tracker.onRpmSample(800.0, 1000);
+        tracker.onRpmSample(800.0, 31000);
+        tracker.onRpmSample(null, 61000);
+        assertNull(tracker.snapshot().lastRpm);
+        tracker.onRpmSample(800.0, 361001);
+        assertEquals(1030, tracker.snapshot().sessionSeconds);
+        assertEquals(3630, tracker.snapshot().totalSeconds);
+        tracker.onRpmSample(null, 362001);
+        tracker.onRpmSample(800.0, 364001);
+        tracker.onRpmSample(800.0, 366001);
+        assertEquals(1032, tracker.snapshot().sessionSeconds);
+        assertEquals(1832, tracker.snapshot().serviceSeconds);
+        tracker.onRpmSample(0.0, 367001);
+        assertTrue(tracker.onRpmSample(800.0, 667001));
+        assertEquals(0, tracker.snapshot().sessionSeconds);
+    }
+
+    @Test
+    public void engineStateRequiresAConnectedSourceAndValidRpm() {
+        assertEquals("ADB выкл", InfoWidgets.engineState(false, true, 800.0));
+        assertEquals("Нет ADB", InfoWidgets.engineState(true, false, 800.0));
+        assertEquals("Нет данных", InfoWidgets.engineState(true, true, null));
+        assertEquals("Стоп", InfoWidgets.engineState(true, true, 0.0));
+        assertEquals("Работает", InfoWidgets.engineState(true, true, 400.0));
+    }
+
+    @Test
+    public void speedAndGearExpireIndependentlyAndFallBackToFreshSources() {
+        TelemetryHub.MotionReadings readings = new TelemetryHub.MotionReadings();
+        readings.setSpeed(TelemetryHub.SENSOR_CAR_SPEED_IPK, 80, 1000);
+        readings.setVhalGear("D4", 1000, 5000);
+        readings.setSpeed(TelemetryHub.SENSOR_CAR_SPEED, 0, 4000);
+        readings.setGear("P", 4000);
+        assertEquals(6000, readings.nextExpiry(4000));
+        assertEquals(Integer.valueOf(80), readings.speed(5999, true));
+        assertEquals(Integer.valueOf(0), readings.speed(6000, true));
+        assertEquals("D4", readings.gear(7999, true));
+        assertEquals("P", readings.gear(8000, true));
+        assertNull(readings.gear(9000, true));
+        readings.setVhalSpeed(30, 9000, 30000);
+        assertNull(readings.speed(9000, false));
+        assertEquals(Integer.valueOf(30), readings.speed(9000, true));
+        assertNull(readings.speed(14000, true));
+        readings.setVhalGear("D1", 15000, 2000);
+        assertNull(readings.speed(16000, true));
+        assertEquals(20000, readings.nextExpiry(16000));
+        assertEquals(Long.MAX_VALUE, readings.nextExpiry(20000));
+    }
+
+    @Test
+    public void onlyRedrawWidgetsWithChangedDisplayedValues() {
+        Map<String, Object> values = new HashMap<>();
+        SharedPreferences prefs = preferences(values);
+        TelemetryHub.Snapshot old = InfoWidgets.demoSnapshot();
+        TelemetryHub.Snapshot next = new TelemetryHub.Snapshot(
+                18.6, 22.0, old.fuel, 68.0, 420, 24, 58, 920.0, 0, 89.0, 94.0, "P",
+                "Комфорт", true, "Подключено", 11, 16, true, old.engineHours);
+        assertFalse(InfoWidgets.infoChanged(prefs, -7, old, next));
+        assertFalse(InfoWidgets.engineHoursChanged(old, next, 240));
+        assertTrue(InfoWidgets.engineHoursChanged(old, next, 384));
+        values.put(InfoWidgets.INFO_SPEED, true);
+        assertTrue(InfoWidgets.infoChanged(prefs, -7, old, next));
+        assertFalse(InfoWidgets.infoChanged(prefs, -17, old, next));
+        values.put(InfoWidgets.INFO_GEAR + "-17", true);
+        assertTrue(InfoWidgets.infoChanged(prefs, -17, old, next));
+        assertFalse(InfoWidgets.infoChanged(prefs, -17, old, InfoWidgets.demoSnapshot()));
+    }
+
+    private static SharedPreferences preferences(Map<String, Object> values) {
+        ClassLoader loader = TelemetryCoreTest.class.getClassLoader();
+        Object editor = Proxy.newProxyInstance(loader, new Class<?>[]{SharedPreferences.Editor.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("apply")) return null;
+                    if (!method.getName().equals("putLong")) throw new AssertionError(method);
+                    values.put((String) args[0], args[1]);
+                    return proxy;
+                });
+        return (SharedPreferences) Proxy.newProxyInstance(loader, new Class<?>[]{SharedPreferences.class},
+                (proxy, method, args) -> method.getName().equals("edit") ? editor : values.getOrDefault(args[0], args[1]));
     }
 
     @Test

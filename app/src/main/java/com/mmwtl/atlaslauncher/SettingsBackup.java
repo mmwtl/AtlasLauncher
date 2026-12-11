@@ -168,6 +168,9 @@ final class SettingsBackup {
             if (permission.isReadPermission()) granted.add(permission.getUri().toString());
         }
         SharedPreferences.Editor edit = prefs.edit();
+        // A first background save may have added these since getAll().
+        edit.remove(EngineHoursTracker.KEY_TOTAL_SECONDS).remove(EngineHoursTracker.KEY_SERVICE_SECONDS)
+                .remove(EngineHoursTracker.KEY_SESSION_SECONDS);
         for (String key : current.keySet()) if (!LOCAL.contains(key)) edit.remove(key);
         for (Map.Entry<String, Object> entry : settings.entrySet()) {
             String key = entry.getKey();
@@ -199,8 +202,12 @@ final class SettingsBackup {
                 // The file comes from a launcher that has already migrated its desktop.
                 .putBoolean(HomeActivity.WIDGET_PADDING_MIGRATED, true)
                 .putBoolean(HomeActivity.DOCK_WIDGET_MIGRATED, true)
-                .putLong(IMPORTED, System.currentTimeMillis())
-                .apply();
+                .putLong(IMPORTED, System.currentTimeMillis());
+        EngineHoursTracker tracker = TelemetryHub.get(context).engineHours();
+        synchronized (tracker) {
+            edit.apply();
+            tracker.restore(prefs);
+        }
     }
 
     /**

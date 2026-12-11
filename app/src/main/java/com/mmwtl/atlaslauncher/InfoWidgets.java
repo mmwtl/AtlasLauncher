@@ -40,6 +40,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Built-in informational telemetry panel ({@link HomeActivity#INFO_WIDGET_ID}) and engine-hours
@@ -125,7 +126,7 @@ final class InfoWidgets {
     }
 
     static boolean isEngineHoursPrefKey(String baseKey) {
-        return baseKey != null && (baseKey.startsWith("eh_") || baseKey.startsWith("engine_hours_"));
+        return baseKey != null && baseKey.startsWith("eh_");
     }
 
     /** Returns the {@link TelemetryHub} demand bitmask required by a single info widget. */
@@ -294,6 +295,40 @@ final class InfoWidgets {
     static ReorderablePreview createReorderablePreview(Context context, HomeActivity.WidgetPlacement placement,
                                                        TelemetryHub.Snapshot snapshot, Runnable onOrderChanged) {
         return new ReorderablePreview(context, placement, snapshot, onOrderChanged);
+    }
+
+    /** Only the selected metrics can invalidate this instance. Fuel also shows range in its caption. */
+    static boolean infoChanged(SharedPreferences prefs, int id, TelemetryHub.Snapshot old, TelemetryHub.Snapshot next) {
+        if (old == null) return true;
+        boolean[] enabled = new boolean[INFO_METRIC_KEYS.length];
+        for (int i = 0; i < enabled.length; i++) enabled[i] = metricEnabled(prefs, id, i);
+        boolean bars = prefs.getBoolean(BuiltInWidgets.key(INFO_SHOW_BARS, id), true);
+        for (int i = 0; i < enabled.length; i++) {
+            if (!enabled[i]) continue;
+            MetricItem a = buildMetric(i, enabled, bars, old);
+            MetricItem b = buildMetric(i, enabled, bars, next);
+            if (!Objects.equals(a.value, b.value) || !Objects.equals(a.caption, b.caption)
+                    || a.progress != b.progress || a.status != b.status) return true;
+        }
+        return false;
+    }
+
+    static boolean engineHoursChanged(TelemetryHub.Snapshot old, TelemetryHub.Snapshot next, int widthDp) {
+        if (old == null || old.adbConnected != next.adbConnected) return true;
+        if (!Objects.equals(old.rpm, next.rpm)) {
+            if (old.rpm == null || next.rpm == null) return true;
+            boolean running = next.rpm >= EngineHoursTracker.RPM_RUNNING_THRESHOLD;
+            if (running != (old.rpm >= EngineHoursTracker.RPM_RUNNING_THRESHOLD)) return true;
+            // Small cards only show the state, so changing RPM alone cannot invalidate them.
+            if (running && widthDp >= 280 && Math.round(old.rpm) != Math.round(next.rpm)) return true;
+        }
+        EngineHoursTracker.Snapshot a = old.engineHours;
+        EngineHoursTracker.Snapshot b = next.engineHours;
+        return a.serviceIntervalHours != b.serviceIntervalHours || a.serviceOverdue() != b.serviceOverdue()
+                || a.serviceProgressPercent() != b.serviceProgressPercent()
+                || a.sessionSeconds / 60 != b.sessionSeconds / 60
+                || Math.round(a.totalSeconds / 360.0) != Math.round(b.totalSeconds / 360.0)
+                || Math.round(a.serviceSeconds / 360.0) != Math.round(b.serviceSeconds / 360.0);
     }
 
     static void updateInfo(Context context, View hostView, HomeActivity.WidgetPlacement placement,
@@ -579,6 +614,13 @@ final class InfoWidgets {
         return root;
     }
 
+    static String engineState(boolean adbEnabled, boolean connected, Double rpm) {
+        if (!adbEnabled) return "ADB выкл";
+        if (!connected) return "Нет ADB";
+        if (rpm == null) return "Нет данных";
+        return rpm >= EngineHoursTracker.RPM_RUNNING_THRESHOLD ? "Работает" : "Стоп";
+    }
+
     static void updateEngineHours(Context context, View hostView, HomeActivity.WidgetPlacement placement,
                                   TelemetryHub.Snapshot snapshot) {
         LinearLayout root = (LinearLayout) hostView;
@@ -612,13 +654,13 @@ final class InfoWidgets {
         String service = EngineHoursTracker.formatHours(eh.serviceSeconds);
         String trip = EngineHoursTracker.formatDuration(eh.sessionSeconds);
 
-        int dotColor = eh.running ? themedSemantic(COLOR_OK, night)
-                : (!adbEnabled ? palette.textMuted : themedSemantic(COLOR_WARN, night));
-        String state = eh.running
-                ? (eh.lastRpm > 0 && contentW >= 280 ? "Работает · " + Math.round(eh.lastRpm) + " об/м" : "Работает")
-                : (!adbEnabled ? "ADB выкл"
-                : snapshot != null && snapshot.adbConnected ? "Стоп" : "Нет ADB");
-        String shortState = eh.running ? "Работает" : state;
+        boolean connected = snapshot != null && snapshot.adbConnected;
+        Double rpm = connected && adbEnabled ? snapshot.rpm : null;
+        boolean running = rpm != null && rpm >= EngineHoursTracker.RPM_RUNNING_THRESHOLD;
+        int dotColor = running ? themedSemantic(COLOR_OK, night)
+                : rpm == null ? palette.textMuted : themedSemantic(COLOR_WARN, night);
+        String shortState = engineState(adbEnabled, connected, rpm);
+        String state = running && contentW >= 280 ? shortState + " · " + Math.round(rpm) + " об/м" : shortState;
 
         // Wide card with progress enabled: crisp left summary + 270-degree automotive ring gauge.
         boolean useRingGauge = showBar && contentW >= 184 && contentH >= 84;
@@ -660,7 +702,7 @@ final class InfoWidgets {
                 int pillSp = Math.max(10, type.labelSp - 1);
                 String chosen = textWidthDp(context, item.label, type.labelSp, false)
                         + textWidthDp(context, shortState, pillSp, false) + 44 <= leftW ? shortState : null;
-                View pill = statusPill(context, chosen, pillSp, dotColor, eh.running, palette, night);
+                View pill = statusPill(context, chosen, pillSp, dotColor, running, palette, night);
                 LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
                 pp.leftMargin = Ui.dp(context, 10);
                 top.addView(pill, pp);
@@ -673,10 +715,10 @@ final class InfoWidgets {
 
             if (pillInSubRow) {
                 int pillSp = Math.max(11, type.footerSp);
-                String chosen = textWidthDp(context, state, pillSp, eh.running) + 28 <= leftW ? state : shortState;
+                String chosen = textWidthDp(context, state, pillSp, running) + 28 <= leftW ? state : shortState;
                 LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
                 pp.topMargin = Ui.dp(context, type.footerGapDp());
-                left.addView(statusPill(context, chosen, pillSp, dotColor, eh.running, palette, night), pp);
+                left.addView(statusPill(context, chosen, pillSp, dotColor, running, palette, night), pp);
             }
             if (subLine != null && type.footerLines > 0) {
                 LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
@@ -711,10 +753,10 @@ final class InfoWidgets {
             Type type = fitType(context, contentW, contentH - 36, showBar, 0, "888,8", "ч", 68);
             int pillSp = Math.max(11, type.labelSp - 1);
             String chosen = textWidthDp(context, item.label, type.labelSp, false)
-                    + textWidthDp(context, state, pillSp, eh.running) + 52 <= contentW ? state
+                    + textWidthDp(context, state, pillSp, running) + 52 <= contentW ? state
                     : (textWidthDp(context, item.label, type.labelSp, false)
-                            + textWidthDp(context, shortState, pillSp, eh.running) + 46 <= contentW ? shortState : null);
-            View pill = statusPill(context, chosen, pillSp, dotColor, eh.running, palette, night);
+                            + textWidthDp(context, shortState, pillSp, running) + 46 <= contentW ? shortState : null);
+            View pill = statusPill(context, chosen, pillSp, dotColor, running, palette, night);
 
             LinearLayout top = new LinearLayout(context);
             top.setOrientation(LinearLayout.HORIZONTAL);
@@ -777,8 +819,8 @@ final class InfoWidgets {
         Type type = fitType(context, contentW, contentH, showBar, footerLines, "888,8", "ч", 64);
         int pillSp = Math.max(10, type.labelSp - 1);
         String chosen = textWidthDp(context, item.label, type.labelSp, false)
-                + textWidthDp(context, shortState, pillSp, eh.running) + 38 <= contentW ? shortState : null;
-        View pill = statusPill(context, chosen, pillSp, dotColor, eh.running, palette, night);
+                + textWidthDp(context, shortState, pillSp, running) + 38 <= contentW ? shortState : null;
+        View pill = statusPill(context, chosen, pillSp, dotColor, running, palette, night);
         root.addView(metricCell(context, item, type, showBar, type.footerLines, contentW, pill, palette, night),
                 new LinearLayout.LayoutParams(-1, -1));
     }

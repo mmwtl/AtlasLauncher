@@ -47,13 +47,21 @@ final class EngineHoursTracker {
         this.serviceIntervalHours = clampInterval(serviceIntervalHours);
     }
 
-    static EngineHoursTracker load(SharedPreferences prefs) {
-        return new EngineHoursTracker(
-                prefs.getLong(KEY_TOTAL_SECONDS, 0L),
-                prefs.getLong(KEY_SERVICE_SECONDS, 0L),
-                prefs.getLong(KEY_SESSION_SECONDS, 0L),
-                prefs.getInt(KEY_SERVICE_INTERVAL, DEFAULT_SERVICE_INTERVAL_HOURS)
-        );
+    EngineHoursTracker(SharedPreferences prefs) {
+        restore(prefs);
+    }
+
+    /** Import replaces the counters even when the process and its background service survive. */
+    synchronized void restore(SharedPreferences prefs) {
+        totalSeconds = Math.max(0L, prefs.getLong(KEY_TOTAL_SECONDS, 0L));
+        serviceSeconds = Math.max(0L, prefs.getLong(KEY_SERVICE_SECONDS, 0L));
+        sessionSeconds = Math.max(0L, prefs.getLong(KEY_SESSION_SECONDS, 0L));
+        reloadConfig(prefs);
+        remainderMs = 0L;
+        lastRunningAtMs = stoppedSinceMs = lastPersistedAtMs = -1L;
+        engineRunning = false;
+        lastRpm = null;
+        dirty = false;
     }
 
     synchronized void save(SharedPreferences prefs) {
@@ -61,7 +69,6 @@ final class EngineHoursTracker {
                 .putLong(KEY_TOTAL_SECONDS, totalSeconds)
                 .putLong(KEY_SERVICE_SECONDS, serviceSeconds)
                 .putLong(KEY_SESSION_SECONDS, sessionSeconds)
-                .putInt(KEY_SERVICE_INTERVAL, serviceIntervalHours)
                 .apply();
         dirty = false;
     }
@@ -75,17 +82,17 @@ final class EngineHoursTracker {
      * (ADB offline or VHAL unavailable). Returns {@code true} if the persisted counters should be flushed.
      */
     synchronized boolean onRpmSample(Double rpm, long nowElapsedMs) {
-        lastRpm = rpm;
-        boolean runningNow = rpm != null && Double.isFinite(rpm) && rpm >= RPM_RUNNING_THRESHOLD;
-        if (runningNow) {
+        lastRpm = rpm != null && Double.isFinite(rpm) && rpm >= 0 ? rpm : null;
+        if (lastRpm != null && lastRpm >= RPM_RUNNING_THRESHOLD) {
             if (!engineRunning) {
                 if (stoppedSinceMs >= 0L && nowElapsedMs - stoppedSinceMs >= SESSION_RESET_STOP_MS) {
                     sessionSeconds = 0L;
+                    dirty = true;
                 }
                 engineRunning = true;
                 stoppedSinceMs = -1L;
                 lastRunningAtMs = nowElapsedMs;
-                return false;
+                return dirty;
             }
             if (lastRunningAtMs >= 0L && nowElapsedMs > lastRunningAtMs) {
                 long deltaMs = nowElapsedMs - lastRunningAtMs;
@@ -108,15 +115,14 @@ final class EngineHoursTracker {
             }
             return false;
         } else {
-            boolean wasRunning = engineRunning;
             engineRunning = false;
             lastRunningAtMs = -1L;
-            if (wasRunning) {
-                stoppedSinceMs = nowElapsedMs;
-                if (dirty) {
-                    lastPersistedAtMs = nowElapsedMs;
-                    return true;
-                }
+            // An outage breaks the sampling interval, but cannot establish a five-minute stop.
+            if (lastRpm == null) stoppedSinceMs = -1L;
+            else if (stoppedSinceMs < 0L) stoppedSinceMs = nowElapsedMs;
+            if (dirty) {
+                lastPersistedAtMs = nowElapsedMs;
+                return true;
             }
             return false;
         }

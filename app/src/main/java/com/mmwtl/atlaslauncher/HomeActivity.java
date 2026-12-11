@@ -536,28 +536,37 @@ public final class HomeActivity extends Activity {
                     updateDesktopBuiltIns(INFO_WIDGET_ID);
                     syncTelemetryDemand();
                 } else if (InfoWidgets.isEngineHoursPrefKey(base)) {
-                    TelemetryHub.get(this).onSettingsChanged();
-                    EngineHoursService.sync(this);
                     updateDesktopBuiltIns(ENGINE_HOURS_WIDGET_ID);
-                    updateDesktopBuiltIns(INFO_WIDGET_ID);
-                    syncTelemetryDemand();
+                } else if (EngineHoursTracker.KEY_BG_ENABLED.equals(key)) {
+                    EngineHoursService.sync(this);
                 } else if (key.startsWith(SHORTCUT_TARGET_PREFIX)) {
                     applyShortcutTargetChange(prefs, key);
                 } else if (DesktopShortcuts.isShortcutPrefKey(key)) {
                     updateDesktopBuiltIns(SHORTCUT_WIDGET_ID);
                 } else if (key.startsWith("telemetry_")) {
                     TelemetryHub.get(this).onSettingsChanged();
-                    EngineHoursService.sync(this);
-                    syncTelemetryDemand();
+                    if (TelemetryHub.KEY_ADB_ENABLED.equals(key)) {
+                        EngineHoursService.sync(this);
+                        updateDesktopBuiltIns(ENGINE_HOURS_WIDGET_ID);
+                    }
                 }
                 break;
         }
     };
     private TelemetryHub.Snapshot latestTelemetry;
     private final TelemetryHub.Listener telemetryListener = snapshot -> {
+        TelemetryHub.Snapshot previous = latestTelemetry;
         latestTelemetry = snapshot;
-        updateDesktopBuiltIns(INFO_WIDGET_ID);
-        updateDesktopBuiltIns(ENGINE_HOURS_WIDGET_ID);
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        for (WidgetPlacement placement : widgets) {
+            if (isBuiltIn(placement.id, INFO_WIDGET_ID)) {
+                if (!InfoWidgets.infoChanged(prefs, placement.id, previous, snapshot)) continue;
+            } else if (isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID)) {
+                if (!InfoWidgets.engineHoursChanged(previous, snapshot, placement.width)) continue;
+            } else continue;
+            View view = widgetRow.findViewWithTag(placement.id);
+            if (view != null) updateBuiltIn(view, placement);
+        }
     };
     private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
