@@ -114,6 +114,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -599,31 +600,29 @@ public final class HomeActivity extends Activity {
     private boolean locationTracking;
     private boolean gpsProviderTracking;
     private boolean networkCallbackRegistered;
-    private boolean lastWifiValidated;
     private final Runnable gpsFixTimeout = this::updateDesktopConnectivity;
+    private Network wifiNetwork;
+    private CompletableFuture<WifiAccess> wifiProbe;
+    private long nextWifiProbe;
+    private final Runnable wifiRefresh = this::syncWifiProbe;
     private final ConnectivityManager.NetworkCallback wifiNetworkCallback = new ConnectivityManager.NetworkCallback() {
-        private void refresh() {
-            if (wallpaperView != null) wallpaperView.post(HomeActivity.this::updateDesktopConnectivity);
-        }
         @Override public void onAvailable(Network network) {
-            BuiltInWidgets.clearWifiWhitelist();
-            refresh();
+            setWifiNetwork(network);
         }
+
         @Override public void onLost(Network network) {
-            lastWifiValidated = false;
-            BuiltInWidgets.clearWifiWhitelist();
-            refresh();
-        }
-        @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
-            boolean validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-            if (validated != lastWifiValidated) {
-                lastWifiValidated = validated;
-                BuiltInWidgets.clearWifiWhitelist();
-                refresh();
-            }
+            if (network.equals(wifiNetwork)) setWifiNetwork(null);
         }
     };
+
+    private void setWifiNetwork(Network network) {
+        wifiNetwork = network;
+        wifiProbe = null;
+        nextWifiProbe = 0;
+        BuiltInWidgets.wifiAccess = WifiAccess.UNKNOWN;
+        updateDesktopConnectivity();
+    }
+
     private final LocationListener gpsLocationListener = new LocationListener() {
         @Override public void onLocationChanged(Location location) {
             boolean changed = BuiltInWidgets.recordLocation(location);
@@ -857,6 +856,7 @@ public final class HomeActivity extends Activity {
 
     @Override public void onPause() {
         stopLocationTracking();
+        wallpaperView.removeCallbacks(wifiRefresh);
         wallpaperView.post(markPaused);
         super.onPause();
     }
@@ -3295,6 +3295,7 @@ public final class HomeActivity extends Activity {
         updateIndicator(false);
         if (backdropSlide == null || !backdropSlide.isRunning()) showBackdrop(currentPage);
         syncTelemetryDemand();
+        syncWifiProbe();
     }
 
     private Point widgetMinimum(WidgetPlacement placement, AppWidgetProviderInfo info) {
@@ -3778,9 +3779,29 @@ public final class HomeActivity extends Activity {
     private void updateDesktopConnectivity() {
         updateDesktopBuiltIns(CONNECTIVITY_WIDGET_ID);
         syncLocationTracking();
-        if (homeVisible && !pausedSinceResume && hasWifiTile()) {
-            BuiltInWidgets.probeWifiWhitelistIfNeeded(this, this::updateDesktopConnectivity);
+        syncWifiProbe();
+    }
+
+    private void syncWifiProbe() {
+        wallpaperView.removeCallbacks(wifiRefresh);
+        if (!homeVisible || pausedSinceResume || wifiNetwork == null || !hasWifiTile()) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now >= nextWifiProbe && wifiProbe == null) {
+            Network target = wifiNetwork;
+            nextWifiProbe = now + 15_000L;
+            CompletableFuture<WifiAccess> probe = WifiAccess.check(url -> WifiAccess.response(target, url));
+            wifiProbe = probe;
+            probe.thenAccept(result -> runOnUiThread(() -> {
+                // A late response from a previous Wi-Fi connection must not overwrite the new status.
+                if (wifiProbe != probe || isDestroyed()) return;
+                wifiProbe = null;
+                if (BuiltInWidgets.wifiAccess != result) {
+                    BuiltInWidgets.wifiAccess = result;
+                    updateDesktopBuiltIns(CONNECTIVITY_WIDGET_ID);
+                }
+            }));
         }
+        wallpaperView.postDelayed(wifiRefresh, nextWifiProbe > now ? nextWifiProbe - now : 15_000L);
     }
 
     private boolean hasWifiTile() {
@@ -3802,7 +3823,7 @@ public final class HomeActivity extends Activity {
             NetworkRequest request = new NetworkRequest.Builder()
                     .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                     .build();
-            cm.registerNetworkCallback(request, wifiNetworkCallback);
+            cm.registerNetworkCallback(request, wifiNetworkCallback, new android.os.Handler(getMainLooper()));
             networkCallbackRegistered = true;
         } catch (RuntimeException ignored) {
         }
