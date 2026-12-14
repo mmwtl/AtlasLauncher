@@ -1,6 +1,12 @@
 package com.mmwtl.atlaslauncher;
 
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -15,6 +21,21 @@ final class GestureShortcut {
     GestureShortcut(String label, Intent intent) {
         this.label = label;
         this.intent = intent;
+    }
+
+    static boolean isShortcut(String value) {
+        return value != null && value.startsWith(GestureMap.SHORTCUT_PREFIX);
+    }
+
+    static List<ResolveInfo> providers(Context context) {
+        PackageManager pm = context.getPackageManager();
+        Intent pick = new Intent(Intent.ACTION_CREATE_SHORTCUT);
+        List<ResolveInfo> shortcuts = new ArrayList<>(pm.queryIntentActivities(pick, PackageManager.MATCH_DEFAULT_ONLY));
+        shortcuts.removeIf(info -> info.activityInfo == null || !info.activityInfo.exported
+                || (info.activityInfo.permission != null
+                && context.checkSelfPermission(info.activityInfo.permission) != PackageManager.PERMISSION_GRANTED));
+        shortcuts.sort(new ResolveInfo.DisplayNameComparator(pm));
+        return shortcuts;
     }
 
     String toAction() {

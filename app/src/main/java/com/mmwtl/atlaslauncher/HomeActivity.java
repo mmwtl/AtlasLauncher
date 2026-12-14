@@ -136,6 +136,7 @@ public final class HomeActivity extends Activity {
     private static final int TEXT = Color.rgb(250, 252, 255);
     private static final int MUTED = Color.rgb(188, 204, 224);
     private static final int HOST_ID = 240925;
+    private static final int CREATE_SHORTCUT = 6;
     private static final int BIND_WIDGET = 1;
     private static final int CONFIGURE_WIDGET = 2;
     private static final int RECONFIGURE_WIDGET = 4;
@@ -354,6 +355,8 @@ public final class HomeActivity extends Activity {
     private int wallpaperGeneration;
     private int slideshowGeneration;
     private int climateTitleNonce;
+    private Point pendingShortcutSlot;
+    private int pendingShortcutPage;
     private int pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
     private int pendingStackTargetId = AppWidgetManager.INVALID_APPWIDGET_ID;
     // Icons and labels of every app take long to load right after boot; HOME draws without waiting for them.
@@ -663,6 +666,8 @@ public final class HomeActivity extends Activity {
             }
         };
         if (state != null) {
+            pendingShortcutSlot = state.getParcelable("shortcutSlot");
+            pendingShortcutPage = state.getInt("shortcutPage");
             editingWidgets = state.getBoolean("editingWidgets");
             pendingWidgetId = state.getInt("pendingWidgetId", AppWidgetManager.INVALID_APPWIDGET_ID);
             pendingStackTargetId = state.getInt("pendingStackTargetId", AppWidgetManager.INVALID_APPWIDGET_ID);
@@ -722,6 +727,8 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putParcelable("shortcutSlot", pendingShortcutSlot);
+        state.putInt("shortcutPage", pendingShortcutPage);
         state.putBoolean("editingWidgets", editingWidgets);
         // Only a newly allocated widget belongs to the add/cancel lifecycle.
         state.putInt("pendingWidgetId", pendingWidgetId);
@@ -2267,36 +2274,31 @@ public final class HomeActivity extends Activity {
 
         boolean[] draggingFromPicker = {false};
         if (stackTarget == null) {
-            LinearLayout appsTab = buildPickerAppsTab(dialog, content, palette, draggingFromPicker);
-            appsTab.setVisibility(View.GONE);
-            tabBody.addView(appsTab, new FrameLayout.LayoutParams(-1, -1));
-
             LinearLayout tabsTrack = new LinearLayout(this);
             tabsTrack.setOrientation(LinearLayout.HORIZONTAL);
             tabsTrack.setPadding(dp(4), dp(4), dp(4), dp(4));
             tabsTrack.setBackground(AtlasTheme.inputDrawable(this, 18, palette));
-            Button widgetsTabBtn = createTabButton("Виджеты");
-            Button appsTabBtn = createTabButton("Приложения");
-            styleSoftPill(widgetsTabBtn, true, palette, 14);
-            styleSoftPill(appsTabBtn, false, palette, 14);
-            widgetsTabBtn.setOnClickListener(v -> {
-                styleSoftPill(widgetsTabBtn, true, palette, 14);
-                styleSoftPill(appsTabBtn, false, palette, 14);
-                widgetsTab.setVisibility(View.VISIBLE);
-                appsTab.setVisibility(View.GONE);
-                getSystemService(InputMethodManager.class).hideSoftInputFromWindow(content.getWindowToken(), 0);
-            });
-            appsTabBtn.setOnClickListener(v -> {
-                styleSoftPill(widgetsTabBtn, false, palette, 14);
-                styleSoftPill(appsTabBtn, true, palette, 14);
-                widgetsTab.setVisibility(View.GONE);
-                appsTab.setVisibility(View.VISIBLE);
-                getSystemService(InputMethodManager.class).hideSoftInputFromWindow(content.getWindowToken(), 0);
-            });
-            tabsTrack.addView(widgetsTabBtn, new LinearLayout.LayoutParams(0, dp(44), 1));
-            LinearLayout.LayoutParams appsBtnParams = new LinearLayout.LayoutParams(0, dp(44), 1);
-            appsBtnParams.leftMargin = dp(4);
-            tabsTrack.addView(appsTabBtn, appsBtnParams);
+            String[] titles = {"Виджеты", "Приложения", "Ярлыки"};
+            for (int i = 0; i < titles.length; i++) {
+                int index = i;
+                if (i > 0) {
+                    LinearLayout tab = buildPickerAppsTab(dialog, content, palette, draggingFromPicker, i == 2);
+                    tab.setVisibility(View.GONE);
+                    tabBody.addView(tab, new FrameLayout.LayoutParams(-1, -1));
+                }
+                Button button = createTabButton(titles[i]);
+                styleSoftPill(button, i == 0, palette, 14);
+                button.setOnClickListener(v -> {
+                    for (int j = 0; j < titles.length; j++) {
+                        styleSoftPill((Button) tabsTrack.getChildAt(j), j == index, palette, 14);
+                        tabBody.getChildAt(j).setVisibility(j == index ? View.VISIBLE : View.GONE);
+                    }
+                    getSystemService(InputMethodManager.class).hideSoftInputFromWindow(content.getWindowToken(), 0);
+                });
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(44), 1);
+                if (i > 0) params.leftMargin = dp(4);
+                tabsTrack.addView(button, params);
+            }
             LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, -2);
             tabsParams.bottomMargin = dp(12);
             content.addView(tabsTrack, tabsParams);
@@ -2681,6 +2683,13 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == CREATE_SHORTCUT) {
+            Point slot = pendingShortcutSlot;
+            int page = pendingShortcutPage;
+            pendingShortcutSlot = null;
+            if (result == RESULT_OK && slot != null) widgetRow.post(() -> finishShortcut(data, slot, page));
+            return;
+        }
         if (request == RECONFIGURE_WIDGET) {
             // Both Done and Back keep the existing ID and placement, even after recreation.
             setEditingWidgets(true);
@@ -2796,15 +2805,28 @@ public final class HomeActivity extends Activity {
     }
 
     private LinearLayout buildPickerAppsTab(Dialog dialog, View dialogContent, AtlasTheme.Palette palette,
-                                            boolean[] draggingFromPicker) {
+                                            boolean[] draggingFromPicker, boolean shortcuts) {
         LinearLayout tab = new LinearLayout(this);
         tab.setOrientation(LinearLayout.VERTICAL);
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         int iconShape = DesktopShortcuts.resolveStyle(prefs, 0).shape;
 
-        List<AppEntry> allEntries = apps.isEmpty() ? queryApps(this) : new ArrayList<>(apps);
+        List<AppEntry> allEntries;
+        if (shortcuts) {
+            allEntries = new ArrayList<>();
+            PackageManager pm = getPackageManager();
+            for (ResolveInfo info : GestureShortcut.providers(this)) {
+                ActivityInfo activity = info.activityInfo;
+                allEntries.add(new AppEntry(new ComponentName(activity.packageName, activity.name),
+                        info.loadLabel(pm).toString(), info.loadIcon(pm), true));
+            }
+        } else {
+            allEntries = apps.isEmpty() ? queryApps(this) : new ArrayList<>(apps);
+        }
         List<AppEntry> filtered = new ArrayList<>(allEntries);
-        TextView emptyView = AllAppsActivity.createEmptyLabel(this, palette, "Ничего не найдено");
+        TextView emptyView = AllAppsActivity.createEmptyLabel(this, palette,
+                allEntries.isEmpty() ? "Нет доступных ярлыков" : "Ничего не найдено");
+        if (allEntries.isEmpty()) emptyView.setVisibility(View.VISIBLE);
         BaseAdapter appsAdapter = new BaseAdapter() {
             @Override public int getCount() { return filtered.size(); }
             @Override public Object getItem(int position) { return filtered.get(position); }
@@ -2818,14 +2840,14 @@ public final class HomeActivity extends Activity {
         };
 
         AllAppsActivity.SearchBar searchBar = AllAppsActivity.createSearchBar(this, palette,
-                "Поиск приложений", View.NO_ID, raw -> {
+                shortcuts ? "Поиск ярлыков" : "Поиск приложений", View.NO_ID, raw -> {
                     String query = raw.trim().toLowerCase(Locale.getDefault());
                     filtered.clear();
                     for (AppEntry entry : allEntries) {
                         if (entry.label.toLowerCase(Locale.getDefault()).contains(query)) filtered.add(entry);
                     }
                     appsAdapter.notifyDataSetChanged();
-                    emptyView.setVisibility(!allEntries.isEmpty() && filtered.isEmpty() ? View.VISIBLE : View.GONE);
+                    emptyView.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
                 });
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, dp(54));
         searchParams.bottomMargin = dp(8);
@@ -2842,7 +2864,7 @@ public final class HomeActivity extends Activity {
         appsGrid.setOnItemClickListener((parent, view, position, id) -> {
             getSystemService(InputMethodManager.class).hideSoftInputFromWindow(searchBar.input.getWindowToken(), 0);
             dialog.dismiss();
-            addShortcutWidget(filtered.get(position).component.flattenToString());
+            addShortcutWidget(filtered.get(position));
         });
         appsGrid.setOnItemLongClickListener((parent, view, position, id) -> {
             AppEntry app = filtered.get(position);
@@ -2870,7 +2892,7 @@ public final class HomeActivity extends Activity {
         return tab;
     }
 
-    private void addShortcutWidget(String component) {
+    private void addShortcutWidget(AppEntry app) {
         WidgetGrid grid = widgetGrid();
         if (grid == null) return;
         int columns = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
@@ -2882,14 +2904,49 @@ public final class HomeActivity extends Activity {
             Toast.makeText(this, "Недостаточно места для ярлыка", Toast.LENGTH_SHORT).show();
             return;
         }
-        placeShortcut(component, grid, slot, columns, rows);
+        beginShortcut(app, grid, slot, columns, rows);
     }
 
-    private void placeShortcut(String component, WidgetGrid grid, Point slot, int columns, int rows) {
+    private void beginShortcut(AppEntry app, WidgetGrid grid, Point slot, int columns, int rows) {
+        if (!app.shortcutProvider) {
+            placeShortcut(app.component.flattenToString(), grid, slot, columns, rows, currentPage, null);
+            return;
+        }
+        pendingShortcutSlot = slot;
+        pendingShortcutPage = currentPage;
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_SHORTCUT).setComponent(app.component), CREATE_SHORTCUT);
+        } catch (ActivityNotFoundException | SecurityException error) {
+            pendingShortcutSlot = null;
+            Toast.makeText(this, "Ярлык недоступен", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void finishShortcut(Intent data, Point slot, int page) {
+        WidgetGrid grid = widgetGrid();
+        if (grid == null) return;
+        int columns = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
+        int rows = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
+        if (page >= pages.size() || slot.x + columns > grid.columns || slot.y + rows > grid.rows
+                || !gridSlotFree(grid, slot.x, slot.y, columns, rows, onPage(widgets, page))) {
+            Toast.makeText(this, "Нет места для ярлыка", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String action = DesktopShortcuts.readAction(this, data);
+        if (action == null) {
+            Toast.makeText(this, "Приложение не вернуло доступный ярлык", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        placeShortcut(action, grid, slot, columns, rows, page, data);
+    }
+
+    private void placeShortcut(String component, WidgetGrid grid, Point slot, int columns, int rows,
+                               int page, Intent result) {
         WidgetPlacement placement = new WidgetPlacement(newBuiltInId(SHORTCUT_WIDGET_ID), 0, 0, 0, 0);
         placement.component = component;
+        if (result != null) DesktopShortcuts.saveProviderIcon(this, placement.id, result);
         setGridPlacement(placement, grid, slot, columns, rows);
-        placement.page = currentPage;
+        placement.page = page;
         widgets.add(placement);
         saveWidgets();
         showWidgets();
@@ -2937,7 +2994,7 @@ public final class HomeActivity extends Activity {
         if (action == DragEvent.ACTION_DROP) {
             if (!fits) return false;
             if (widgetsHidden) setWidgetsHidden(false);
-            placeShortcut(app.component.flattenToString(), grid, new Point(column, row), columns, rows);
+            beginShortcut(app, grid, new Point(column, row), columns, rows);
             return true;
         }
         int color = fits ? AtlasTheme.palette(this).accent : EDIT_DELETE_COLOR;
@@ -2960,6 +3017,10 @@ public final class HomeActivity extends Activity {
 
     private void launchShortcutComponent(String flattened) {
         if (flattened == null || flattened.isEmpty()) return;
+        if (GestureShortcut.isShortcut(flattened)) {
+            DesktopShortcuts.launch(this, flattened);
+            return;
+        }
         AppEntry found = findApp(flattened);
         if (found != null) {
             launch(found);
@@ -5584,7 +5645,14 @@ public final class HomeActivity extends Activity {
         final ComponentName component;
         final String label;
         final Drawable icon;
+        final boolean shortcutProvider;
+
         AppEntry(ComponentName component, String label, Drawable icon) {
+            this(component, label, icon, false);
+        }
+
+        AppEntry(ComponentName component, String label, Drawable icon, boolean shortcutProvider) {
+            this.shortcutProvider = shortcutProvider;
             this.component = component;
             this.label = label;
             this.icon = icon;

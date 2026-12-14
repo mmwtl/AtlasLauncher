@@ -2,6 +2,10 @@ package com.mmwtl.atlaslauncher;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.content.res.Resources;
+import android.graphics.Canvas;
+import android.widget.Toast;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
@@ -117,7 +121,79 @@ final class DesktopShortcuts {
                 .apply();
     }
 
+    private static File providerIcon(Context context, int id) {
+        return new File(iconDir(context), "provider_" + id + ".png");
+    }
+
+    static void saveProviderIcon(Context context, int id, Intent result) {
+        File file = providerIcon(context, id);
+        // IDs may be reused after deleting a shortcut or importing a desktop.
+        file.delete();
+        try {
+            Bitmap bitmap = result.getParcelableExtra(Intent.EXTRA_SHORTCUT_ICON);
+            if (bitmap == null) {
+                Intent.ShortcutIconResource icon = result.getParcelableExtra(Intent.EXTRA_SHORTCUT_ICON_RESOURCE);
+                if (icon == null) return;
+                Resources res = context.getPackageManager().getResourcesForApplication(icon.packageName);
+                // ShortcutIconResource supplies a name from another APK, never a local R ID.
+                @android.annotation.SuppressLint("DiscouragedApi")
+                int resource = res.getIdentifier(icon.resourceName, null, icon.packageName);
+                Drawable drawable = res.getDrawable(resource, null);
+                bitmap = Bitmap.createBitmap(CUSTOM_ICON_MAX_PX, CUSTOM_ICON_MAX_PX, Bitmap.Config.ARGB_8888);
+                drawable.setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
+                drawable.draw(new Canvas(bitmap));
+            }
+            File dir = iconDir(context);
+            if (!dir.isDirectory() && !dir.mkdirs()) return;
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+        } catch (PackageManager.NameNotFoundException | IOException | RuntimeException ignored) {
+            // The target activity supplies the default icon if the provider icon is unusable.
+            file.delete();
+        }
+    }
+
+    static String readAction(Context context, Intent result) {
+        if (result == null) return null;
+        try {
+            Intent intent = result.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT);
+            if (intent == null || (intent.getComponent() == null && intent.getAction() == null)) return null;
+            intent.setClipData(null);
+            intent.setSelector(null);
+            intent.setFlags(0);
+            if (Intent.ACTION_CALL.equals(intent.getAction())) intent.setAction(Intent.ACTION_DIAL);
+            ActivityInfo info = intent.resolveActivityInfo(context.getPackageManager(), 0);
+            if (info == null || !info.exported) return null;
+            String name = result.getStringExtra(Intent.EXTRA_SHORTCUT_NAME);
+            if (name == null || name.trim().isEmpty()) name = info.loadLabel(context.getPackageManager()).toString();
+            return new GestureShortcut(name, intent).toAction();
+        } catch (RuntimeException invalidResult) {
+            return null;
+        }
+    }
+
+    static void launch(Context context, String action) {
+        try {
+            GestureShortcut shortcut = GestureShortcut.fromAction(action);
+            if (shortcut != null) {
+                Intent intent = shortcut.intent;
+                intent.setSelector(null);
+                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ActivityInfo info = intent.resolveActivityInfo(context.getPackageManager(), 0);
+                if (info != null && info.exported) {
+                    context.startActivity(intent);
+                    return;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // The target may have disappeared or no longer allow the launch.
+        }
+        Toast.makeText(context, "Ярлык недоступен", Toast.LENGTH_SHORT).show();
+    }
+
     static void deleteShortcutData(Context context, int widgetId) {
+        providerIcon(context, widgetId).delete();
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
         String iconName = prefs.getString(perKey(CUSTOM_ICON, widgetId), null);
         if (iconName != null) {
@@ -235,7 +311,13 @@ final class DesktopShortcuts {
                 labelSp, maxLines, labelGapDp, fontScale, style.iconSizeDp);
 
         Drawable customDrawable = loadCustomIcon(context, prefs, placement.id);
-        Drawable iconDrawable = cloneDrawable(customDrawable != null ? customDrawable : target.icon);
+        Drawable icon = target.icon;
+        if (customDrawable == null && GestureShortcut.isShortcut(placement.component)) {
+            File file = providerIcon(context, placement.id);
+            Bitmap bitmap = file.isFile() ? BitmapFactory.decodeFile(file.getPath()) : null;
+            if (bitmap != null) icon = new BitmapDrawable(context.getResources(), bitmap);
+        }
+        Drawable iconDrawable = cloneDrawable(customDrawable != null ? customDrawable : icon);
         ImageView iconView = new ImageView(context);
         iconView.setImageDrawable(iconDrawable);
         iconView.setScaleType(resolveScaleType(iconDrawable, customDrawable != null || style.shape != SHAPE_ORIGINAL));
@@ -352,6 +434,14 @@ final class DesktopShortcuts {
     static ResolvedTarget resolveTarget(Context context, String flattened, List<HomeActivity.AppEntry> loadedApps) {
         if (flattened == null || flattened.isEmpty()) {
             return new ResolvedTarget("Приложение", context.getDrawable(R.drawable.ic_apps), false);
+        }
+        if (GestureShortcut.isShortcut(flattened)) {
+            GestureShortcut shortcut = GestureShortcut.fromAction(flattened);
+            PackageManager pm = context.getPackageManager();
+            ActivityInfo info = shortcut == null ? null : shortcut.intent.resolveActivityInfo(pm, 0);
+            boolean available = info != null && info.exported;
+            return new ResolvedTarget(shortcut == null ? "Ярлык" : shortcut.label,
+                    available ? info.loadIcon(pm) : context.getDrawable(R.drawable.ic_apps), available);
         }
         if (loadedApps != null) {
             for (HomeActivity.AppEntry entry : loadedApps) {

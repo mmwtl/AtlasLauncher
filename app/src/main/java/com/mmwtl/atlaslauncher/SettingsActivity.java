@@ -744,15 +744,11 @@ public final class SettingsActivity extends ScaledActivity {
     private void chooseGestureShortcut(GestureMap.Gesture gesture) {
         PackageManager pm = getPackageManager();
         Intent pick = new Intent(Intent.ACTION_CREATE_SHORTCUT);
-        List<ResolveInfo> shortcuts = new ArrayList<>(pm.queryIntentActivities(pick, PackageManager.MATCH_DEFAULT_ONLY));
-        shortcuts.removeIf(info -> info.activityInfo == null || !info.activityInfo.exported
-                || (info.activityInfo.permission != null
-                && checkSelfPermission(info.activityInfo.permission) != PackageManager.PERMISSION_GRANTED));
+        List<ResolveInfo> shortcuts = GestureShortcut.providers(this);
         if (shortcuts.isEmpty()) {
             Toast.makeText(this, "Нет доступных ярлыков", Toast.LENGTH_SHORT).show();
             return;
         }
-        shortcuts.sort(new ResolveInfo.DisplayNameComparator(pm));
 
         LinearLayout list = column();
         list.setPadding(dp(24), dp(8), dp(24), dp(16));
@@ -1596,10 +1592,11 @@ public final class SettingsActivity extends ScaledActivity {
         };
         shortcutChanged = refresh;
 
-        LinearLayout targetCard = card(content, "Приложение и иконка", null);
-        TextView appInfo = hint("Приложение: " + DesktopShortcuts.resolveTarget(this, shortcutComponent, apps()).label);
+        boolean created = GestureShortcut.isShortcut(shortcutComponent);
+        LinearLayout targetCard = card(content, created ? "Ярлык и иконка" : "Приложение и иконка", null);
+        TextView appInfo = hint((created ? "Ярлык: " : "Приложение: ") + DesktopShortcuts.resolveTarget(this, shortcutComponent, apps()).label);
         targetCard.addView(appInfo);
-        action(targetCard, "Сменить приложение", () -> {
+        if (!created) action(targetCard, "Сменить приложение", () -> {
             List<HomeActivity.AppEntry> entries = apps();
             String[] names = new String[entries.size()];
             for (int i = 0; i < entries.size(); i++) names[i] = entries.get(i).label;
@@ -1614,7 +1611,7 @@ public final class SettingsActivity extends ScaledActivity {
         action(targetCard, "Своя подпись…", () -> {
             EditText input = new EditText(this);
             input.setSingleLine(true);
-            input.setHint("Оставьте пустым для названия приложения");
+            input.setHint("Оставьте пустым для исходного названия");
             input.setText(prefs.getString(DesktopShortcuts.perKey(DesktopShortcuts.CUSTOM_LABEL, widgetId), ""));
             input.setPadding(dp(24), dp(16), dp(24), dp(16));
             show(new AlertDialog.Builder(this).setTitle("Подпись ярлыка").setView(input)
