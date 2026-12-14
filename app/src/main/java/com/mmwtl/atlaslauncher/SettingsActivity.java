@@ -1772,7 +1772,8 @@ public final class SettingsActivity extends ScaledActivity {
                 "Моточасы считаются по оборотам двигателя (≥ 400 об/мин, чтобы отсечь стартер), получаемым из VHAL через ADB или Telnet.");
         HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 320, 160);
         View ehView = InfoWidgets.createEngineHours(this, previewPlacement, InfoWidgets.demoSnapshot());
-        preview.addView(ehView, margin(12, dp(152)));
+        ehView.setMinimumHeight(dp(previewPlacement.height));
+        preview.addView(ehView, margin(12, ViewGroup.LayoutParams.WRAP_CONTENT));
         Runnable changed = () -> InfoWidgets.updateEngineHours(this, ehView, previewPlacement, InfoWidgets.demoSnapshot());
 
         preview.addView(label("Основной счётчик"));
