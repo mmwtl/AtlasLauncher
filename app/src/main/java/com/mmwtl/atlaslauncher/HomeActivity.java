@@ -5322,6 +5322,7 @@ public final class HomeActivity extends Activity {
         private float downY;
         private boolean paging;
         private boolean swipingUp;
+        private boolean pullBuiltInDrawer;
         private boolean blocked;
 
         PagedRow(Context context) {
@@ -5368,7 +5369,7 @@ public final class HomeActivity extends Activity {
             if (action == MotionEvent.ACTION_POINTER_DOWN) {
                 // Multi-finger gestures are neither page swipes nor All Apps swipes.
                 if (paging && !blocked) snapToPage(currentPage);
-                if (swipingUp && !blocked) cancelDrawerPull();
+                if (swipingUp && pullBuiltInDrawer && !blocked) cancelDrawerPull();
                 swipingUp = false;
                 blocked = true;
             } else if (action == MotionEvent.ACTION_MOVE && !blocked) {
@@ -5391,9 +5392,9 @@ public final class HomeActivity extends Activity {
                         }
                         swipingUp = true;
                         downY -= touchSlop;
-                        beginDrawerPull();
-                        updateDrawerPull(downY - event.getY());
-                        return true;
+                        pullBuiltInDrawer = getSharedPreferences(PREFS, MODE_PRIVATE)
+                                .getString(DRAWER_ACTIVITY, "").isEmpty();
+                        if (pullBuiltInDrawer) beginDrawerPull();
                     } else {
                         return false;
                     }
@@ -5402,7 +5403,7 @@ public final class HomeActivity extends Activity {
                     // Past the first and the last page the pages follow the finger only a little.
                     if (dx > 0 && currentPage == 0 || dx < 0 && currentPage == pages.size() - 1) dx /= 3;
                     layoutPages(dx);
-                } else if (swipingUp) {
+                } else if (swipingUp && pullBuiltInDrawer) {
                     updateDrawerPull(downY - event.getY());
                 }
             } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && !blocked) {
@@ -5419,8 +5420,9 @@ public final class HomeActivity extends Activity {
                     float yVelocity = velocity.getYVelocity();
                     if (action == MotionEvent.ACTION_UP && upDistance > 0
                             && (upDistance > dp(72) || yVelocity < -minFling)) {
-                        completeDrawerPull(yVelocity);
-                    } else {
+                        if (pullBuiltInDrawer) completeDrawerPull(yVelocity);
+                        else AllAppsActivity.open(HomeActivity.this);
+                    } else if (pullBuiltInDrawer) {
                         cancelDrawerPull();
                     }
                     swipingUp = false;
