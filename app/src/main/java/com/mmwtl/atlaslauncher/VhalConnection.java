@@ -9,9 +9,11 @@ import java.io.IOException;
 final class VhalConnection {
     static final String KEY_MODE = "telemetry_connection_mode";
     static final int AUTO = 0, ATLAS = 1, PREFACE = 2, TELNET = 3, CUSTOM = 4;
-    // A cached Telnet address gets one quick attempt before ADB and full discovery.
+    // Try the cached Telnet address before ADB and full discovery.
     static final int CACHED_TELNET = -1;
     private static final String LAST_MODE = "last_mode", LAST_TELNET = "last_telnet";
+
+    private static final String LAST_TELNET_HOST = "last_telnet_host";
 
     private final LocalAdbClient adb;
     private final LocalTelnet telnet = new LocalTelnet();
@@ -62,6 +64,7 @@ final class VhalConnection {
         int mode = mode(prefs);
         int last = cache.getInt(LAST_MODE, AUTO);
         int savedPort = cache.getInt(LAST_TELNET, 0);
+        String savedHost = cache.getString(LAST_TELNET_HOST, LocalAdbClient.DEFAULT_HOST);
         StringBuilder errors = new StringBuilder();
         for (int attempt : order(mode, last)) {
             boolean cachedOnly = attempt == CACHED_TELNET;
@@ -70,10 +73,13 @@ final class VhalConnection {
                 String output;
                 if (candidate == TELNET) {
                     adb.close();
-                    telnet.connect(savedPort, cachedOnly);
-                    address = "Telnet 127.0.0.1:" + telnet.port();
+                    telnet.connect(savedHost, savedPort, cachedOnly);
+                    String host = telnet.host();
+                    address = "Telnet " + (host.contains(":") ? "[" + host + "]" : host) + ":" + telnet.port();
                     output = telnet.exec(command, timeoutMs);
-                    if (telnet.port() != savedPort) cache.edit().putInt(LAST_TELNET, telnet.port()).apply();
+                    if (telnet.port() != savedPort || !host.equals(savedHost)) {
+                        cache.edit().putInt(LAST_TELNET, telnet.port()).putString(LAST_TELNET_HOST, host).apply();
+                    }
                 } else {
                     telnet.close();
                     String host = LocalAdbClient.DEFAULT_HOST;
@@ -89,7 +95,10 @@ final class VhalConnection {
                 return output;
             } catch (IOException error) {
                 close();
-                if (cachedOnly) continue;
+                if (cachedOnly) {
+                    savedPort = 0;
+                    continue;
+                }
                 if (errors.length() > 0) errors.append('\n');
                 errors.append(candidate == TELNET ? "Telnet" : address).append(": ").append(error.getMessage());
             }

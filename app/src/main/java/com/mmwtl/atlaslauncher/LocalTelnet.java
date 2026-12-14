@@ -7,29 +7,40 @@ import java.io.EOFException;
 import java.io.FileReader;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** Local VHAL transport. Only connect to loopback, never to other machines on the car network. */
+/** Local VHAL transport. Only use addresses assigned to this head unit. */
 final class LocalTelnet {
+    private static final String ANY_IPV6 = "00000000000000000000000000000000";
     private static final int IAC = 255;
     private static final int WILL = 251, WONT = 252, DO = 253, DONT = 254, SB = 250, SE = 240;
     private Socket socket;
     private BufferedInputStream input;
     private OutputStream output;
     private int readTimeout;
-    private int port;
+    private InetSocketAddress endpoint;
     private int offset;
 
     int port() {
-        return port;
+        return endpoint.getPort();
+    }
+
+    String host() {
+        return endpoint.getAddress().getHostAddress();
     }
 
     void close() {
@@ -42,86 +53,140 @@ final class LocalTelnet {
         }
     }
 
-    static int listenerPort(String row) {
-        String[] parts = row.trim().split("\\s+");
-        if (parts.length < 4 || !"0A".equals(parts[3])) return 0;
-        String[] local = parts[1].split(":");
-        if (local.length != 2 || local[1].length() != 4) return 0;
-        switch (local[0]) {
-            case "0100007F":
-            case "00000000":
-            case "00000000000000000000000000000000":
-            case "0000000000000000FFFF00000100007F":
-                try {
-                    return Integer.parseInt(local[1], 16);
-                } catch (NumberFormatException ignored) {
-                    return 0;
+    // /proc/net/tcp6 stores each 32-bit word in little-endian order on OneOS.
+    static String procAddress(InetAddress address) {
+        byte[] bytes = address.getAddress();
+        StringBuilder hex = new StringBuilder();
+        for (int i = 0; i < bytes.length; i++) {
+            int b = bytes[i ^ 3] & 255;
+            hex.append("0123456789ABCDEF".charAt(b >> 4)).append("0123456789ABCDEF".charAt(b & 15));
+        }
+        return hex.toString();
+    }
+
+    private static Map<String, InetAddress> localAddresses() throws IOException {
+        Map<String, InetAddress> hosts = new HashMap<>();
+        InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        InetAddress loopback6 = InetAddress.getByName("::1");
+        hosts.put(procAddress(loopback), loopback);
+        hosts.put(procAddress(loopback6), loopback6);
+        hosts.put("00000000", loopback);
+        hosts.put(ANY_IPV6, loopback6);
+        hosts.put("0000000000000000FFFF00000100007F", loopback);
+        try {
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces != null && interfaces.hasMoreElements()) {
+                NetworkInterface network = interfaces.nextElement();
+                if (!network.isUp()) continue;
+                for (InetAddress address : Collections.list(network.getInetAddresses())) {
+                    hosts.put(procAddress(address), address);
                 }
-            default:
-                return 0;
+            }
+        } catch (IOException | SecurityException ignored) {
+            // Loopback remains available even when interface enumeration is restricted.
+        }
+        return hosts;
+    }
+
+    static InetSocketAddress listener(String row, Map<String, InetAddress> hosts) {
+        String[] parts = row.trim().split("\\s+");
+        if (parts.length < 4 || !"0A".equals(parts[3])) return null;
+        String[] local = parts[1].split(":");
+        if (local.length != 2 || local[1].length() != 4) return null;
+        InetAddress address = hosts.get(local[0]);
+        if (address == null) return null;
+        try {
+            int port = Integer.parseInt(local[1], 16);
+            if (port <= 0 || port == LocalAdbClient.DEFAULT_PORT || port == LocalAdbClient.PREFACE_PORT) return null;
+            return new InetSocketAddress(address, port);
+        } catch (NumberFormatException ignored) {
+            return null;
         }
     }
 
-    private static List<Integer> localPorts() {
-        Set<Integer> ports = new LinkedHashSet<>();
-        ports.add(23);
-        ports.add(2323);
+    static Set<InetSocketAddress> initialEndpoints(Map<String, InetAddress> hosts, String savedHost,
+                                                   int savedPort, boolean preferredOnly) {
+        Set<InetSocketAddress> endpoints = new LinkedHashSet<>();
+        if (savedPort > 0) {
+            for (InetAddress host : hosts.values()) {
+                if (host.getHostAddress().equals(savedHost)) {
+                    endpoints.add(new InetSocketAddress(host, savedPort));
+                    break;
+                }
+            }
+        }
+        if (!preferredOnly) endpoints.add(new InetSocketAddress(hosts.get("00000000"), 23));
+        return endpoints;
+    }
+
+    void connect(String savedHost, int savedPort, boolean preferredOnly) throws IOException {
+        if (socket != null) return;
+        long deadline = System.nanoTime() + 15_000_000_000L;
+        Map<String, InetAddress> hosts = localAddresses();
+        Set<InetSocketAddress> initial = initialEndpoints(hosts, savedHost, savedPort, preferredOnly);
+        for (InetSocketAddress candidate : initial) {
+            if (tryOpen(candidate, deadline)) return;
+        }
+        if (preferredOnly) throw new IOException("Сохранённый Telnet недоступен");
+
+        Set<InetSocketAddress> listeners = new LinkedHashSet<>();
+        boolean restricted = false;
         for (String file : new String[]{"/proc/net/tcp", "/proc/net/tcp6"}) {
             try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
                 String row;
                 while ((row = reader.readLine()) != null) {
-                    int candidate = listenerPort(row);
-                    if (candidate > 0) ports.add(candidate);
+                    InetSocketAddress candidate = listener(row, hosts);
+                    if (candidate == null) continue;
+                    listeners.add(candidate);
+                    if (row.trim().split("\\s+", 3)[1].startsWith(ANY_IPV6 + ":")) {
+                        // A dual-stack wildcard can accept IPv4 even if IPv6 is disabled.
+                        listeners.add(new InetSocketAddress(hosts.get("00000000"), candidate.getPort()));
+                    }
                 }
             } catch (IOException | SecurityException ignored) {
-                // Some builds restrict /proc/net. Known and previously saved ports still work.
+                restricted = true;
             }
         }
-        ports.remove(LocalAdbClient.DEFAULT_PORT);
-        ports.remove(LocalAdbClient.PREFACE_PORT);
-        return new ArrayList<>(ports);
-    }
-
-    void connect(int preferred, boolean preferredOnly) throws IOException {
-        if (socket != null) return;
-        long deadline = System.nanoTime() + 3_000_000_000L;
-        if (preferred > 0 && tryOpen(preferred, deadline)) return;
-        if (!preferredOnly) {
-            List<Integer> ports = localPorts();
-            for (int i = 0; i < ports.size() && System.nanoTime() < deadline; i++) {
-                offset %= ports.size();
-                int candidate = ports.get(offset++);
-                if (candidate != preferred && tryOpen(candidate, deadline)) return;
-            }
+        listeners.add(new InetSocketAddress(hosts.get("00000000"), 2323));
+        listeners.removeAll(initial);
+        List<InetSocketAddress> candidates = new ArrayList<>(listeners);
+        candidates.sort((a, b) -> Integer.compare(b.getPort(), a.getPort()));
+        int tried = 0;
+        while (tried < candidates.size() && System.nanoTime() < deadline) {
+            offset %= candidates.size();
+            tried++;
+            if (tryOpen(candidates.get(offset++), deadline)) return;
         }
-        throw new IOException("Локальный Telnet не найден");
+        throw new IOException("Локальный Telnet не найден. Проверено адресов: "
+                + (initial.size() + tried) + "/" + (initial.size() + candidates.size())
+                + (restricted ? ". Доступ к списку портов ограничен" : "")
+                + (System.nanoTime() >= deadline ? ". Истекло время поиска" : ""));
     }
 
-    private boolean tryOpen(int candidate, long deadline) {
+    private boolean tryOpen(InetSocketAddress candidate, long deadline) {
         try {
             socket = new Socket();
             readTimeout = 0;
-            socket.connect(new InetSocketAddress(LocalAdbClient.DEFAULT_HOST, candidate), 250);
+            long remainingMs = (deadline - System.nanoTime()) / 1_000_000L;
+            if (remainingMs <= 0) throw new SocketTimeoutException();
+            socket.connect(candidate, (int) Math.min(1000, remainingMs));
             input = new BufferedInputStream(socket.getInputStream());
             output = socket.getOutputStream();
-            // Require a Telnet greeting or shell prompt before sending anything to a dynamic port.
-            if (candidate != 23 && candidate != 2323) {
-                input.mark(256);
-                int previous = read(Math.min(deadline, System.nanoTime() + 200_000_000L));
-                boolean greeting = previous == IAC;
-                long promptDeadline = Math.min(deadline, System.nanoTime() + 200_000_000L);
-                for (int i = 0; !greeting && i < 254; i++) {
-                    int next = read(promptDeadline);
-                    greeting = (previous == '#' || previous == '$') && next == ' ';
-                    previous = next;
+            long bannerDeadline = Math.min(deadline, System.nanoTime() + 500_000_000L);
+            while (true) {
+                int b;
+                try {
+                    b = read(bannerDeadline);
+                } catch (SocketTimeoutException done) {
+                    break;
                 }
-                if (!greeting) throw new IOException("Нет приглашения shell");
-                input.reset();
+                if (b == IAC) negotiate(bannerDeadline);
             }
+            // BusyBox can stay silent until the first command. Require both the probe and exit marker.
             String probe = "atlas_" + UUID.randomUUID();
-            if (exchange("echo " + probe, Math.min(deadline, System.nanoTime() + 800_000_000L))
+            if (exchange("echo " + probe, Math.min(deadline, System.nanoTime() + 5_000_000_000L))
                     .trim().endsWith(probe)) {
-                port = candidate;
+                endpoint = candidate;
                 return true;
             }
         } catch (IOException ignored) {
@@ -140,6 +205,19 @@ final class LocalTelnet {
         }
     }
 
+    private boolean negotiate(long deadline) throws IOException {
+        int op = read(deadline);
+        if (op >= WILL && op <= DONT) {
+            int option = read(deadline);
+            if (op == WILL || op == DO) {
+                output.write(new byte[]{(byte) IAC, (byte) (op == WILL ? DONT : WONT), (byte) option});
+            }
+        } else if (op == SB) {
+            while (read(deadline) != IAC || read(deadline) != SE) { }
+        }
+        return op == IAC;
+    }
+
     private String exchange(String command, long deadline) throws IOException {
         String marker = "atlas_" + UUID.randomUUID();
         output.write((command + "; echo " + marker + "$?\n").getBytes(StandardCharsets.UTF_8));
@@ -149,15 +227,7 @@ final class LocalTelnet {
         while (result.length() + line.size() < 262144) {
             int b = read(deadline);
             if (b == IAC) {
-                int op = read(deadline);
-                if (op >= WILL && op <= DONT) {
-                    int option = read(deadline);
-                    if (op == WILL || op == DO) {
-                        output.write(new byte[]{(byte) IAC, (byte) (op == WILL ? DONT : WONT), (byte) option});
-                    }
-                } else if (op == SB) {
-                    while (read(deadline) != IAC || read(deadline) != SE) { }
-                } else if (op == IAC) line.write(IAC);
+                if (negotiate(deadline)) line.write(IAC);
             } else if (b == '\n') {
                 String text = line.toString("UTF-8");
                 line.reset();
