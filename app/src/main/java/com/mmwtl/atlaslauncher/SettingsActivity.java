@@ -848,19 +848,28 @@ public final class SettingsActivity extends ScaledActivity {
         grantCommand.setTypeface(Typeface.MONOSPACE);
         appWidgets.addView(grantCommand);
 
-        LinearLayout cluster = card(page, "Приборная панель",
-                "Яркость приборки меняется вместе с яркостью экрана: ползунки в шторке встают на одно деление. "
-                        + "Ползунок приборки по-прежнему работает, но до следующего изменения яркости экрана.");
-        toggle(cluster, "Яркость как у экрана", HomeActivity.CLUSTER_BRIGHTNESS, false, () -> { });
-
-        LinearLayout carData = card(page, "Автомобиль и датчики",
-                "По умолчанию лаунчер получает данные датчиков напрямую через ECarX. "
-                        + "Включите переключатель, чтобы получать их через GInputBridge.");
+        LinearLayout carData = card(page, "Автомобиль и датчики", null);
+        toggle(carData, "Яркость приборной панели как у экрана", HomeActivity.CLUSTER_BRIGHTNESS, false, () -> { });
         boolean direct = prefs.getBoolean(TelemetryHub.KEY_CAR_DIRECT, GestureFilterService.DIRECT_BY_DEFAULT);
         toggle(carData, "Работать через GInputBridge", !direct, checked ->
                 prefs.edit().putBoolean(TelemetryHub.KEY_CAR_DIRECT, !checked).apply());
-        if (!DirectCar.available()) carData.addView(hint("На этом устройстве нет ECarX API: будет использоваться GInputBridge."));
-        Button fuelBtn = action(carData, "", () -> { });
+        if (!DirectCar.available()) carData.addView(hint("ECarX недоступен. Датчики работают через GInputBridge."));
+        LinearLayout adbBody = column();
+        Runnable syncAdbVisibility = () -> adbBody.setVisibility(
+                prefs.getBoolean(TelemetryHub.KEY_ADB_ENABLED, false) ? View.VISIBLE : View.GONE);
+        toggle(carData, "Локальный ADB для оборотов, передачи и моточасов",
+                TelemetryHub.KEY_ADB_ENABLED, false, syncAdbVisibility);
+
+        LinearLayout advanced = column();
+        advanced.setVisibility(View.GONE);
+        Button more = action(carData, "Дополнительно  ▾", () -> { });
+        more.setOnClickListener(v -> {
+            boolean show = advanced.getVisibility() != View.VISIBLE;
+            advanced.setVisibility(show ? View.VISIBLE : View.GONE);
+            more.setText(show ? "Дополнительно  ▴" : "Дополнительно  ▾");
+        });
+        carData.addView(advanced);
+        Button fuelBtn = action(advanced, "", () -> { });
         Runnable refreshFuel = () -> {
             float m = TelemetryHub.fuelMultiplier(prefs);
             float o = TelemetryHub.fuelOffset(prefs);
@@ -871,13 +880,7 @@ public final class SettingsActivity extends ScaledActivity {
         refreshFuel.run();
         fuelBtn.setOnClickListener(v -> editFuelFormula(refreshFuel));
 
-        LinearLayout adbCard = card(page, "Локальный ADB и VHAL",
-                "Чтение оборотов двигателя, ступени передачи (D1–D8) и учёт моточасов через локальный ADB.");
-        LinearLayout adbBody = column();
-        Runnable syncAdbVisibility = () -> adbBody.setVisibility(
-                prefs.getBoolean(TelemetryHub.KEY_ADB_ENABLED, false) ? View.VISIBLE : View.GONE);
-        toggle(adbCard, "Включить локальный ADB", TelemetryHub.KEY_ADB_ENABLED, false, syncAdbVisibility);
-
+        advanced.addView(adbBody);
         toggle(adbBody, "Считать моточасы в фоне", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
         adbBody.addView(hint("Когда включено вместе с локальным ADB, служба опрашивает обороты раз в 30 секунд, "
                 + "даже если поверх рабочего стола открыт навигатор."));
@@ -890,22 +893,13 @@ public final class SettingsActivity extends ScaledActivity {
         });
         adbBody.addView(probeResult);
 
-        LinearLayout adbAdvanced = column();
-        adbAdvanced.setVisibility(View.GONE);
-        Button adbMoreBtn = action(adbBody, "Дополнительно  ▾", () -> { });
-        adbMoreBtn.setOnClickListener(v -> {
-            boolean show = adbAdvanced.getVisibility() != View.VISIBLE;
-            adbAdvanced.setVisibility(show ? View.VISIBLE : View.GONE);
-            adbMoreBtn.setText(show ? "Дополнительно  ▴" : "Дополнительно  ▾");
-        });
-
-        adbAdvanced.addView(label("Порт подключения"));
+        adbBody.addView(label("Порт подключения"));
         int currentPort = prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT);
         String currentHost = prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST);
         int portChoice = LocalAdbClient.DEFAULT_HOST.equals(currentHost) && currentPort == LocalAdbClient.DEFAULT_PORT ? 0
                 : LocalAdbClient.DEFAULT_HOST.equals(currentHost) && currentPort == LocalAdbClient.PREFACE_PORT ? 1 : 2;
         TextView adbEndpointLabel = hint("Адрес: " + currentHost + ":" + currentPort);
-        choice(adbAdvanced, new String[]{"Atlas (5555)", "Preface (7777)", "Свой…"}, portChoice, index -> {
+        choice(adbBody, new String[]{"Atlas (5555)", "Preface (7777)", "Свой…"}, portChoice, index -> {
             if (index == 0) {
                 prefs.edit().putString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST)
                         .putInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT).apply();
@@ -920,18 +914,16 @@ public final class SettingsActivity extends ScaledActivity {
                         + prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT)));
             }
         });
-        adbAdvanced.addView(adbEndpointLabel);
-        adbAdvanced.addView(label("Частота опроса VHAL на рабочем столе"));
+        adbBody.addView(adbEndpointLabel);
+        adbBody.addView(label("Частота опроса VHAL на рабочем столе"));
         int pollMs = prefs.getInt(TelemetryHub.KEY_ADB_POLL_MS, TelemetryHub.DEFAULT_ADB_POLL_MS);
         int pollIndex = pollMs <= 1_000 ? 0 : pollMs <= 2_000 ? 1 : 2;
-        choice(adbAdvanced, new String[]{"1 секунда", "2 секунды", "5 секунд"}, pollIndex, index -> {
+        choice(adbBody, new String[]{"1 секунда", "2 секунды", "5 секунд"}, pollIndex, index -> {
             int ms = index == 0 ? 1_000 : index == 1 ? 2_000 : 5_000;
             prefs.edit().putInt(TelemetryHub.KEY_ADB_POLL_MS, ms).apply();
         });
-        adbAdvanced.addView(hint("Используется для живых показателей (обороты, ступень передачи). "
+        adbBody.addView(hint("Используется для живых показателей (обороты, ступень передачи). "
                 + "Для одних моточасов всегда используется шаг 30 секунд."));
-        adbBody.addView(adbAdvanced);
-        adbCard.addView(adbBody);
         syncAdbVisibility.run();
 
         LinearLayout redirect = card(page, "Панель климата",
