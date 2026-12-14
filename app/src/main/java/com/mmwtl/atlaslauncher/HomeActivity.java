@@ -516,7 +516,11 @@ public final class HomeActivity extends Activity {
                 if (editingWidgets) scheduleShowWidgets();
                 break;
             case GESTURES_ENABLED: case GESTURES_PRIORITY: case GESTURES_TRIGGER: case GESTURES_SCALE:
-            case GESTURES_SCALE_OVERLAY: case GESTURES_MAP: case GESTURES_DIRECT: applyGestures(); break;
+            case GESTURES_SCALE_OVERLAY: case GESTURES_MAP: applyGestures(); break;
+            case TelemetryHub.KEY_CAR_DIRECT: case GESTURES_DIRECT:
+                TelemetryHub.get(this).onSettingsChanged();
+                applyGestures();
+                break;
             case FAVORITES: loadFavorites(prefs); showFavorites(); break;
             case DOCK_LABELS: case DOCK_APPS: case DRAWER_ICON_SIZE: scheduleShowWidgets(); break;
             case DOCK_OPACITY: updateDock(); break;
@@ -1553,7 +1557,7 @@ public final class HomeActivity extends Activity {
                 .putExtra(GestureFilterService.EXTRA_SCALE_OVERLAY, prefs.getBoolean(GESTURES_SCALE_OVERLAY, true))
                 .putExtra(GestureFilterService.EXTRA_MAP, prefs.getString(GESTURES_MAP, null))
                 .putExtra(GestureFilterService.EXTRA_DIRECT,
-                        prefs.getBoolean(GESTURES_DIRECT, GestureFilterService.DIRECT_BY_DEFAULT));
+                        TelemetryHub.directPreferred(prefs));
         try {
             if (prefs.getBoolean(GESTURES_ENABLED, false)) startForegroundService(service);
             else stopService(service);

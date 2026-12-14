@@ -140,7 +140,6 @@ public final class SettingsActivity extends ScaledActivity {
     private List<HomeActivity.AppEntry> apps;
     private LinearLayout wallpaperPresets;
     private LinearLayout slidePresets;
-    private Switch slideshowSwitch;
     private LinearLayout ownSlides;
     private LinearLayout modeChoice;
     private LinearLayout wallpaperSection;
@@ -148,6 +147,7 @@ public final class SettingsActivity extends ScaledActivity {
     /** Whether the wallpaper controls edit the night settings; they may differ from the mode on screen. */
     private boolean editNight;
     private LinearLayout redirectState;
+    private Runnable refreshOverlayPermission;
     private LinearLayout gestureRows;
     // Index of the finger count shown in the gesture table: two, three, four.
     private int gestureFingers;
@@ -258,6 +258,7 @@ public final class SettingsActivity extends ScaledActivity {
         super.onResume();
         // The accessibility service may have been enabled in Android settings.
         updateRedirectState();
+        if (refreshOverlayPermission != null) refreshOverlayPermission.run();
         if (refreshColorThemes != null) {
             refreshColorThemes.run();
         }
@@ -318,19 +319,15 @@ public final class SettingsActivity extends ScaledActivity {
 
     private void buildAppearanceTab(LinearLayout page) {
         LinearLayout theme = card(page, "Тема",
-                "Режим дня/ночи, цветовая схема и прозрачность фона для рабочего стола, встроенных плиток и синхронизированных виджетов Atlas.");
+                "Тема применяется к лаунчеру и синхронизированным виджетам Atlas.");
         // The theme is set on the resources when an activity starts; this one shows it right away too.
         choice(theme, ThemeMode.KEY, new String[]{"Авто", "День", "Ночь"}, ThemeMode.AUTO, () -> {
             ThemeProvider.notifyChanged(this);
             recreate();
         });
-        theme.addView(label("Цветовая схема"));
         colorThemeSection(theme);
 
-        LinearLayout background = card(page, "Фон", null);
-        background.addView(Ui.heading(this, "День и ночь", 16), margin(12, -2));
-        background.addView(hint("У дня и ночи могут быть свои фоны. Фон меняется вместе с темой, "
-                + "а частота смены общая для обоих режимов."));
+        LinearLayout background = card(page, "Фон", "Дневной и ночной фоны меняются вместе с темой.");
         toggle(background, "Разные фоны днём и ночью", prefs.getBoolean(HomeActivity.WALLPAPER_BY_MODE, false), on -> {
             SharedPreferences.Editor edit = prefs.edit().putBoolean(HomeActivity.WALLPAPER_BY_MODE, on);
             // The first time the night starts as a copy of the current settings, so nothing is lost at dusk.
@@ -346,25 +343,10 @@ public final class SettingsActivity extends ScaledActivity {
         modeChoice = column();
         background.addView(modeChoice);
 
-        LinearLayout slideshow = column();
-        slideshow.addView(Ui.heading(this, "Сменяемый фон", 16));
-        slideshow.addView(hint("Новый фон проявляется плавно, поверх прежнего, чтобы не отвлекать в дороге."));
-        background.addView(slideshow, margin(16, -2));
-        slideshowSection = slideshow;
         LinearLayout options = column();
-        slideshowSwitch = toggle(slideshow, "Менять фон", prefs.getBoolean(editKey(HomeActivity.SLIDESHOW), false), on -> {
-            prefs.edit().putBoolean(editKey(HomeActivity.SLIDESHOW), on).apply();
-            options.setVisibility(on ? View.VISIBLE : View.GONE);
-            wallpaperSection.setVisibility(on ? View.GONE : View.VISIBLE);
-            if (on) {
-                prefs.edit().remove(editKey(HomeActivity.VIDEO_WALLPAPER)).apply();
-                releaseUnusedFiles();
-                showWallpaperPreview();
-            }
-        });
-        options.setVisibility(slideshowSwitch.isChecked() ? View.VISIBLE : View.GONE);
-        slideshow.addView(options);
-        options.addView(label("Изображения · отметьте фоны, которые будут сменять друг друга"));
+        slideshowSection = options;
+        background.addView(options, margin(12, -2));
+        options.addView(hint("Отметьте изображения для плавной смены фона. Интервал общий для дня и ночи."));
         slidePresets = thumbnailRow(options);
         for (int i = 0; i < HomeActivity.PRESET_WALLPAPERS.length; i++) {
             String uri = HomeActivity.presetUri(this, HomeActivity.PRESET_WALLPAPERS[i]);
@@ -410,9 +392,6 @@ public final class SettingsActivity extends ScaledActivity {
         showInterval.run();
 
         LinearLayout wallpaper = column();
-        wallpaper.addView(Ui.heading(this, "Фон рабочего стола", 16));
-        wallpaper.addView(hint("Изображение, GIF/WebP-анимация или видео. Видео повторяется без звука. "
-                + "Анимации воспроизводятся на Android 9 и новее. Фон заполняет экран с обрезкой по краям."));
         background.addView(wallpaper, margin(16, -2));
         wallpaperSection = wallpaper;
         wallpaperKind = label("");
@@ -422,18 +401,18 @@ public final class SettingsActivity extends ScaledActivity {
         wallpaperPreview.setBackground(Ui.rounded(Ui.SURFACE_RAISED, dp(8)));
         wallpaperPreview.setClipToOutline(true);
         wallpaper.addView(wallpaperPreview, margin(12, dp(180)));
-        wallpaper.addView(label("Встроенные фоны · листайте в сторону"));
-        wallpaperPresets = thumbnailRow(wallpaper);
+        LinearLayout picker = expandable(wallpaper, "Выбрать фон");
+        picker.addView(hint("Листайте встроенные фоны в сторону. Изображения и видео заполняют экран с обрезкой по краям."));
+        wallpaperPresets = thumbnailRow(picker);
         for (int i = 0; i < HomeActivity.PRESET_WALLPAPERS.length; i++) {
             String uri = HomeActivity.presetUri(this, HomeActivity.PRESET_WALLPAPERS[i]);
             thumbnail(wallpaperPresets, uri, HomeActivity.PRESET_NAMES[i]).setOnClickListener(v ->
                     chooseWallpaper(uri));
         }
-        action(wallpaper, "Выбрать изображение или анимацию", () -> pickMedia(PICK_WALLPAPER, false));
-        action(wallpaper, "Выбрать видео", () -> pickMedia(PICK_VIDEO, false));
-        action(wallpaper, "Вернуть стандартный фон", () -> chooseWallpaper(null));
+        action(picker, "Выбрать изображение или анимацию", () -> pickMedia(PICK_WALLPAPER, false));
+        action(picker, "Выбрать видео", () -> pickMedia(PICK_VIDEO, false));
+        action(picker, "Вернуть стандартный фон", () -> chooseWallpaper(null));
 
-        wallpaperSection.setVisibility(slideshowSwitch.isChecked() ? View.GONE : View.VISIBLE);
         showEditedMode();
     }
 
@@ -517,21 +496,20 @@ public final class SettingsActivity extends ScaledActivity {
     }
 
     private void buildGesturesTab(LinearLayout page) {
-        LinearLayout desktopGestures = card(page, "Жесты рабочего стола",
-                "Работают на рабочем столе без разрешения «Поверх других приложений».");
-        toggle(desktopGestures, "Все приложения свайпом вверх", HomeActivity.SWIPE_UP_ALL_APPS, true, () -> { });
-
-        LinearLayout gestures = card(page, "Жесты",
-                "Работают поверх любых приложений. Жест начинается между верхней и климатической панелями. "
-                        + "Касания в этой области проходят через AtlasLauncher, а не через штатную службу жестов.");
+        LinearLayout gestures = card(page, "Жесты", null);
+        toggle(gestures, "Все приложения свайпом вверх", HomeActivity.SWIPE_UP_ALL_APPS, true, () -> { });
+        gestures.addView(hint("Работает на рабочем столе без дополнительных разрешений."));
         toggle(gestures, "Жесты несколькими пальцами", HomeActivity.GESTURES_ENABLED, false, () -> { });
+        gestures.addView(hint("В любом приложении начинайте жест между верхней панелью и панелью климата."));
         toggle(gestures, "Жесты важнее приложений", HomeActivity.GESTURES_PRIORITY, false, () -> { });
-        gestures.addView(hint("Включено: касание несколькими пальцами сначала проверяется как жест, и приложение "
-                + "не сдвигается под ним. Масштаб и поворот в картах начнутся немного позже, до полусекунды. "
-                + "Выключено: приложение получает касание сразу, а при срабатывании жеста оно отменяется."));
-        gestures.addView(hint("Нужно разрешение «Поверх других приложений»: без него не будет шкалы и карточек "
-                + "со значениями, а жесты не смогут открывать экраны и приложения поверх другого приложения."));
-        action(gestures, "Разрешить показ поверх приложений  ↗", () -> {
+        gestures.addView(hint("Приоритет предотвращает сдвиг содержимого под пальцами, но может задержать "
+                + "масштабирование карты до полусекунды."));
+        TextView overlayStatus = hint("Показ поверх других приложений разрешён.");
+        gestures.addView(overlayStatus);
+        LinearLayout permission = column();
+        gestures.addView(permission);
+        permission.addView(hint("Разрешите показ поверх приложений для шкалы, карточек и запуска приложений жестами."));
+        action(permission, "Разрешить показ поверх приложений  ↗", () -> {
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
             } catch (ActivityNotFoundException e) {
@@ -539,49 +517,55 @@ public final class SettingsActivity extends ScaledActivity {
             }
         });
 
-        LinearLayout map = card(page, "Что делают жесты",
-                "Нажмите на жест, чтобы выбрать действие. Регулировка, например громкость, занимает оба направления. "
-                        + "Жест без действия остаётся у приложения. Для двух пальцев вверх и вниз, если края не заданы "
-                        + "или во всех трёх зонах выбрано одно и то же, жест работает по всей ширине без разделения.");
+        refreshOverlayPermission = () -> {
+            boolean granted = Settings.canDrawOverlays(this);
+            overlayStatus.setVisibility(granted ? View.VISIBLE : View.GONE);
+            permission.setVisibility(granted ? View.GONE : View.VISIBLE);
+        };
+        gestures.addView(label("Срабатывание жестов"));
+        choice(gestures, HomeActivity.GESTURES_TRIGGER, new String[]{"Раньше", "Средне", "Позже"},
+                MultiFingerGestures.TRIGGER_NORMAL, () -> { });
+        gestures.addView(hint("Чем раньше срабатывает жест, тем короче движение и выше риск перехватить прокрутку."));
+
+        LinearLayout map = card(page, "Назначение жестов",
+                "Нажмите на жест, чтобы выбрать действие. Регулировка занимает оба направления. "
+                        + "Свободные жесты остаются у приложения.");
         gestureRows = column();
         map.addView(gestureRows);
         showGestureRows();
-        action(map, "Вернуть жесты по умолчанию", () -> {
+        LinearLayout extra = expandable(map, "Дополнительно");
+        extra.addView(hint("Для вертикальных жестов двумя пальцами края занимают по четверти экрана. "
+                + "Если края свободны или все три действия совпадают, жест работает по всей ширине."));
+        action(extra, "Вернуть жесты по умолчанию", () -> {
             prefs.edit().remove(HomeActivity.GESTURES_MAP).apply();
             showGestureRows();
         });
 
-        LinearLayout trigger = card(page, "Срабатывание жестов",
-                "Раньше: жест срабатывает после более короткого движения, но чаще перехватывает прокрутку "
-                        + "и масштаб в приложениях. Позже: нужно движение длиннее.");
-        choice(trigger, HomeActivity.GESTURES_TRIGGER, new String[]{"Раньше", "Средне", "Позже"},
-                MultiFingerGestures.TRIGGER_NORMAL, () -> { });
-
-        LinearLayout scale = card(page, "Шкала на весь экран",
-                "После срабатывания жеста значение задаёт положение пальцев: внизу минимум, вверху максимум, "
-                        + "при жесте вбок — слева и справа. Значение сразу переходит туда, где пальцы, поэтому начинайте "
-                        + "жест примерно у нужного уровня. Выключенные регулировки меняются по шагам.");
-        scaleToggle(scale, "Громкость", MultiFingerGestures.SCALE_VOLUME);
-        scaleToggle(scale, "Температура", MultiFingerGestures.SCALE_TEMPERATURE);
-        scaleToggle(scale, "Яркость", MultiFingerGestures.SCALE_BRIGHTNESS);
-        scaleToggle(scale, "Обдув", MultiFingerGestures.SCALE_FAN);
-        toggle(scale, "Рисовать шкалу поверх экрана", HomeActivity.GESTURES_SCALE_OVERLAY, true, () -> { });
-        scale.addView(hint("Полупрозрачная шкала со значениями на весь экран, пока пальцы на нём."));
-
-        LinearLayout car = card(page, "Управление автомобилем",
-                "Температуре, яркости, обдуву и переключателям климата нужен доступ к автомобилю. Без GInputBridge "
-                        + "AtlasLauncher обращается к функциям ГУ сам. Громкость и остальные действия от этого не зависят.");
-        boolean direct = prefs.getBoolean(HomeActivity.GESTURES_DIRECT, GestureFilterService.DIRECT_BY_DEFAULT);
-        toggle(car, "Работать через GInputBridge", !direct, checked ->
-                prefs.edit().putBoolean(HomeActivity.GESTURES_DIRECT, !checked).apply());
-        if (!DirectCar.available()) car.addView(hint("На этом устройстве нет функций ГУ: останется GInputBridge."));
-    }
-
-    private void scaleToggle(LinearLayout parent, String text, int bit) {
-        toggle(parent, text, (prefs.getInt(HomeActivity.GESTURES_SCALE, 0) & bit) != 0, checked -> {
+        LinearLayout adjustments = card(page, "Регулировки",
+                "Для датчиков и жестов GInputBridge настраивается в разделе «Система» → «Автомобиль и датчики».");
+        String[] names = {"Громкость", "Температура", "Яркость", "Обдув"};
+        int[] bits = {MultiFingerGestures.SCALE_VOLUME, MultiFingerGestures.SCALE_TEMPERATURE,
+                MultiFingerGestures.SCALE_BRIGHTNESS, MultiFingerGestures.SCALE_FAN};
+        LinearLayout scale = expandable(adjustments, "Полноэкранная шкала", () -> {
             int kinds = prefs.getInt(HomeActivity.GESTURES_SCALE, 0);
-            prefs.edit().putInt(HomeActivity.GESTURES_SCALE, checked ? kinds | bit : kinds & ~bit).apply();
+            List<String> selected = new ArrayList<>();
+            for (int i = 0; i < bits.length; i++) {
+                if ((kinds & bits[i]) != 0) selected.add(names[i].toLowerCase(Locale.ROOT));
+            }
+            if (selected.isEmpty()) return "выкл";
+            return selected.size() == bits.length ? "все регулировки" : TextUtils.join(", ", selected);
         });
+        scale.addView(hint("Значение сразу задаётся положением пальцев. Начинайте жест у нужного уровня. "
+                + "Остальные регулировки меняются по шагам."));
+        for (int i = 0; i < bits.length; i++) {
+            int bit = bits[i];
+            toggle(scale, names[i], (prefs.getInt(HomeActivity.GESTURES_SCALE, 0) & bit) != 0, checked -> {
+                int kinds = prefs.getInt(HomeActivity.GESTURES_SCALE, 0);
+                prefs.edit().putInt(HomeActivity.GESTURES_SCALE, checked ? kinds | bit : kinds & ~bit).apply();
+            });
+        }
+        toggle(scale, "Рисовать шкалу поверх экрана", HomeActivity.GESTURES_SCALE_OVERLAY, true, () -> { });
+        scale.addView(hint("Шкала видна, пока пальцы на экране. Если скрыть её, управление положением пальцев сохранится."));
     }
 
     private GestureMap gestureMap() {
@@ -854,10 +838,12 @@ public final class SettingsActivity extends ScaledActivity {
 
         LinearLayout carData = card(page, "Автомобиль и датчики", null);
         toggle(carData, "Яркость приборной панели как у экрана", HomeActivity.CLUSTER_BRIGHTNESS, false, () -> { });
-        boolean direct = prefs.getBoolean(TelemetryHub.KEY_CAR_DIRECT, GestureFilterService.DIRECT_BY_DEFAULT);
+        boolean direct = TelemetryHub.directPreferred(prefs);
         toggle(carData, "Работать через GInputBridge", !direct, checked ->
                 prefs.edit().putBoolean(TelemetryHub.KEY_CAR_DIRECT, !checked).apply());
-        if (!DirectCar.available()) carData.addView(hint("ECarX недоступен. Датчики работают через GInputBridge."));
+        carData.addView(hint(DirectCar.available()
+                ? "Общая настройка для датчиков и жестов управления автомобилем. Если выключена, используется ECarX напрямую."
+                : "ECarX недоступен. Для датчиков и управления автомобилем используется GInputBridge."));
         LinearLayout adbBody = column();
         Runnable syncAdbVisibility = () -> adbBody.setVisibility(
                 prefs.getBoolean(TelemetryHub.KEY_ADB_ENABLED, false) ? View.VISIBLE : View.GONE);
@@ -1528,9 +1514,6 @@ public final class SettingsActivity extends ScaledActivity {
             ThemeProvider.notifyChanged(this);
             Toast.makeText(this, "Тема «" + imported.title + "» импортирована", Toast.LENGTH_SHORT).show();
         }));
-        parent.addView(customActionsRow, margin(10, -2));
-        parent.addView(createImportRow, margin(8, -2));
-
         parent.addView(opacityHead, margin(14, -2));
         opacitySlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
@@ -1559,6 +1542,9 @@ public final class SettingsActivity extends ScaledActivity {
             ThemeProvider.notifyChanged(this);
         });
         parent.addView(opacitySlider, margin(4, -2));
+        LinearLayout tools = expandable(parent, "Управление темами");
+        tools.addView(customActionsRow, margin(10, -2));
+        tools.addView(createImportRow, margin(8, -2));
         syncUi.run();
     }
 
@@ -2057,10 +2043,18 @@ public final class SettingsActivity extends ScaledActivity {
                 showEditedMode();
             });
         }
-        String mode = !byMode ? "" : editNight ? " · ночь" : " · день";
-        ((TextView) wallpaperSection.getChildAt(0)).setText("Фон рабочего стола" + mode);
-        ((TextView) slideshowSection.getChildAt(0)).setText("Сменяемый фон" + mode);
-        slideshowSwitch.setChecked(prefs.getBoolean(editKey(HomeActivity.SLIDESHOW), false));
+        boolean slideshow = prefs.getBoolean(editKey(HomeActivity.SLIDESHOW), false);
+        choice(modeChoice, new String[]{"Один фон", "Слайд-шоу"}, slideshow ? 1 : 0, index -> {
+            boolean on = index == 1;
+            if (on == slideshow) return;
+            SharedPreferences.Editor edit = prefs.edit().putBoolean(editKey(HomeActivity.SLIDESHOW), on);
+            if (on) edit.remove(editKey(HomeActivity.VIDEO_WALLPAPER));
+            edit.apply();
+            if (on) releaseUnusedFiles();
+            showEditedMode();
+        });
+        wallpaperSection.setVisibility(slideshow ? View.GONE : View.VISIBLE);
+        slideshowSection.setVisibility(slideshow ? View.VISIBLE : View.GONE);
         List<String> slides = HomeActivity.slideshowImages(this, editNight);
         for (int i = 0; i < slidePresets.getChildCount(); i++) {
             View thumbnail = slidePresets.getChildAt(i);
@@ -2074,9 +2068,8 @@ public final class SettingsActivity extends ScaledActivity {
         SharedPreferences.Editor edit = prefs.edit().putBoolean(editKey(HomeActivity.SLIDESHOW), false)
                 .remove(editKey(HomeActivity.VIDEO_WALLPAPER));
         (uri == null ? edit.remove(editKey(HomeActivity.WALLPAPER)) : edit.putString(editKey(HomeActivity.WALLPAPER), uri)).apply();
-        slideshowSwitch.setChecked(false);
         releaseUnusedFiles();
-        showWallpaperPreview();
+        showEditedMode();
     }
 
     /** Gives up access to picked files no background uses any more; Android keeps only so many grants. */
@@ -2251,9 +2244,8 @@ public final class SettingsActivity extends ScaledActivity {
                 if (request == PICK_VIDEO) {
                     prefs.edit().putString(editKey(HomeActivity.VIDEO_WALLPAPER), uri.toString())
                             .putBoolean(editKey(HomeActivity.SLIDESHOW), false).apply();
-                    slideshowSwitch.setChecked(false);
                     releaseUnusedFiles();
-                    showWallpaperPreview();
+                    showEditedMode();
                 } else chooseWallpaper(uri.toString());
             } catch (SecurityException e) {
                 Toast.makeText(this, "Нет доступа к файлу", Toast.LENGTH_SHORT).show();

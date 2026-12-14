@@ -16,6 +16,20 @@ import java.util.Map;
 
 public class TelemetryCoreTest {
     @Test
+    public void sharedCarSourceDefaultsToDirectAndPrefersSystemOverLegacyGestures() {
+        Map<String, Object> values = new HashMap<>();
+        SharedPreferences prefs = preferences(values);
+        assertTrue(TelemetryHub.directPreferred(prefs));
+        values.put(HomeActivity.GESTURES_DIRECT, false);
+        assertFalse(TelemetryHub.directPreferred(prefs));
+        values.put(TelemetryHub.KEY_CAR_DIRECT, true);
+        assertTrue(TelemetryHub.directPreferred(prefs));
+        values.put(HomeActivity.GESTURES_DIRECT, true);
+        values.put(TelemetryHub.KEY_CAR_DIRECT, false);
+        assertFalse(TelemetryHub.directPreferred(prefs));
+    }
+
+    @Test
     public void engineHoursAccumulatesRunningTimeAndCapsSleepGaps() {
         EngineHoursTracker tracker = new EngineHoursTracker(3600L, 1800L, 0L, 250);
         // Idle and starter cranking (~300 rpm on G636) below threshold do not count.

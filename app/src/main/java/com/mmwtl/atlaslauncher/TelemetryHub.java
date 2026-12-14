@@ -520,8 +520,13 @@ final class TelemetryHub {
         });
     }
 
+    static boolean directPreferred(SharedPreferences prefs) {
+        // Older backups may contain only the gesture preference. An explicit System choice wins.
+        return prefs.getBoolean(KEY_CAR_DIRECT, prefs.getBoolean(HomeActivity.GESTURES_DIRECT, true));
+    }
+
     private boolean useDirectCar() {
-        return prefs.getBoolean(KEY_CAR_DIRECT, GestureFilterService.DIRECT_BY_DEFAULT) && DirectCar.available();
+        return directPreferred(prefs) && DirectCar.available();
     }
 
     private int configuredDriveModePropId() {
