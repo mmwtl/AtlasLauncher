@@ -441,12 +441,15 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout desktop = card(page, "Рабочий стол", null);
         toggle(desktop, "Несколько рабочих столов", HomeActivity.MULTIPLE_PAGES,
                 HomeActivity.multiplePagesEnabled(this), () -> { });
+        desktop.addView(hint("Листайте столы свайпом влево или вправо. При отключении виджеты на других столах сохранятся."));
         toggle(desktop, "Показывать индикаторы стаков", HomeActivity.STACK_INDICATORS, true, () -> { });
+        desktop.addView(hint("Точки сбоку показывают, какой виджет открыт в стаке. При редактировании они видны всегда."));
         Button drawer = action(desktop, "", () -> { });
         Runnable refreshAction = () -> drawer.setText("Все приложения: "
                 + drawerActionLabel(prefs.getString(HomeActivity.DRAWER_ACTIVITY, "")));
         refreshAction.run();
         drawer.setOnClickListener(v -> chooseDrawerAction(refreshAction));
+        desktop.addView(hint("Выбор действует для свайпа вверх и кнопок «Все приложения» в доке и на панели климата."));
 
         desktop.addView(label("Удержание для редактирования"));
         choice(desktop, HomeActivity.EDIT_DELAY, new String[]{"Стандартно", "1 с", "2 с", "3 с"}, 0, () -> { });
@@ -458,6 +461,8 @@ public final class SettingsActivity extends ScaledActivity {
             if (tap) return "двойное касание";
             return home ? "кнопка «Домой»" : "выкл";
         });
+        hide.addView(hint("Закреплённые виджеты останутся на экране. Чтобы вернуть остальные, повторите действие "
+                + "или войдите в режим редактирования."));
         toggle(hide, "Скрывать двойным касанием", HomeActivity.HIDE_BY_DOUBLE_TAP, false, () -> { });
         TextView homeHint = hint("В разделе «Система» → «Панель климата» включите перехват кнопки «Домой» "
                 + "и службу специальных возможностей.");
@@ -467,7 +472,8 @@ public final class SettingsActivity extends ScaledActivity {
         hide.addView(homeHint);
         syncHomeHint.run();
 
-        LinearLayout shortcuts = card(page, "Ярлыки", null);
+        LinearLayout shortcuts = card(page, "Ярлыки",
+                "Размер значка и подписи зависит от ячейки. Для отдельного ярлыка нажмите ⚙ в режиме редактирования.");
         shortcuts.addView(label("Форма иконок"));
         choice(shortcuts, DesktopShortcuts.ICON_SHAPE, new String[]{"Оригинал", "Скруглённая", "Круг", "Квадрат"},
                 DesktopShortcuts.SHAPE_ROUNDED, () -> { });
