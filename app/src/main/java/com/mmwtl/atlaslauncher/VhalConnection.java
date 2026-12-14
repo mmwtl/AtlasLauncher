@@ -36,6 +36,12 @@ final class VhalConnection {
         return CUSTOM;
     }
 
+    static boolean isLocal(SharedPreferences prefs) {
+        if (mode(prefs) != CUSTOM) return true;
+        String host = prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST);
+        return LocalAdbClient.DEFAULT_HOST.equals(host) || "localhost".equalsIgnoreCase(host) || "::1".equals(host);
+    }
+
     static int[] order(int mode, int last) {
         if (mode != AUTO) return new int[]{mode};
         if (last == PREFACE) return new int[]{PREFACE, ATLAS, TELNET};

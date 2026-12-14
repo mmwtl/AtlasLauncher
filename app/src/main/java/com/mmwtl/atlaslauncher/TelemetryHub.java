@@ -45,7 +45,7 @@ final class TelemetryHub {
 
     // Demand bitmask passed by HomeActivity / EngineHoursService.
     static final int NEED_CAR_SENSORS = 1;
-    static final int NEED_SYSTEM_METRICS = 1 << 1;
+    static final int NEED_RAM = 1 << 1;
     static final int NEED_VHAL_RPM = 1 << 2;
     static final int NEED_SPEED = 1 << 3;
     static final int NEED_VHAL_COOLANT = 1 << 4;
@@ -54,6 +54,8 @@ final class TelemetryHub {
     static final int NEED_DRIVE_MODE = 1 << 7;
     static final int NEED_GNSS = 1 << 8;
     static final int NEED_ENGINE_HOURS = 1 << 9;
+    static final int NEED_CPU = 1 << 10;
+    private static final int NEED_SYSTEM_METRICS = NEED_CPU | NEED_RAM;
     static final int NEED_CAR_ANY = NEED_CAR_SENSORS | NEED_SPEED | NEED_GEAR | NEED_DRIVE_MODE;
     static final int NEED_VHAL_LIVE = NEED_VHAL_RPM | NEED_VHAL_COOLANT | NEED_VHAL_OIL | NEED_GEAR;
     static final int NEED_VHAL_ANY = NEED_VHAL_LIVE | NEED_ENGINE_HOURS;
@@ -213,6 +215,10 @@ final class TelemetryHub {
         }
     }
 
+    private SystemMetricsSampler.CpuTicks previousCpu;
+    private volatile Object cpuRequest;
+    private volatile boolean cpuUsesShell;
+    private long retryShellAt;
     private volatile Integer cpuPercent;
     private volatile Integer ramPercent;
 
@@ -234,12 +240,70 @@ final class TelemetryHub {
     private final Runnable systemPollTask = new Runnable() {
         @Override public void run() {
             if (!desktopVisible || (desktopDemand & NEED_SYSTEM_METRICS) == 0) return;
-            cpuPercent = systemSampler.readCpuPercent();
-            ramPercent = systemSampler.readRamPercent();
+            if ((desktopDemand & NEED_CPU) != 0) pollCpu();
+            if ((desktopDemand & NEED_RAM) != 0) ramPercent = systemSampler.readRamPercent();
             notifyListeners();
             worker.postDelayed(this, SYSTEM_POLL_MS);
         }
     };
+
+    private void pollCpu() {
+        long now = SystemClock.elapsedRealtime();
+        SystemMetricsSampler.CpuTicks direct = systemSampler.readCpuTicks(now);
+        if (direct != null || !cpuShellEnabled()) {
+            cpuRequest = null;
+            retryShellAt = 0;
+            if (cpuUsesShell) {
+                cpuUsesShell = false;
+                vhalWorker.post(this::closeIdleConnection);
+            }
+            acceptCpu(direct);
+            return;
+        }
+        if (cpuRequest != null || now < retryShellAt) return;
+
+        // Serialize shell access with VHAL without blocking RAM and vehicle sensors.
+        cpuUsesShell = true;
+        Object request = new Object();
+        cpuRequest = request;
+        vhalWorker.post(() -> {
+            if (cpuRequest != request) return;
+            SystemMetricsSampler.CpuTicks sample = null;
+            try {
+                if (cpuShellEnabled()) {
+                    sample = SystemMetricsSampler.parseShellCpuTicks(connection.exec("head -n 1 /proc/stat", 2_000));
+                }
+            } catch (IOException error) {
+                Log.d(TAG, "CPU fallback failed: " + error.getMessage());
+            }
+            SystemMetricsSampler.CpuTicks result = sample;
+            worker.post(() -> {
+                if (cpuRequest != request) return;
+                cpuRequest = null;
+                if (!cpuShellEnabled()) return;
+                if (result == null) retryShellAt = SystemClock.elapsedRealtime() + 10_000L;
+                acceptCpu(result);
+                notifyListeners();
+            });
+        });
+    }
+
+    private boolean cpuShellEnabled() {
+        return desktopVisible && (desktopDemand & NEED_CPU) != 0
+                && prefs.getBoolean(KEY_ADB_ENABLED, false) && VhalConnection.isLocal(prefs);
+    }
+
+    private void closeIdleConnection() {
+        if (!prefs.getBoolean(KEY_ADB_ENABLED, false)
+                || ((effectiveDemand() & NEED_VHAL_ANY) == 0 && !(cpuUsesShell && cpuShellEnabled()))) {
+            connection.close();
+        }
+    }
+
+    private void acceptCpu(SystemMetricsSampler.CpuTicks sample) {
+        cpuPercent = SystemMetricsSampler.cpuPercent(previousCpu, sample);
+        previousCpu = sample;
+    }
 
     private final Runnable carPollTask = new Runnable() {
         @Override public void run() {
@@ -268,7 +332,7 @@ final class TelemetryHub {
             if (!adbEnabled || (demand & NEED_VHAL_ANY) == 0) {
                 adbConnected = false;
                 adbStatus = adbEnabled ? "Ожидание" : "Отключён";
-                connection.close();
+                closeIdleConnection();
                 return;
             }
             pollVhalOnce(demand);
@@ -369,6 +433,10 @@ final class TelemetryHub {
     }
 
     void onSettingsChanged() {
+        worker.post(() -> {
+            cpuRequest = null;
+            retryShellAt = 0;
+        });
         vhalWorker.post(connection::close);
         reconcile();
         notifyListeners();
@@ -414,7 +482,7 @@ final class TelemetryHub {
                         + (error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName());
                 main.post(() -> callback.onResult(false, text));
             } finally {
-                if ((effectiveDemand() & NEED_VHAL_ANY) == 0) connection.close();
+                closeIdleConnection();
             }
         });
     }
@@ -488,12 +556,14 @@ final class TelemetryHub {
         worker.post(() -> {
             // System metrics
             worker.removeCallbacks(systemPollTask);
+            if (!desktopVisible || (desktopDemand & NEED_CPU) == 0) {
+                cpuRequest = null;
+                cpuUsesShell = false;
+                acceptCpu(null);
+            }
+            if (!desktopVisible || (desktopDemand & NEED_RAM) == 0) ramPercent = null;
             if (desktopVisible && (desktopDemand & NEED_SYSTEM_METRICS) != 0) {
-                systemSampler.resetBaseline();
                 worker.post(systemPollTask);
-            } else {
-                cpuPercent = null;
-                ramPercent = null;
             }
 
             // Car sensors (GIB / Direct ECarX)
@@ -520,7 +590,7 @@ final class TelemetryHub {
             } else {
                 adbConnected = false;
                 adbStatus = adbEnabled ? "Ожидание" : "Отключён";
-                connection.close();
+                closeIdleConnection();
             }
         });
     }

@@ -136,9 +136,8 @@ final class InfoWidgets {
                 || metricEnabled(prefs, widgetId, 2) || metricEnabled(prefs, widgetId, 3)) {
             mask |= TelemetryHub.NEED_CAR_SENSORS;
         }
-        if (metricEnabled(prefs, widgetId, 4) || metricEnabled(prefs, widgetId, 5)) {
-            mask |= TelemetryHub.NEED_SYSTEM_METRICS;
-        }
+        if (metricEnabled(prefs, widgetId, 4)) mask |= TelemetryHub.NEED_CPU;
+        if (metricEnabled(prefs, widgetId, 5)) mask |= TelemetryHub.NEED_RAM;
         if (metricEnabled(prefs, widgetId, 6)) mask |= TelemetryHub.NEED_VHAL_RPM;
         if (metricEnabled(prefs, widgetId, 7)) mask |= TelemetryHub.NEED_SPEED;
         if (metricEnabled(prefs, widgetId, 8)) mask |= TelemetryHub.NEED_GEAR;

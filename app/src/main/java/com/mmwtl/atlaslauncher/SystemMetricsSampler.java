@@ -10,35 +10,38 @@ import java.io.IOException;
 
 /** Best-effort unprivileged CPU (/proc/stat delta) and RAM (ActivityManager) sampler. */
 final class SystemMetricsSampler {
-    private static final File PROC_STAT = new File("/proc/stat");
-    private static final int MAX_FAILURES = 3;
+    private final File procStat;
+    private static final long DIRECT_RETRY_MS = 30_000L;
 
     private final ActivityManager activityManager;
-    private CpuTicks previous;
-    private int failures;
-    private boolean cpuDisabled;
+    private long retryDirectAt;
 
     SystemMetricsSampler(Context context) {
-        activityManager = context.getApplicationContext().getSystemService(ActivityManager.class);
+        this(context.getApplicationContext().getSystemService(ActivityManager.class), new File("/proc/stat"));
     }
 
-    void resetBaseline() {
-        previous = null;
+    SystemMetricsSampler(ActivityManager activityManager, File procStat) {
+        this.activityManager = activityManager;
+        this.procStat = procStat;
     }
 
-    Integer readCpuPercent() {
-        if (cpuDisabled) return null;
-        CpuTicks current;
-        try (BufferedReader reader = new BufferedReader(new FileReader(PROC_STAT))) {
-            current = parseCpuTicks(reader.readLine());
+    CpuTicks readCpuTicks(long now) {
+        if (now < retryDirectAt) return null;
+        try (BufferedReader reader = new BufferedReader(new FileReader(procStat))) {
+            return parseCpuTicks(reader.readLine());
         } catch (IOException | SecurityException ignored) {
-            return recordFailure();
+            // Access may be restricted by firmware. Avoid repeated denials on every poll.
+            retryDirectAt = now + DIRECT_RETRY_MS;
+            return null;
         }
-        if (current == null) return recordFailure();
-        failures = 0;
-        Integer percent = cpuPercent(previous, current);
-        previous = current;
-        return percent;
+    }
+
+    static CpuTicks parseShellCpuTicks(String output) {
+        for (String line : output.split("\n")) {
+            CpuTicks ticks = parseCpuTicks(line);
+            if (ticks != null) return ticks;
+        }
+        return null;
     }
 
     Integer readRamPercent() {
@@ -48,12 +51,6 @@ final class SystemMetricsSampler {
         if (info.totalMem <= 0) return null;
         long used = Math.max(0, info.totalMem - info.availMem);
         return clampPercent(Math.round(used * 100f / info.totalMem));
-    }
-
-    private Integer recordFailure() {
-        previous = null;
-        if (++failures >= MAX_FAILURES) cpuDisabled = true;
-        return null;
     }
 
     static CpuTicks parseCpuTicks(String line) {
@@ -68,8 +65,8 @@ final class SystemMetricsSampler {
             long ioWait = part(parts, 5);
             long irq = part(parts, 6);
             long softIrq = part(parts, 7);
-            long steal = part(parts, 8);
-            return new CpuTicks(user + nice + system + idle + ioWait + irq + softIrq + steal, idle + ioWait);
+            // Exclude steal from both busy and total time: Android could not use these ticks.
+            return new CpuTicks(user + nice + system + idle + ioWait + irq + softIrq, idle + ioWait);
         } catch (NumberFormatException ignored) {
             return null;
         }
@@ -79,7 +76,7 @@ final class SystemMetricsSampler {
         if (prev == null || curr == null) return null;
         long totalDelta = curr.total - prev.total;
         long idleDelta = curr.idle - prev.idle;
-        if (totalDelta <= 0 || idleDelta < 0) return null;
+        if (totalDelta <= 0 || idleDelta < 0 || idleDelta > totalDelta) return null;
         return clampPercent(Math.round((totalDelta - idleDelta) * 100f / totalDelta));
     }
 

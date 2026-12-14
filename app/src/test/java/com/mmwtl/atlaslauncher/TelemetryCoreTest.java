@@ -10,7 +10,9 @@ import android.content.SharedPreferences;
 
 import org.junit.Test;
 
+import java.io.File;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -225,6 +227,53 @@ public class TelemetryCoreTest {
         // total delta = 100, idle delta = 20 => 80% busy
         assertEquals(Integer.valueOf(80), SystemMetricsSampler.cpuPercent(t1, t2));
         assertNull(SystemMetricsSampler.parseCpuTicks("invalid"));
+    }
+
+    @Test
+    public void cpuUsesOnlyAndroidTimeAcrossDirectAndShellSamples() {
+        SystemMetricsSampler.CpuTicks first = SystemMetricsSampler.parseCpuTicks("cpu 100 0 50 350 0 0 0 10");
+        SystemMetricsSampler.CpuTicks next = SystemMetricsSampler.parseShellCpuTicks(
+                "shell prompt\r\ncpu 130 0 60 390 0 0 0 30 0 0\r\n");
+        assertEquals(Integer.valueOf(50), SystemMetricsSampler.cpuPercent(first, next));
+        assertNull(SystemMetricsSampler.cpuPercent(next,
+                SystemMetricsSampler.parseCpuTicks("cpu 130 0 60 390 0 0 0 100")));
+        assertNull(SystemMetricsSampler.parseShellCpuTicks("head: /proc/stat: Permission denied\n"));
+        assertNull(SystemMetricsSampler.parseShellCpuTicks("cpu0 100 0 50 350"));
+        assertNull(SystemMetricsSampler.cpuPercent(null, next));
+    }
+
+    @Test
+    public void cpuRecoversAfterRepeatedReadFailures() throws Exception {
+        File dir = Files.createTempDirectory("cpu-test").toFile();
+        File stat = new File(dir, "stat");
+        try {
+            SystemMetricsSampler sampler = new SystemMetricsSampler(null, stat);
+            for (long time = 0; time <= 90_000; time += 30_000) assertNull(sampler.readCpuTicks(time));
+            Files.write(stat.toPath(), "cpu 10 0 0 90\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            assertNull(sampler.readCpuTicks(92_000));
+            SystemMetricsSampler.CpuTicks first = sampler.readCpuTicks(120_000);
+            Files.write(stat.toPath(), "cpu 20 0 0 120\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            assertEquals(Integer.valueOf(25), SystemMetricsSampler.cpuPercent(first, sampler.readCpuTicks(122_000)));
+        } finally {
+            Files.deleteIfExists(stat.toPath());
+            Files.deleteIfExists(dir.toPath());
+        }
+    }
+
+    @Test
+    public void ramAloneDoesNotRequestCpuAndRemoteAdbIsNotLocal() {
+        Map<String, Object> values = new HashMap<>();
+        SharedPreferences prefs = preferences(values);
+        values.put(InfoWidgets.INFO_CPU, false);
+        values.put(InfoWidgets.INFO_RAM, true);
+        int demand = InfoWidgets.demandForInfoWidget(prefs, HomeActivity.INFO_WIDGET_ID);
+        assertEquals(0, demand & TelemetryHub.NEED_CPU);
+        assertTrue((demand & TelemetryHub.NEED_RAM) != 0);
+        assertTrue(VhalConnection.isLocal(prefs));
+        values.put(TelemetryHub.KEY_ADB_HOST, "example.test");
+        assertFalse(VhalConnection.isLocal(prefs));
+        values.put(TelemetryHub.KEY_ADB_HOST, "localhost");
+        assertTrue(VhalConnection.isLocal(prefs));
     }
 
     @Test
