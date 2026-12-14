@@ -854,9 +854,11 @@ public final class SettingsActivity extends ScaledActivity {
         toggle(cluster, "Яркость как у экрана", HomeActivity.CLUSTER_BRIGHTNESS, false, () -> { });
 
         LinearLayout carData = card(page, "Автомобиль и датчики",
-                "Источники для инфопанели: температура улицы и салона, топливо, запас хода и режим езды.");
-        toggle(carData, "Читать датчики без GInputBridge", TelemetryHub.KEY_CAR_DIRECT,
-                GestureFilterService.DIRECT_BY_DEFAULT, () -> { });
+                "По умолчанию лаунчер получает данные датчиков напрямую через ECarX. "
+                        + "Включите переключатель, чтобы получать их через GInputBridge.");
+        boolean direct = prefs.getBoolean(TelemetryHub.KEY_CAR_DIRECT, GestureFilterService.DIRECT_BY_DEFAULT);
+        toggle(carData, "Работать через GInputBridge", !direct, checked ->
+                prefs.edit().putBoolean(TelemetryHub.KEY_CAR_DIRECT, !checked).apply());
         if (!DirectCar.available()) carData.addView(hint("На этом устройстве нет ECarX API: будет использоваться GInputBridge."));
         Button fuelBtn = action(carData, "", () -> { });
         Runnable refreshFuel = () -> {
@@ -1795,7 +1797,7 @@ public final class SettingsActivity extends ScaledActivity {
         }
 
         LinearLayout lookCard = card(content, "Внешний вид",
-                "Источники данных (GIB / без GIB, формула топлива и локальный ADB для VHAL) "
+                "Источник данных датчиков, формула топлива и локальный ADB для VHAL "
                         + "настраиваются на вкладке «Система» общих настроек.");
         toggle(lookCard, "Общей карточкой", key(InfoWidgets.INFO_JOINED), true, changed);
         toggle(lookCard, "Показывать шкалы (топливо, CPU, RAM, обороты)", key(InfoWidgets.INFO_SHOW_BARS), true, changed);
