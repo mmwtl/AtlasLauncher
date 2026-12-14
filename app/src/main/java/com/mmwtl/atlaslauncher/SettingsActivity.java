@@ -68,6 +68,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Full-screen settings in the look of the other Atlas apps. They only write {@link HomeActivity#PREFS};
@@ -437,53 +438,57 @@ public final class SettingsActivity extends ScaledActivity {
     }
 
     private void buildDesktopTab(LinearLayout page) {
-        LinearLayout desktops = card(page, "Рабочие столы",
-                "Листайте столы свайпом и переносите виджеты к краю экрана. При выключении останется только "
-                        + "основной стол. Виджеты на остальных сохранятся и появятся после включения.");
-        toggle(desktops, "Несколько рабочих столов", HomeActivity.MULTIPLE_PAGES,
+        LinearLayout desktop = card(page, "Рабочий стол", null);
+        toggle(desktop, "Несколько рабочих столов", HomeActivity.MULTIPLE_PAGES,
                 HomeActivity.multiplePagesEnabled(this), () -> { });
+        toggle(desktop, "Показывать индикаторы стаков", HomeActivity.STACK_INDICATORS, true, () -> { });
+        Button drawer = action(desktop, "", () -> { });
+        Runnable refreshAction = () -> drawer.setText("Все приложения: "
+                + drawerActionLabel(prefs.getString(HomeActivity.DRAWER_ACTIVITY, "")));
+        refreshAction.run();
+        drawer.setOnClickListener(v -> chooseDrawerAction(refreshAction));
 
-        LinearLayout shortcuts = card(page, "Ярлыки на рабочем столе",
-                "Форма значков и подписи ярлыков. Размер иконки и текста подстраивается под ячейку; "
-                        + "индивидуальный вид можно задать через ⚙ ярлыка в режиме редактирования.");
-        shortcuts.addView(label("Форма иконки"));
+        desktop.addView(label("Удержание для редактирования"));
+        choice(desktop, HomeActivity.EDIT_DELAY, new String[]{"Стандартно", "1 с", "2 с", "3 с"}, 0, () -> { });
+
+        LinearLayout hide = expandable(desktop, "Скрытие виджетов", () -> {
+            boolean tap = prefs.getBoolean(HomeActivity.HIDE_BY_DOUBLE_TAP, false);
+            boolean home = prefs.getBoolean(HomeActivity.HIDE_BY_PANEL_HOME, false);
+            if (tap && home) return "двойное касание и «Домой»";
+            if (tap) return "двойное касание";
+            return home ? "кнопка «Домой»" : "выкл";
+        });
+        toggle(hide, "Скрывать двойным касанием", HomeActivity.HIDE_BY_DOUBLE_TAP, false, () -> { });
+        TextView homeHint = hint("В разделе «Система» → «Панель климата» включите перехват кнопки «Домой» "
+                + "и службу специальных возможностей.");
+        Runnable syncHomeHint = () -> homeHint.setVisibility(
+                prefs.getBoolean(HomeActivity.HIDE_BY_PANEL_HOME, false) ? View.VISIBLE : View.GONE);
+        toggle(hide, "Скрывать кнопкой «Домой» панели климата", HomeActivity.HIDE_BY_PANEL_HOME, false, syncHomeHint);
+        hide.addView(homeHint);
+        syncHomeHint.run();
+
+        LinearLayout shortcuts = card(page, "Ярлыки", null);
+        shortcuts.addView(label("Форма иконок"));
         choice(shortcuts, DesktopShortcuts.ICON_SHAPE, new String[]{"Оригинал", "Скруглённая", "Круг", "Квадрат"},
                 DesktopShortcuts.SHAPE_ROUNDED, () -> { });
-        toggle(shortcuts, "Показывать подписи ярлыков", DesktopShortcuts.SHOW_LABEL, true, () -> { });
+        toggle(shortcuts, "Показывать подписи", DesktopShortcuts.SHOW_LABEL, true, () -> { });
 
-        LinearLayout stacks = card(page, "Стаки виджетов",
-                "Точки сбоку виджета показывают, какой элемент стака сейчас открыт. "
-                        + "В режиме редактирования индикатор виден всегда.");
-        toggle(stacks, "Показывать индикатор на рабочем столе", HomeActivity.STACK_INDICATORS, true, () -> { });
-
-        LinearLayout edit = card(page, "Вход в редактирование",
-                "Сколько держать палец на рабочем столе, доке или виджете, чтобы начать перемещать и настраивать "
-                        + "виджеты. Долгое удержание защищает от случайного входа в редактирование.");
-        choice(edit, HomeActivity.EDIT_DELAY, new String[]{"Стандартно", "1 секунда", "2 секунды", "3 секунды"}, 0,
-                () -> { });
-
-        LinearLayout hide = card(page, "Скрытие виджетов",
-                "Можно спрятать все виджеты, включая часы, док и громкость: останется только фон. "
-                        + "Повторное действие или вход в редактирование возвращают их.");
-        toggle(hide, "Скрывать двойным касанием", HomeActivity.HIDE_BY_DOUBLE_TAP, false, () -> { });
-        toggle(hide, "Скрывать кнопкой «Домой» панели климата", HomeActivity.HIDE_BY_PANEL_HOME, false, () -> { });
-        hide.addView(hint("На основном рабочем столе кнопка «Домой» прячет и возвращает виджеты. С другого стола "
-                + "сначала возвращает на основной с виджетами, а из приложения — показывает рабочий стол с виджетами. "
-                + "Нужны включённый перехват «Домой» на вкладке «Система» и служба специальных возможностей."));
-
-        LinearLayout margin = card(page, "Отступ виджетов по бокам",
-                "Сужает сетку с обеих сторон. Виджеты, которые больше не помещаются, переносятся.");
-        choice(margin, HomeActivity.WIDGET_SIDE_MARGIN, new String[]{"Нет", "48 dp", "96 dp"}, 0, () -> { });
-
-        LinearLayout bottom = card(page, "Отступ виджетов снизу",
-                "Расстояние от нижнего края экрана до сетки, шаг 10 px. 150 px — над панелью климата; если панель "
-                        + "скрыта на вкладке «Система», отступ можно уменьшить. Виджеты, которые больше не помещаются, переносятся.");
+        LinearLayout grid = card(page, "Сетка виджетов", null);
+        LinearLayout margins = expandable(grid, "Отступы", () -> {
+            int side = prefs.getInt(HomeActivity.WIDGET_SIDE_MARGIN, 0) * HomeActivity.WIDGET_SIZE_UNIT_DP / 2;
+            int bottom = prefs.getInt(HomeActivity.WIDGET_BOTTOM_MARGIN, HomeActivity.CLIMATE_PANEL_PX);
+            return "по бокам " + side + " dp, снизу " + bottom + " px";
+        });
+        margins.addView(label("По бокам"));
+        choice(margins, HomeActivity.WIDGET_SIDE_MARGIN, new String[]{"Нет", "48 dp", "96 dp"}, 0, () -> { });
         TextView bottomValue = Ui.text(this, "", 14, Ui.TEXT);
         SeekBar bottomSlider = new SeekBar(this);
         bottomSlider.setContentDescription("Отступ виджетов снизу");
         bottomSlider.setMax(MAX_BOTTOM_MARGIN_PX / BOTTOM_MARGIN_STEP_PX);
-        Runnable showBottom = () -> bottomValue.setText(getString(R.string.pixels,
-                bottomSlider.getProgress() * BOTTOM_MARGIN_STEP_PX));
+        Runnable showBottom = () -> {
+            String value = "Снизу: " + getString(R.string.pixels, bottomSlider.getProgress() * BOTTOM_MARGIN_STEP_PX);
+            bottomValue.setText(value);
+        };
         bottomSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
                 showBottom.run();
@@ -499,16 +504,10 @@ public final class SettingsActivity extends ScaledActivity {
         bottomSlider.setProgress(prefs.getInt(HomeActivity.WIDGET_BOTTOM_MARGIN, HomeActivity.CLIMATE_PANEL_PX)
                 / BOTTOM_MARGIN_STEP_PX);
         showBottom.run();
-        bottom.addView(bottomValue, margin(14, -2));
-        bottom.addView(bottomSlider, margin(4, -2));
-
-        LinearLayout drawer = card(page, "Все приложения",
-                "Что открывают кнопка «Все приложения» в доке, свайп вверх на рабочем столе и кнопка на панели климата.");
-        Button action = action(drawer, "", () -> { });
-        Runnable refreshAction = () -> action.setText("Открывать: "
-                + drawerActionLabel(prefs.getString(HomeActivity.DRAWER_ACTIVITY, "")));
-        refreshAction.run();
-        action.setOnClickListener(v -> chooseDrawerAction(refreshAction));
+        margins.addView(bottomValue, margin(14, -2));
+        margins.addView(bottomSlider, margin(4, -2));
+        margins.addView(hint("150 px оставляют место для панели климата. Если сетка уменьшится, "
+                + "виджеты, которые не помещаются, переместятся."));
     }
 
     private void buildGesturesTab(LinearLayout page) {
@@ -2615,15 +2614,22 @@ public final class SettingsActivity extends ScaledActivity {
     }
 
     private LinearLayout expandable(LinearLayout parent, String title) {
+        return expandable(parent, title, () -> "");
+    }
+
+    private LinearLayout expandable(LinearLayout parent, String title, Supplier<String> summary) {
         LinearLayout body = column();
         body.setVisibility(View.GONE);
-        String collapsed = title + "  ▾";
+        Supplier<String> collapsed = () -> {
+            String value = summary.get();
+            return title + (value.isEmpty() ? "" : " — " + value) + "  ▾";
+        };
         String expanded = title + "  ▴";
-        Button button = Ui.button(this, collapsed);
+        Button button = Ui.button(this, collapsed.get());
         button.setOnClickListener(v -> {
             boolean show = body.getVisibility() != View.VISIBLE;
             body.setVisibility(show ? View.VISIBLE : View.GONE);
-            button.setText(show ? expanded : collapsed);
+            button.setText(show ? expanded : collapsed.get());
         });
         parent.addView(button, margin(10, -2));
         parent.addView(body);
