@@ -847,7 +847,7 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout adbBody = column();
         Runnable syncAdbVisibility = () -> adbBody.setVisibility(
                 prefs.getBoolean(TelemetryHub.KEY_ADB_ENABLED, false) ? View.VISIBLE : View.GONE);
-        toggle(carData, "Локальный ADB для оборотов, передачи и моточасов",
+        toggle(carData, "ADB / Telnet для оборотов, передачи и моточасов",
                 TelemetryHub.KEY_ADB_ENABLED, false, syncAdbVisibility);
 
         LinearLayout advanced = expandable(carData, "Дополнительно");
@@ -864,39 +864,28 @@ public final class SettingsActivity extends ScaledActivity {
 
         advanced.addView(adbBody);
         toggle(adbBody, "Считать моточасы в фоне", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
-        adbBody.addView(hint("Когда включено вместе с локальным ADB, служба опрашивает обороты раз в 30 секунд, "
+        adbBody.addView(hint("Когда включено вместе с ADB или Telnet, служба опрашивает обороты раз в 30 секунд, "
                 + "даже если поверх рабочего стола открыт навигатор."));
         TextView probeResult = hint("");
         probeResult.setVisibility(View.GONE);
+        adbBody.addView(label("Подключение к VHAL"));
+        LinearLayout modes = column();
+        adbBody.addView(modes);
+        showConnectionModes(modes, probeResult);
         action(adbBody, "Проверить подключение и VHAL", () -> {
+            if (probeResult.getTag() != null) return;
             probeResult.setVisibility(View.VISIBLE);
             probeResult.setText("Проверка подключения…");
-            TelemetryHub.get(this).probeAdbVhal((ok, message) -> probeResult.setText(message));
+            Object request = new Object();
+            probeResult.setTag(request);
+            TelemetryHub.get(this).probeVhal((ok, message) -> {
+                if (probeResult.getTag() != request) return;
+                probeResult.setTag(null);
+                probeResult.setText(message);
+            });
         });
         adbBody.addView(probeResult);
 
-        adbBody.addView(label("Порт подключения"));
-        int currentPort = prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT);
-        String currentHost = prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST);
-        int portChoice = LocalAdbClient.DEFAULT_HOST.equals(currentHost) && currentPort == LocalAdbClient.DEFAULT_PORT ? 0
-                : LocalAdbClient.DEFAULT_HOST.equals(currentHost) && currentPort == LocalAdbClient.PREFACE_PORT ? 1 : 2;
-        TextView adbEndpointLabel = hint("Адрес: " + currentHost + ":" + currentPort);
-        choice(adbBody, new String[]{"Atlas (5555)", "Preface (7777)", "Свой…"}, portChoice, index -> {
-            if (index == 0) {
-                prefs.edit().putString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST)
-                        .putInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT).apply();
-                adbEndpointLabel.setText("Адрес: 127.0.0.1:5555");
-            } else if (index == 1) {
-                prefs.edit().putString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST)
-                        .putInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.PREFACE_PORT).apply();
-                adbEndpointLabel.setText("Адрес: 127.0.0.1:7777");
-            } else {
-                editAdbEndpoint(() -> adbEndpointLabel.setText("Адрес: "
-                        + prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST) + ":"
-                        + prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT)));
-            }
-        });
-        adbBody.addView(adbEndpointLabel);
         adbBody.addView(label("Частота опроса VHAL на рабочем столе"));
         int pollMs = prefs.getInt(TelemetryHub.KEY_ADB_POLL_MS, TelemetryHub.DEFAULT_ADB_POLL_MS);
         int pollIndex = pollMs <= 1_000 ? 0 : pollMs <= 2_000 ? 1 : 2;
@@ -1771,7 +1760,7 @@ public final class SettingsActivity extends ScaledActivity {
         }
 
         LinearLayout lookCard = card(content, "Внешний вид",
-                "Источник данных датчиков, формула топлива и локальный ADB для VHAL "
+                "Источник данных датчиков, формула топлива и ADB или Telnet для VHAL "
                         + "настраиваются на вкладке «Система» общих настроек.");
         toggle(lookCard, "Общей карточкой", key(InfoWidgets.INFO_JOINED), true, changed);
         toggle(lookCard, "Показывать шкалы (топливо, CPU, RAM, обороты)", key(InfoWidgets.INFO_SHOW_BARS), true, changed);
@@ -1780,7 +1769,7 @@ public final class SettingsActivity extends ScaledActivity {
 
     private void buildEngineHoursPage(LinearLayout content) {
         LinearLayout preview = card(content, "Предпросмотр",
-                "Моточасы считаются по оборотам двигателя (≥ 400 об/мин, чтобы отсечь стартер), получаемым из VHAL через локальный ADB.");
+                "Моточасы считаются по оборотам двигателя (≥ 400 об/мин, чтобы отсечь стартер), получаемым из VHAL через ADB или Telnet.");
         HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 320, 160);
         View ehView = InfoWidgets.createEngineHours(this, previewPlacement, InfoWidgets.demoSnapshot());
         preview.addView(ehView, margin(12, dp(152)));
@@ -1832,7 +1821,7 @@ public final class SettingsActivity extends ScaledActivity {
         });
         counters.addView(intSlider, margin(4, -2));
 
-        toggle(counters, "Считать моточасы в фоне (локальный ADB)", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
+        toggle(counters, "Считать моточасы в фоне (ADB / Telnet)", EngineHoursTracker.KEY_BG_ENABLED, false, () -> { });
         action(counters, "Задать начальные общие моточасы…", () -> promptEngineHours(
                 "Общие моточасы", tracker.snapshot().totalSeconds / 3600.0, hours -> {
                     tracker.setTotalHours(hours, prefs);
@@ -1899,7 +1888,34 @@ public final class SettingsActivity extends ScaledActivity {
         sized(dialog);
     }
 
-    private void editAdbEndpoint(Runnable onSaved) {
+    private void showConnectionModes(LinearLayout modes, TextView result) {
+        modes.removeAllViews();
+        int mode = VhalConnection.mode(prefs);
+        choice(modes, new String[]{"Авто", "Atlas", "Preface", "Telnet", "Свой…"}, mode, selected -> {
+            result.setVisibility(View.GONE);
+            result.setTag(null);
+            if (selected == VhalConnection.CUSTOM) {
+                editAdbEndpoint(() -> showConnectionModes(modes, result));
+            } else {
+                prefs.edit().putInt(VhalConnection.KEY_MODE, selected).apply();
+                showConnectionModes(modes, result);
+            }
+        });
+        String description;
+        switch (mode) {
+            case VhalConnection.ATLAS: description = "ADB · 127.0.0.1:5555"; break;
+            case VhalConnection.PREFACE: description = "ADB · 127.0.0.1:7777"; break;
+            case VhalConnection.TELNET: description = "Автопоиск локального Telnet"; break;
+            case VhalConnection.CUSTOM:
+                description = "ADB · " + prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST)
+                        + ":" + prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT);
+                break;
+            default: description = "Последнее подключение, затем ADB (5555, 7777) и локальный Telnet";
+        }
+        modes.addView(hint(description));
+    }
+
+    private void editAdbEndpoint(Runnable onDismiss) {
         LinearLayout box = column();
         box.setPadding(dp(24), dp(12), dp(24), dp(8));
         EditText hostInput = new EditText(this);
@@ -1931,10 +1947,11 @@ public final class SettingsActivity extends ScaledActivity {
                 return;
             }
             prefs.edit().putString(TelemetryHub.KEY_ADB_HOST, host)
-                    .putInt(TelemetryHub.KEY_ADB_PORT, port).apply();
-            onSaved.run();
+                    .putInt(TelemetryHub.KEY_ADB_PORT, port)
+                    .putInt(VhalConnection.KEY_MODE, VhalConnection.CUSTOM).apply();
             dialog.dismiss();
         }));
+        dialog.setOnDismissListener(d -> onDismiss.run());
         dialog.show();
         sized(dialog);
     }

@@ -91,9 +91,9 @@ final class InfoWidgets {
             "Запас хода (GIB / ГУ)",
             "Нагрузка CPU",
             "Память RAM",
-            "Обороты двигателя (ADB VHAL)",
+            "Обороты двигателя (VHAL)",
             "Скорость (GIB / ГУ)",
-            "Передача (GIB / ГУ; D1–D8 через ADB)",
+            "Передача (GIB / ГУ; D1–D8 через VHAL)",
             "Режим езды (GIB / ГУ)",
             "Моточасы"
     };
@@ -615,8 +615,8 @@ final class InfoWidgets {
     }
 
     static String engineState(boolean adbEnabled, boolean connected, Double rpm) {
-        if (!adbEnabled) return "ADB выкл";
-        if (!connected) return "Нет ADB";
+        if (!adbEnabled) return "VHAL выкл";
+        if (!connected) return "Нет связи";
         if (rpm == null) return "Нет данных";
         return rpm >= EngineHoursTracker.RPM_RUNNING_THRESHOLD ? "Работает" : "Стоп";
     }

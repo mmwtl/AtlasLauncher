@@ -16,6 +16,21 @@ import java.util.Map;
 
 public class TelemetryCoreTest {
     @Test
+    public void autoIsDefaultButExplicitLegacyEndpointsSurviveUpgrade() {
+        Map<String, Object> values = new HashMap<>();
+        SharedPreferences prefs = preferences(values);
+        assertEquals(VhalConnection.AUTO, VhalConnection.mode(prefs));
+        values.put(TelemetryHub.KEY_ADB_PORT, 5555);
+        assertEquals(VhalConnection.ATLAS, VhalConnection.mode(prefs));
+        values.put(TelemetryHub.KEY_ADB_PORT, 7777);
+        assertEquals(VhalConnection.PREFACE, VhalConnection.mode(prefs));
+        values.put(TelemetryHub.KEY_ADB_HOST, "example.test");
+        assertEquals(VhalConnection.CUSTOM, VhalConnection.mode(prefs));
+        values.put(VhalConnection.KEY_MODE, VhalConnection.AUTO);
+        assertEquals(VhalConnection.AUTO, VhalConnection.mode(prefs));
+    }
+
+    @Test
     public void sharedCarSourceDefaultsToDirectAndPrefersSystemOverLegacyGestures() {
         Map<String, Object> values = new HashMap<>();
         SharedPreferences prefs = preferences(values);
@@ -114,8 +129,8 @@ public class TelemetryCoreTest {
 
     @Test
     public void engineStateRequiresAConnectedSourceAndValidRpm() {
-        assertEquals("ADB выкл", InfoWidgets.engineState(false, true, 800.0));
-        assertEquals("Нет ADB", InfoWidgets.engineState(true, false, 800.0));
+        assertEquals("VHAL выкл", InfoWidgets.engineState(false, true, 800.0));
+        assertEquals("Нет связи", InfoWidgets.engineState(true, false, 800.0));
         assertEquals("Нет данных", InfoWidgets.engineState(true, true, null));
         assertEquals("Стоп", InfoWidgets.engineState(true, true, 0.0));
         assertEquals("Работает", InfoWidgets.engineState(true, true, 400.0));
@@ -173,7 +188,8 @@ public class TelemetryCoreTest {
                     return proxy;
                 });
         return (SharedPreferences) Proxy.newProxyInstance(loader, new Class<?>[]{SharedPreferences.class},
-                (proxy, method, args) -> method.getName().equals("edit") ? editor : values.getOrDefault(args[0], args[1]));
+                (proxy, method, args) -> method.getName().equals("edit") ? editor : method.getName().equals("contains")
+                        ? values.containsKey(args[0]) : values.getOrDefault(args[0], args[1]));
     }
 
     @Test

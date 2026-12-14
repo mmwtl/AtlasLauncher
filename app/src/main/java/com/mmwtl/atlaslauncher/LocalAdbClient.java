@@ -15,6 +15,7 @@ import java.io.OutputStream;
 import java.math.BigInteger;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -162,7 +163,13 @@ final class LocalAdbClient {
             boolean sentSignature = false;
             boolean sentPublicKey = false;
             while (true) {
-                Packet reply = readPacket(input);
+                Packet reply;
+                try {
+                    reply = readPacket(input);
+                } catch (SocketTimeoutException timeout) {
+                    if (sentPublicKey) throw new IOException("Ожидание подтверждения ключа ADB на ГУ", timeout);
+                    throw timeout;
+                }
                 if (reply.command == A_CNXN) {
                     socket = s;
                     in = input;

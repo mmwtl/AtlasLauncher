@@ -40,7 +40,7 @@ public final class EngineHoursService extends Service {
         }
         Notification notification = new Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("AtlasLauncher · Моточасы")
-                .setContentText("Учёт времени работы двигателя через локальный ADB")
+                .setContentText("Учёт времени работы двигателя через VHAL")
                 .setSmallIcon(R.drawable.ic_temperature)
                 .setOngoing(true)
                 .build();

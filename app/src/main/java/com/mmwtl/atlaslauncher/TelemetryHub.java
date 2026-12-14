@@ -35,7 +35,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
  *   <li>ambient/cabin temperature, fuel percentage, fuel range, speed and gear via GInputBridge or ECarX {@code ISensor};</li>
  *   <li>drive-mode property via GInputBridge or ECarX {@code ICarFunction};</li>
  *   <li>CPU and RAM via {@link SystemMetricsSampler};</li>
- *   <li>engine RPM, drive gear step (D1..D8), and speed fallback via {@link LocalAdbClient} + {@link VhalTelemetry};</li>
+ *   <li>engine RPM, drive gear step (D1..D8), and speed fallback via {@link VhalConnection} + {@link VhalTelemetry};</li>
  *   <li>GPS/GNSS satellite count via {@link LocationManager}.</li>
  * </ul>
  * Polls only what active desktop widgets (or the optional background engine-hours service) actually need.
@@ -132,7 +132,8 @@ final class TelemetryHub {
     private final HandlerThread workerThread;
     private final Handler worker;
     private final SystemMetricsSampler systemSampler;
-    private final LocalAdbClient adbClient;
+    private final Handler vhalWorker;
+    private final VhalConnection connection;
     private final EngineHoursTracker engineHours;
     private final Set<Listener> listeners = new CopyOnWriteArraySet<>();
 
@@ -267,11 +268,12 @@ final class TelemetryHub {
             if (!adbEnabled || (demand & NEED_VHAL_ANY) == 0) {
                 adbConnected = false;
                 adbStatus = adbEnabled ? "Ожидание" : "Отключён";
-                adbClient.close();
+                connection.close();
                 return;
             }
             pollVhalOnce(demand);
-            worker.postDelayed(this, vhalPollIntervalMs(demand));
+            long interval = vhalPollIntervalMs(demand);
+            vhalWorker.postDelayed(this, adbConnected ? interval : Math.max(5_000L, interval));
         }
     };
 
@@ -334,7 +336,10 @@ final class TelemetryHub {
         this.workerThread.start();
         this.worker = new Handler(workerThread.getLooper());
         this.systemSampler = new SystemMetricsSampler(context);
-        this.adbClient = new LocalAdbClient(context);
+        HandlerThread vhalThread = new HandlerThread("AtlasVhal");
+        vhalThread.start();
+        vhalWorker = new Handler(vhalThread.getLooper());
+        connection = new VhalConnection(context, prefs);
         this.engineHours = new EngineHoursTracker(prefs);
     }
 
@@ -364,16 +369,14 @@ final class TelemetryHub {
     }
 
     void onSettingsChanged() {
-        worker.post(adbClient::close);
+        vhalWorker.post(connection::close);
         reconcile();
         notifyListeners();
     }
 
-    /** Runs a one-shot diagnostic probe over local ADB and reports the result on the main thread. */
-    void probeAdbVhal(ProbeCallback callback) {
-        worker.post(() -> {
-            String host = prefs.getString(KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST);
-            int port = prefs.getInt(KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT);
+    /** Runs a one-shot diagnostic probe over ADB or Telnet and reports the result on the main thread. */
+    void probeVhal(ProbeCallback callback) {
+        vhalWorker.post(() -> {
             List<Integer> props = new ArrayList<>();
             props.add(VhalTelemetry.PROP_G636_ENGINE_RPM);
             props.add(VhalTelemetry.PROP_ENGINE_RPM);
@@ -382,9 +385,9 @@ final class TelemetryHub {
             props.add(VhalTelemetry.PROP_G636_DRIVE_GEAR);
             props.add(VhalTelemetry.PROP_GEAR_SELECTION);
             try {
-                String out = adbClient.exec(host, port, VhalTelemetry.buildBatchCommand(props), 5_000);
+                String out = connection.exec(VhalTelemetry.buildBatchCommand(props), 5_000);
                 Map<Integer, Double> values = VhalTelemetry.parseBatchOutput(out);
-                StringBuilder summary = new StringBuilder("Подключено к ").append(host).append(":").append(port);
+                StringBuilder summary = new StringBuilder("Подключено к ").append(connection.address());
                 if (values.isEmpty()) {
                     summary.append("\nVHAL не вернул значений (проверьте наличие car_service / IVehicle).");
                 } else {
@@ -407,9 +410,11 @@ final class TelemetryHub {
                 String text = summary.toString();
                 main.post(() -> callback.onResult(true, text));
             } catch (IOException error) {
-                String text = "Ошибка подключения к " + host + ":" + port + "\n"
+                String text = "Ошибка подключения\n"
                         + (error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName());
                 main.post(() -> callback.onResult(false, text));
+            } finally {
+                if ((effectiveDemand() & NEED_VHAL_ANY) == 0) connection.close();
             }
         });
     }
@@ -502,20 +507,20 @@ final class TelemetryHub {
             } else {
                 ensureGibReceiver(false);
             }
-
-            // VHAL over local ADB
-            worker.removeCallbacks(vhalPollTask);
+        });
+        vhalWorker.post(() -> {
+            vhalWorker.removeCallbacks(vhalPollTask);
             boolean adbEnabled = prefs.getBoolean(KEY_ADB_ENABLED, false);
             if (!adbEnabled || (demand & (NEED_ENGINE_HOURS | NEED_VHAL_RPM)) == 0) {
                 // Leaving HOME without background tracking breaks the pair of RPM samples.
                 if (rpm != null) recordRpm(null, SystemClock.elapsedRealtime());
             }
             if (adbEnabled && (demand & NEED_VHAL_ANY) != 0) {
-                worker.post(vhalPollTask);
+                vhalWorker.post(vhalPollTask);
             } else {
                 adbConnected = false;
                 adbStatus = adbEnabled ? "Ожидание" : "Отключён";
-                adbClient.close();
+                connection.close();
             }
         });
     }
@@ -774,13 +779,13 @@ final class TelemetryHub {
         }
         if (props.isEmpty()) return;
 
-        String host = prefs.getString(KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST);
-        int port = prefs.getInt(KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT);
         try {
-            String output = adbClient.exec(host, port, VhalTelemetry.buildBatchCommand(props), 3_500);
+            String output = connection.exec(VhalTelemetry.buildBatchCommand(props), 3_500);
+            if (!prefs.getBoolean(KEY_ADB_ENABLED, false) || demand != effectiveDemand()) return;
+            now = SystemClock.elapsedRealtime();
             Map<Integer, Double> parsed = VhalTelemetry.parseBatchOutput(output);
             adbConnected = true;
-            adbStatus = "Подключено";
+            adbStatus = connection.address() + (parsed.isEmpty() ? " · Нет данных VHAL" : " · VHAL доступен");
             vhalAt = now;
             if (wantRpm) recordRpm(VhalTelemetry.resolveRpm(parsed), now);
             if (wantVhalSpeed) {
@@ -799,8 +804,8 @@ final class TelemetryHub {
         } catch (IOException error) {
             adbConnected = false;
             adbStatus = "Нет связи";
-            if (wantRpm) recordRpm(null, now);
-            Log.d(TAG, "VHAL ADB poll failed: " + error.getMessage());
+            if (wantRpm) recordRpm(null, SystemClock.elapsedRealtime());
+            Log.d(TAG, "VHAL poll failed: " + error.getMessage());
         }
         notifyListeners();
     }
