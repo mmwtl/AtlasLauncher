@@ -821,7 +821,7 @@ public final class SettingsActivity extends ScaledActivity {
     }
 
     private void buildSystemTab(LinearLayout page) {
-        LinearLayout system = card(page, "Система", "Домашнее приложение и настройки Android.");
+        LinearLayout system = card(page, "Система и разрешения", null);
         action(system, "Настройки HOME в Android  ↗", () -> {
             try { startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)); }
             catch (ActivityNotFoundException e) { Toast.makeText(this, "Настройки HOME недоступны", Toast.LENGTH_SHORT).show(); }
@@ -840,10 +840,9 @@ public final class SettingsActivity extends ScaledActivity {
             catch (ActivityNotFoundException e) { Toast.makeText(this, "Настройки недоступны", Toast.LENGTH_SHORT).show(); }
         });
 
-        LinearLayout appWidgets = card(page, "Виджеты приложений",
-                "Нужно на автомобилях 2026 года, если при добавлении виджета другого приложения появляется ошибка "
-                        + "«Привязка виджетов не разрешена»: в их прошивке нет системного окна с этим разрешением. "
-                        + "Выдайте его один раз командой ADB; повторять нужно только после переустановки Atlas или очистки его данных.");
+        LinearLayout appWidgets = expandable(system, "Привязка виджетов приложений");
+        appWidgets.addView(hint("Если на автомобиле 2026 года появляется ошибка «Привязка виджетов не разрешена», "
+                + "выполните команду с компьютера. Повторить её нужно только после переустановки Atlas или очистки данных."));
         TextView grantCommand = hint("adb shell appwidget grantbind --package " + getPackageName() + " --user 0");
         grantCommand.setTypeface(Typeface.MONOSPACE);
         appWidgets.addView(grantCommand);
@@ -860,15 +859,7 @@ public final class SettingsActivity extends ScaledActivity {
         toggle(carData, "Локальный ADB для оборотов, передачи и моточасов",
                 TelemetryHub.KEY_ADB_ENABLED, false, syncAdbVisibility);
 
-        LinearLayout advanced = column();
-        advanced.setVisibility(View.GONE);
-        Button more = action(carData, "Дополнительно  ▾", () -> { });
-        more.setOnClickListener(v -> {
-            boolean show = advanced.getVisibility() != View.VISIBLE;
-            advanced.setVisibility(show ? View.VISIBLE : View.GONE);
-            more.setText(show ? "Дополнительно  ▴" : "Дополнительно  ▾");
-        });
-        carData.addView(advanced);
+        LinearLayout advanced = expandable(carData, "Дополнительно");
         Button fuelBtn = action(advanced, "", () -> { });
         Runnable refreshFuel = () -> {
             float m = TelemetryHub.fuelMultiplier(prefs);
@@ -2621,6 +2612,22 @@ public final class SettingsActivity extends ScaledActivity {
         view.setLineSpacing(0, 1.15f);
         Ui.topMargin(view, 6);
         return view;
+    }
+
+    private LinearLayout expandable(LinearLayout parent, String title) {
+        LinearLayout body = column();
+        body.setVisibility(View.GONE);
+        String collapsed = title + "  ▾";
+        String expanded = title + "  ▴";
+        Button button = Ui.button(this, collapsed);
+        button.setOnClickListener(v -> {
+            boolean show = body.getVisibility() != View.VISIBLE;
+            body.setVisibility(show ? View.VISIBLE : View.GONE);
+            button.setText(show ? expanded : collapsed);
+        });
+        parent.addView(button, margin(10, -2));
+        parent.addView(body);
+        return body;
     }
 
     private Button action(LinearLayout parent, String text, Runnable action) {
