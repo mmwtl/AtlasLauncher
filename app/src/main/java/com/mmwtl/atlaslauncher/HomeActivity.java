@@ -524,9 +524,6 @@ public final class HomeActivity extends Activity {
             case FAVORITES: loadFavorites(prefs); showFavorites(); break;
             case DOCK_LABELS: case DOCK_APPS: case DRAWER_ICON_SIZE: scheduleShowWidgets(); break;
             case DOCK_OPACITY: updateDock(); break;
-            case BuiltInWidgets.CLOCK_FORMAT: case BuiltInWidgets.CLOCK_WEIGHT: case BuiltInWidgets.CLOCK_FONT:
-            case BuiltInWidgets.CLOCK_DATE: case BuiltInWidgets.CLOCK_COLOR_DAY: case BuiltInWidgets.CLOCK_COLOR_NIGHT:
-                updateDesktopClock(); break;
             case BuiltInWidgets.VOLUME_MUTE: case BuiltInWidgets.VOLUME_ICONS: case BuiltInWidgets.VOLUME_JOINED:
             case BuiltInWidgets.VOLUME_OPACITY:
                 updateDesktopVolume(); break;
@@ -540,7 +537,9 @@ public final class HomeActivity extends Activity {
                 updateDesktopBuiltIns(TEXT_WIDGET_ID); break;
             default:
                 String base = BuiltInWidgets.baseKey(key);
-                if (InfoWidgets.isInfoPrefKey(base)) {
+                if (base.startsWith("clock_")) {
+                    updateDesktopClock();
+                } else if (InfoWidgets.isInfoPrefKey(base)) {
                     updateDesktopBuiltIns(INFO_WIDGET_ID);
                     syncTelemetryDemand();
                 } else if (InfoWidgets.isEngineHoursPrefKey(base)) {
@@ -3394,7 +3393,7 @@ public final class HomeActivity extends Activity {
         boolean inset = info == null && !isBuiltIn(placement.id, CLOCK_WIDGET_ID)
                 && !isBuiltIn(placement.id, SHORTCUT_WIDGET_ID);
         if (isBuiltIn(placement.id, CLOCK_WIDGET_ID)) {
-            hostView = BuiltInWidgets.createClock(this, placement);
+            hostView = new ClockWidget(this, placement);
         } else if (placement.id == DOCK_WIDGET_ID) {
             hostView = createDockWidget();
         } else if (isBuiltIn(placement.id, VOLUME_WIDGET_ID)) {
@@ -3830,13 +3829,7 @@ public final class HomeActivity extends Activity {
     }
 
     private void compactClockWidget(WidgetPlacement placement, WidgetGrid grid) {
-        LinearLayout clock = (LinearLayout) BuiltInWidgets.createClock(this, placement);
-        TextClock time = (TextClock) ((LinearLayout) clock.getChildAt(0)).getChildAt(0);
-        TextClock period = (TextClock) ((LinearLayout) clock.getChildAt(0)).getChildAt(1);
-        TextClock date = (TextClock) clock.getChildAt(1);
-        float contentWidth = BuiltInWidgets.clockTimeWidth(this, time, period);
-        if (date.getVisibility() == View.VISIBLE)
-            contentWidth = Math.max(contentWidth, date.getPaint().measureText(date.getText().toString()));
+        float contentWidth = new ClockWidget(this, placement).contentWidth();
         int columns = grid.initialSpan((int) Math.ceil(contentWidth / getResources().getDisplayMetrics().density) + 16,
                 grid.cellWidth, grid.columns);
         placement.width = Math.min(placement.width, columns * grid.cellWidth);
@@ -4022,7 +4015,7 @@ public final class HomeActivity extends Activity {
     }
 
     private void updateBuiltIn(View view, WidgetPlacement placement) {
-        if (isBuiltIn(placement.id, CLOCK_WIDGET_ID)) BuiltInWidgets.updateClock(this, view, placement);
+        if (isBuiltIn(placement.id, CLOCK_WIDGET_ID)) ((ClockWidget) view).update();
         else if (isBuiltIn(placement.id, VOLUME_WIDGET_ID)) BuiltInWidgets.updateVolume(this, view, placement);
         else if (isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID)) BuiltInWidgets.updateConnectivity(this, view, placement);
         else if (isBuiltIn(placement.id, TEXT_WIDGET_ID)) BuiltInWidgets.updateText(this, view, placement);

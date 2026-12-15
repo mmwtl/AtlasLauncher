@@ -39,7 +39,6 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -119,87 +118,20 @@ final class BuiltInWidgets {
                 Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor));
     }
 
-    static View createClock(Context context, HomeActivity.WidgetPlacement placement) {
-        LinearLayout group = new LinearLayout(context);
-        group.setOrientation(LinearLayout.VERTICAL);
-        group.setGravity(Gravity.CENTER);
-        LinearLayout timeLine = new LinearLayout(context);
-        timeLine.setGravity(Gravity.CENTER);
-        TextClock clock = new TextClock(context);
-        clock.setFormat24Hour("HH:mm");
-        clock.setFormat12Hour("h:mm");
-        clock.setGravity(Gravity.CENTER);
-        timeLine.addView(clock);
-        TextClock period = new TextClock(context);
-        period.setFormat24Hour("a");
-        period.setFormat12Hour("a");
-        LinearLayout.LayoutParams periodParams = new LinearLayout.LayoutParams(-2, -2);
-        periodParams.leftMargin = Ui.dp(context, 6);
-        timeLine.addView(period, periodParams);
-        group.addView(timeLine, new LinearLayout.LayoutParams(-1, -2));
-        TextClock date = new TextClock(context);
-        date.setFormat24Hour("EEE, d MMM, yyyy");
-        date.setFormat12Hour("EEE, d MMM, yyyy");
-        date.setTextSize(18);
-        date.setGravity(Gravity.CENTER);
-        group.addView(date, new LinearLayout.LayoutParams(-1, -2));
-        updateClock(context, group, placement);
-        return group;
-    }
-
-    static void updateClock(Context context, View hostView, HomeActivity.WidgetPlacement placement) {
-        LinearLayout group = (LinearLayout) hostView;
-        LinearLayout timeLine = (LinearLayout) group.getChildAt(0);
-        boolean showDate = placement.height >= 2 * HomeActivity.WIDGET_SIZE_UNIT_DP;
-        if (placement.clockSize == 0)
-            placement.clockSize = Math.max(28, Math.min(placement.width / 5,
-                    Math.round(placement.height / (showDate ? 2.2f : 1.3f))));
-        int clockSize = Math.min(placement.clockSize,
-                Math.max(28, Math.round(placement.height / (showDate ? 2.2f : 1.3f))));
-        ((TextClock) timeLine.getChildAt(0)).setTextSize(clockSize);
-        if (timeLine.getChildCount() > 1)
-            ((TextClock) timeLine.getChildAt(1)).setTextSize(Math.max(16, clockSize / 4));
-        TextClock date = (TextClock) group.getChildAt(1);
-        date.setTextSize(Math.max(18, clockSize / 5));
-        SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
-        int format = prefs.getInt(key(CLOCK_FORMAT, placement.id), 0);
-        TextClock clock = (TextClock) timeLine.getChildAt(0);
-        clock.setFormat24Hour(format == 2 ? "h:mm" : "HH:mm");
-        clock.setFormat12Hour(format == 1 ? "HH:mm" : "h:mm");
-        if (timeLine.getChildCount() > 1) {
-            boolean periodVisible = format == 2 || (format == 0 && !android.text.format.DateFormat.is24HourFormat(context));
-            timeLine.getChildAt(1).setVisibility(periodVisible ? View.VISIBLE : View.GONE);
-        }
-        Typeface face = typeface(prefs.getInt(key(CLOCK_FONT, placement.id), 0), prefs.getInt(key(CLOCK_WEIGHT, placement.id), 0));
-        clock.setTypeface(face);
-        ((TextClock) timeLine.getChildAt(1)).setTypeface(face);
-        date.setTypeface(face);
-        // Like the text widget, the color follows the day or night resources; AM/PM and the date are dimmer.
-        int color = night(context) ? prefs.getInt(key(CLOCK_COLOR_NIGHT, placement.id), Color.WHITE)
-                : prefs.getInt(key(CLOCK_COLOR_DAY, placement.id), Color.BLACK);
-        int muted = Color.argb(Color.alpha(color) * 3 / 4, Color.red(color), Color.green(color), Color.blue(color));
-        clock.setTextColor(color);
-        ((TextClock) timeLine.getChildAt(1)).setTextColor(muted);
-        date.setTextColor(muted);
-        date.setVisibility(showDate && prefs.getBoolean(key(CLOCK_DATE, placement.id), true) ? View.VISIBLE : View.GONE);
-        TextClock period = (TextClock) timeLine.getChildAt(1);
-        float availableWidth = Ui.dp(context, Math.max(1, placement.width - 16));
-        float timeWidth = clockTimeWidth(context, clock, period);
-        if (timeWidth > availableWidth) {
-            float scale = availableWidth / timeWidth;
-            clock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, clock.getTextSize() * scale);
-            period.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, period.getTextSize() * scale);
-        }
-    }
-
     /** Font of the clock and text widgets: sans-serif, serif or monospace; thin, regular or bold. */
     static Typeface typeface(int font, int weight) {
         String[] fonts = {"sans-serif", "serif", "monospace"};
         font = Math.max(0, Math.min(2, font));
         weight = Math.max(0, Math.min(2, weight));
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P && weight == 0 && font == 0)
+            return Typeface.create("sans-serif-light", Typeface.NORMAL);
+        return weighted(Typeface.create(fonts[font], Typeface.NORMAL), weight);
+    }
+
+    static Typeface weighted(Typeface face, int weight) {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-                ? Typeface.create(Typeface.create(fonts[font], Typeface.NORMAL), weight == 0 ? 300 : weight == 1 ? 400 : 700, false)
-                : Typeface.create(weight == 0 && font == 0 ? "sans-serif-light" : fonts[font], weight == 2 ? Typeface.BOLD : Typeface.NORMAL);
+                ? Typeface.create(face, weight == 0 ? 300 : weight == 1 ? 400 : 700, false)
+                : Typeface.create(face, weight == 2 ? Typeface.BOLD : Typeface.NORMAL);
     }
 
     static View createText(Context context, HomeActivity.WidgetPlacement placement) {
@@ -231,21 +163,6 @@ final class BuiltInWidgets {
     private static boolean night(Context context) {
         return (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-    }
-
-    static float clockTimeWidth(Context context, TextClock clock, TextClock period) {
-        // Reserve the widest digits so the block does not change width every minute.
-        float digitWidth = 0;
-        for (int digit = 0; digit <= 9; digit++)
-            digitWidth = Math.max(digitWidth, clock.getPaint().measureText(Integer.toString(digit)));
-        float width = digitWidth * 4 + clock.getPaint().measureText(":");
-        if (period.getVisibility() == View.VISIBLE) {
-            float periodWidth = 0;
-            for (String label : new java.text.DateFormatSymbols().getAmPmStrings())
-                periodWidth = Math.max(periodWidth, period.getPaint().measureText(label));
-            width += Ui.dp(context, 6) + periodWidth;
-        }
-        return width;
     }
 
     static View createVolume(Context context, HomeActivity.WidgetPlacement placement) {
