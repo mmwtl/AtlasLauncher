@@ -34,6 +34,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.function.IntUnaryOperator;
 
 /**
  * Direct desktop app shortcuts placed on the HOME grid without third-party AppWidgets.
@@ -338,8 +339,8 @@ final class DesktopShortcuts {
         if (style.showLabel) {
             TextView label = new TextView(context);
             label.setText(title);
-            label.setTextSize(style.labelSizeSp == LABEL_SIZE_AUTO
-                    ? autoLabelSp(placement.width, placement.height) : style.labelSizeSp);
+            int labelSp = style.labelSizeSp == LABEL_SIZE_AUTO
+                    ? autoLabelSp(placement.width, placement.height) : style.labelSizeSp;
             label.setIncludeFontPadding(false);
             label.setGravity(Gravity.CENTER);
             label.setMaxLines(labelMaxLines(placement.width, placement.height));
@@ -355,8 +356,22 @@ final class DesktopShortcuts {
             }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.topMargin = Ui.dp(context, labelGapDp(tileMin));
-            label.measure(View.MeasureSpec.makeMeasureSpec(Math.max(0, width), View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int widthSpec = View.MeasureSpec.makeMeasureSpec(Math.max(0, width), View.MeasureSpec.EXACTLY);
+            IntUnaryOperator measure = sp -> {
+                label.setTextSize(sp);
+                label.measure(widthSpec, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                return label.getMeasuredHeight();
+            };
+            if (placement.width == placement.height && !style.cardEnabled
+                    && style.iconSizeDp == ICON_SIZE_AUTO && style.labelSizeSp == LABEL_SIZE_AUTO) {
+                // Reserve the full icon width first. Only the caption and its gap share the rest.
+                int available = height - width;
+                int minGap = Ui.dp(context, 2);
+                labelSp = fitLabelSp(labelSp, available - minGap, measure);
+                lp.topMargin = Math.min(lp.topMargin, Math.max(minGap, available - measure.applyAsInt(labelSp)));
+            } else {
+                measure.applyAsInt(labelSp);
+            }
             labelHeight = label.getMeasuredHeight() + lp.topMargin;
             tile.addView(label, lp);
         }
@@ -422,6 +437,18 @@ final class DesktopShortcuts {
     static int autoLabelSp(int widthDp, int heightDp) {
         int basis = Math.min(widthDp, heightDp);
         return Math.max(12, Math.round(basis * 0.07f + 6f));
+    }
+
+    static int fitLabelSp(int preferred, int availablePx, IntUnaryOperator measure) {
+        if (measure.applyAsInt(preferred) <= availablePx) return preferred;
+        int low = MIN_LABEL_SP;
+        int high = preferred - 1;
+        while (low < high) {
+            int mid = (low + high + 1) / 2;
+            if (measure.applyAsInt(mid) <= availablePx) low = mid;
+            else high = mid - 1;
+        }
+        return low;
     }
 
     static int computeIconPx(int width, int height, int labelHeight, int iconSize, int minimum) {

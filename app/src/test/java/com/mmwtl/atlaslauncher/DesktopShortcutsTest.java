@@ -39,21 +39,25 @@ public final class DesktopShortcutsTest {
     }
 
     @Test
-    public void autoIconAndLabelScaleMonotonicallyBeyondThreeByThree() {
-        int[] sizes = {96, 144, 192, 240, 288, 384, 480};
-        int prevIcon = 0;
-        int prevLabel = 0;
-        for (int size : sizes) {
-            int labelSp = DesktopShortcuts.autoLabelSp(size, size);
-            int iconDp = DesktopShortcuts.computeIconPx(size - 16, size,
-                    labelSp + DesktopShortcuts.labelGapDp(size), 0, 24);
-            assertTrue("Icon should grow at " + size + "dp: " + iconDp + " <= " + prevIcon, iconDp > prevIcon);
-            assertTrue("Label should grow at " + size + "dp: " + labelSp + " <= " + prevLabel, labelSp > prevLabel);
-            prevIcon = iconDp;
-            prevLabel = labelSp;
+    public void squareAutoIconsKeepTwelveDpInsetsAsCellsGrow() {
+        for (int density : new int[]{1, 2, 3}) {
+            for (int size = 96; size <= 960; size += 48) {
+                int preferred = DesktopShortcuts.autoLabelSp(size, size);
+                int sp = DesktopShortcuts.fitLabelSp(preferred, 22 * density,
+                        value -> Math.round(value * 1.2f * density));
+                int text = Math.round(sp * 1.2f * density);
+                int gap = Math.min(DesktopShortcuts.labelGapDp(size) * density, 24 * density - text);
+                assertTrue(gap >= 2 * density);
+                assertEquals(Math.min(preferred, 18), sp);
+                int width = (size - 24) * density;
+                assertEquals(width, DesktopShortcuts.computeIconPx(width, size * density, text + gap, 0, 24 * density));
+            }
         }
-        // Previously capped at 144dp even on 3x3 (288dp) and larger tiles.
-        assertTrue("Expected > 200dp icon on 288dp tile, got " + prevIcon, prevIcon > 350);
+    }
+
+    @Test
+    public void insufficientCaptionSpaceKeepsMinimumReadableSize() {
+        assertEquals(DesktopShortcuts.MIN_LABEL_SP, DesktopShortcuts.fitLabelSp(32, 0, sp -> sp + 3));
     }
 
     @Test
