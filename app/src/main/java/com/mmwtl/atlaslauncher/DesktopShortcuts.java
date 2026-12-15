@@ -1,5 +1,6 @@
 package com.mmwtl.atlaslauncher;
 
+import android.appwidget.AppWidgetHostView;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -13,6 +14,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.InsetDrawable;
@@ -283,10 +285,19 @@ final class DesktopShortcuts {
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
         int tileMin = Math.max(1, Math.min(placement.width, placement.height));
-        int padDp = paddingDp(tileMin, style.cardEnabled, prefs.getInt(PADDING, -1),
+        int manual = paddingDp(prefs.getInt(PADDING, -1),
                 prefs.getBoolean(perKey(OWN_STYLE, placement.id), false)
                         ? prefs.getInt(perKey(PADDING, placement.id), -1) : -1);
-        int pad = Ui.dp(context, padDp);
+        int verticalDp = manual >= 0 ? manual : autoVerticalPaddingDp(tileMin, style.cardEnabled);
+        int vertical = Ui.dp(context, verticalDp);
+        int left = vertical;
+        int right = vertical;
+        if (manual < 0) {
+            Rect padding = AppWidgetHostView.getDefaultPaddingForWidget(context,
+                    new ComponentName(context, HomeActivity.class), null);
+            left = padding.left;
+            right = padding.right;
+        }
 
         int radius = Ui.dp(context, Math.max(20, Math.min(36, tileMin / 6)));
         if (style.cardEnabled) {
@@ -299,7 +310,7 @@ final class DesktopShortcuts {
             tile.setBackground(new RippleDrawable(context.getColorStateList(R.color.neutral_ripple),
                     null, Ui.rounded(Color.WHITE, radius)));
         }
-        tile.setPadding(pad, pad, pad, pad);
+        tile.setPadding(left, vertical, right, vertical);
         tile.setContentDescription(title);
         tile.setFocusable(onClick != null);
         if (onClick != null) {
@@ -313,7 +324,9 @@ final class DesktopShortcuts {
                 ? autoLabelSp(placement.width, placement.height) : style.labelSizeSp;
         float fontScale = Math.max(1f, context.getResources().getConfiguration().fontScale);
         int labelGapDp = labelGapDp(tileMin);
-        int iconDp = computeIconDp(placement.width, placement.height, padDp, style.showLabel,
+        int horizontalDp = manual >= 0 ? 2 * manual
+                : Math.round((left + right) / context.getResources().getDisplayMetrics().density);
+        int iconDp = computeIconDp(placement.width - horizontalDp, placement.height - 2 * verticalDp, style.showLabel,
                 labelSp, maxLines, labelGapDp, fontScale, style.iconSizeDp);
 
         Drawable customDrawable = loadCustomIcon(context, prefs, placement.id);
@@ -366,7 +379,7 @@ final class DesktopShortcuts {
         slider.setProgress(prefs.getInt(key, -1) + 1);
         Runnable showValue = () -> {
             int dp = slider.getProgress() - 1;
-            String mode = widgetId == 0 ? "авто" : "общий";
+            String mode = widgetId == 0 ? "по бокам как у виджетов" : "общий";
             String caption = "Отступ ярлыка · " + (dp < 0 ? mode : dp + " dp");
             value.setText(caption);
         };
@@ -387,9 +400,12 @@ final class DesktopShortcuts {
         parent.addView(slider, new LinearLayout.LayoutParams(-1, Ui.dp(context, 48)));
     }
 
-    static int paddingDp(int tileMinDp, boolean cardEnabled, int global, int individual) {
+    static int paddingDp(int global, int individual) {
         int manual = individual >= 0 ? individual : global;
-        if (manual >= 0) return Math.min(MAX_PADDING_DP, manual);
+        return Math.min(MAX_PADDING_DP, manual);
+    }
+
+    static int autoVerticalPaddingDp(int tileMinDp, boolean cardEnabled) {
         return cardEnabled
                 ? Math.max(8, Math.min(18, tileMinDp / 14))
                 : Math.max(4, Math.min(12, tileMinDp / 24));
@@ -408,12 +424,12 @@ final class DesktopShortcuts {
         return Math.max(12, Math.round(basis * 0.07f + 6f));
     }
 
-    static int computeIconDp(int widthDp, int heightDp, int padDp, boolean showLabel, int labelSp,
+    static int computeIconDp(int widthDp, int heightDp, boolean showLabel, int labelSp,
                              int maxLines, int labelGapDp, float fontScale, int iconSizeDp) {
         int labelLineDp = (int) Math.ceil(labelSp * fontScale * 1.35f) + 2;
         int labelReserveDp = showLabel ? labelLineDp * maxLines + labelGapDp : 0;
-        int maxIconW = Math.max(24, widthDp - padDp * 2);
-        int maxIconH = Math.max(24, heightDp - padDp * 2 - labelReserveDp);
+        int maxIconW = Math.max(24, widthDp);
+        int maxIconH = Math.max(24, heightDp - labelReserveDp);
         int fitDp = Math.max(24, Math.min(maxIconW, maxIconH));
         return iconSizeDp == ICON_SIZE_AUTO ? fitDp : Math.min(iconSizeDp, fitDp);
     }

@@ -8,12 +8,20 @@ import static org.junit.Assert.assertTrue;
 public final class DesktopShortcutsTest {
     @Test
     public void paddingDefaultsToAutoAndSupportsZeroAndIndividualOverrides() {
-        assertEquals(4, DesktopShortcuts.paddingDp(96, false, -1, -1));
-        assertEquals(18, DesktopShortcuts.paddingDp(384, true, -1, -1));
-        assertEquals(8, DesktopShortcuts.paddingDp(96, false, 8, -1));
-        assertEquals(0, DesktopShortcuts.paddingDp(96, true, 8, 0));
-        assertEquals(16, DesktopShortcuts.paddingDp(96, false, 0, 20));
-        assertEquals(64, DesktopShortcuts.computeIconDp(96, 96, 16, false, 12, 1, 4, 1f, 0));
+        assertEquals(-1, DesktopShortcuts.paddingDp(-1, -1));
+        assertEquals(18, DesktopShortcuts.autoVerticalPaddingDp(384, true));
+        assertEquals(8, DesktopShortcuts.paddingDp(8, -1));
+        assertEquals(0, DesktopShortcuts.paddingDp(8, 0));
+        assertEquals(16, DesktopShortcuts.paddingDp(0, 20));
+        assertEquals(64, DesktopShortcuts.computeIconDp(64, 64, false, 12, 1, 4, 1f, 0));
+    }
+
+    @Test
+    public void smallSquareUsesWidgetSideInsetsWithoutChangingVerticalPadding() {
+        int vertical = DesktopShortcuts.autoVerticalPaddingDp(96, false);
+        assertEquals(4, vertical);
+        assertEquals(80, DesktopShortcuts.computeIconDp(96 - 2 * 8, 96 - 2 * vertical,
+                false, 12, 1, 4, 1f, DesktopShortcuts.ICON_SIZE_AUTO));
     }
 
     @Test
@@ -22,11 +30,11 @@ public final class DesktopShortcutsTest {
         int prevIcon = 0;
         int prevLabel = 0;
         for (int size : sizes) {
-            int pad = DesktopShortcuts.paddingDp(size, false, -1, -1);
+            int pad = DesktopShortcuts.autoVerticalPaddingDp(size, false);
             int labelSp = DesktopShortcuts.autoLabelSp(size, size);
             int gap = DesktopShortcuts.labelGapDp(size);
             int maxLines = DesktopShortcuts.labelMaxLines(size, size);
-            int iconDp = DesktopShortcuts.computeIconDp(size, size, pad, true, labelSp, maxLines, gap,
+            int iconDp = DesktopShortcuts.computeIconDp(size - 16, size - 2 * pad, true, labelSp, maxLines, gap,
                     1f, DesktopShortcuts.ICON_SIZE_AUTO);
             assertTrue("Icon should grow at " + size + "dp: " + iconDp + " <= " + prevIcon, iconDp > prevIcon);
             assertTrue("Label should grow at " + size + "dp: " + labelSp + " <= " + prevLabel, labelSp > prevLabel);
@@ -40,26 +48,26 @@ public final class DesktopShortcutsTest {
     @Test
     public void hidingLabelGivesFullCellSpaceToIcon() {
         int size = 192;
-        int pad = DesktopShortcuts.paddingDp(size, false, -1, -1);
+        int pad = DesktopShortcuts.autoVerticalPaddingDp(size, false);
         int labelSp = DesktopShortcuts.autoLabelSp(size, size);
         int gap = DesktopShortcuts.labelGapDp(size);
-        int withLabel = DesktopShortcuts.computeIconDp(size, size, pad, true, labelSp, 1, gap,
+        int withLabel = DesktopShortcuts.computeIconDp(size - 16, size - 2 * pad, true, labelSp, 1, gap,
                 1f, DesktopShortcuts.ICON_SIZE_AUTO);
-        int withoutLabel = DesktopShortcuts.computeIconDp(size, size, pad, false, labelSp, 1, gap,
+        int withoutLabel = DesktopShortcuts.computeIconDp(size - 16, size - 2 * pad, false, labelSp, 1, gap,
                 1f, DesktopShortcuts.ICON_SIZE_AUTO);
-        assertEquals(size - pad * 2, withoutLabel);
+        assertEquals(size - 16, withoutLabel);
         assertTrue(withoutLabel > withLabel);
     }
 
     @Test
     public void manualIconSizeIsRespectedUpToCellFit() {
         int size = 192;
-        int pad = DesktopShortcuts.paddingDp(size, false, -1, -1);
+        int pad = DesktopShortcuts.autoVerticalPaddingDp(size, false);
         int labelSp = DesktopShortcuts.autoLabelSp(size, size);
         int gap = DesktopShortcuts.labelGapDp(size);
-        int manualSmall = DesktopShortcuts.computeIconDp(size, size, pad, true, labelSp, 1, gap, 1f, 80);
-        int manualHuge = DesktopShortcuts.computeIconDp(size, size, pad, true, labelSp, 1, gap, 1f, 288);
-        int auto = DesktopShortcuts.computeIconDp(size, size, pad, true, labelSp, 1, gap,
+        int manualSmall = DesktopShortcuts.computeIconDp(size - 16, size - 2 * pad, true, labelSp, 1, gap, 1f, 80);
+        int manualHuge = DesktopShortcuts.computeIconDp(size - 16, size - 2 * pad, true, labelSp, 1, gap, 1f, 288);
+        int auto = DesktopShortcuts.computeIconDp(size - 16, size - 2 * pad, true, labelSp, 1, gap,
                 1f, DesktopShortcuts.ICON_SIZE_AUTO);
         assertEquals(80, manualSmall);
         assertEquals(auto, manualHuge);
