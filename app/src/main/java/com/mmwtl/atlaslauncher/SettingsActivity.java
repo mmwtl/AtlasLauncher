@@ -453,11 +453,11 @@ public final class SettingsActivity extends ScaledActivity {
 
         LinearLayout shortcuts = card(page, "Ярлыки",
                 "Размер значка и подписи зависит от ячейки. Для отдельного ярлыка включите индивидуальный стиль в его настройках.");
-        DesktopShortcuts.addPaddingControl(shortcuts, 0, () -> { });
         shortcuts.addView(label("Форма иконок"));
         choice(shortcuts, DesktopShortcuts.ICON_SHAPE, new String[]{"Оригинал", "Скруглённая", "Круг", "Квадрат"},
                 DesktopShortcuts.SHAPE_ROUNDED, () -> { });
         toggle(shortcuts, "Показывать подписи", DesktopShortcuts.SHOW_LABEL, true, () -> { });
+        DesktopShortcuts.addPaddingControl(shortcuts, 0, () -> { });
 
         LinearLayout grid = card(page, "Сетка виджетов", null);
         LinearLayout margins = expandable(grid, "Отступы", () -> {
