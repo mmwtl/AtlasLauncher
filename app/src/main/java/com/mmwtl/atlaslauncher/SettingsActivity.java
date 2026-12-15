@@ -452,8 +452,8 @@ public final class SettingsActivity extends ScaledActivity {
         syncHomeHint.run();
 
         LinearLayout shortcuts = card(page, "Ярлыки",
-                "Размер значка и подписи зависит от ячейки. Для точной подгонки нажмите на ярлык в режиме редактирования.");
-        DesktopShortcuts.addPaddingControl(shortcuts, 0, Ui.TEXT, () -> { });
+                "Размер значка и подписи зависит от ячейки. Для отдельного ярлыка включите индивидуальный стиль в его настройках.");
+        DesktopShortcuts.addPaddingControl(shortcuts, 0, () -> { });
         shortcuts.addView(label("Форма иконок"));
         choice(shortcuts, DesktopShortcuts.ICON_SHAPE, new String[]{"Оригинал", "Скруглённая", "Круг", "Квадрат"},
                 DesktopShortcuts.SHAPE_ROUNDED, () -> { });
@@ -1599,9 +1599,8 @@ public final class SettingsActivity extends ScaledActivity {
         targetCard.addView(clearIconBtn, margin(10, -2));
 
         LinearLayout styleCard = card(content, "Вид иконки",
-                "По умолчанию ярлык следует общим настройкам формы и подписей со вкладки «Рабочий стол», "
+                "По умолчанию ярлык следует общим настройкам формы, отступа и подписей со вкладки «Рабочий стол», "
                         + "а размер иконки и текста подстраивается под ячейку.");
-        DesktopShortcuts.addPaddingControl(styleCard, widgetId, Ui.TEXT, refresh);
         LinearLayout ownControls = column();
         boolean own = prefs.getBoolean(DesktopShortcuts.perKey(DesktopShortcuts.OWN_STYLE, widgetId), false);
         toggle(styleCard, "Индивидуальный стиль для этого ярлыка", own, checked -> {
@@ -1637,6 +1636,8 @@ public final class SettingsActivity extends ScaledActivity {
         parent.addView(label("Форма иконки"));
         choice(parent, kShape, new String[]{"Оригинал", "Скруглённая", "Круг", "Квадрат"},
                 DesktopShortcuts.SHAPE_ROUNDED, changed);
+
+        DesktopShortcuts.addPaddingControl(parent, targetWidgetId, changed);
 
         int savedSize = prefs.getInt(kSize, DesktopShortcuts.ICON_SIZE_AUTO);
         LinearLayout manualSizeBox = column();

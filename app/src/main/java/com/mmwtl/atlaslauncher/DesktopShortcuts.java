@@ -284,7 +284,8 @@ final class DesktopShortcuts {
         tile.setGravity(Gravity.CENTER);
         int tileMin = Math.max(1, Math.min(placement.width, placement.height));
         int padDp = paddingDp(tileMin, style.cardEnabled, prefs.getInt(PADDING, -1),
-                prefs.getInt(perKey(PADDING, placement.id), -1));
+                prefs.getBoolean(perKey(OWN_STYLE, placement.id), false)
+                        ? prefs.getInt(perKey(PADDING, placement.id), -1) : -1);
         int pad = Ui.dp(context, padDp);
 
         int radius = Ui.dp(context, Math.max(20, Math.min(36, tileMin / 6)));
@@ -353,11 +354,11 @@ final class DesktopShortcuts {
         }
     }
 
-    static void addPaddingControl(LinearLayout parent, int widgetId, int textColor, Runnable changed) {
+    static void addPaddingControl(LinearLayout parent, int widgetId, Runnable changed) {
         Context context = parent.getContext();
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
         String key = widgetId == 0 ? PADDING : perKey(PADDING, widgetId);
-        TextView value = Ui.text(context, "", 14, textColor);
+        TextView value = Ui.text(context, "", 14, Ui.TEXT);
         SeekBar slider = new SeekBar(context);
         slider.setContentDescription("Отступ ярлыка");
         // The first stop restores automatic sizing or inheritance. Zero dp is explicit.
