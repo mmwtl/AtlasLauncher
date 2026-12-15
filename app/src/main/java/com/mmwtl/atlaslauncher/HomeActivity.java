@@ -141,6 +141,7 @@ public final class HomeActivity extends Activity {
     private static final int CONFIGURE_WIDGET = 2;
     private static final int RECONFIGURE_WIDGET = 4;
     private static final int BIND_SOURCE_LIST = 5;
+    static final int FUEL_WIDGET_ID = -1;
     private static final int CLOCK_WIDGET_ID = -2;
     private static final int DOCK_WIDGET_ID = -3;
     private static final int VOLUME_WIDGET_ID = -4;
@@ -545,6 +546,8 @@ public final class HomeActivity extends Activity {
                     syncTelemetryDemand();
                 } else if (InfoWidgets.isEngineHoursPrefKey(base)) {
                     updateDesktopBuiltIns(ENGINE_HOURS_WIDGET_ID);
+                } else if (FuelWidget.isFuelPrefKey(base)) {
+                    updateDesktopBuiltIns(FUEL_WIDGET_ID);
                 } else if (EngineHoursTracker.KEY_BG_ENABLED.equals(key)) {
                     EngineHoursService.sync(this);
                 } else if (key.startsWith(SHORTCUT_TARGET_PREFIX)) {
@@ -562,17 +565,21 @@ public final class HomeActivity extends Activity {
         }
     };
     private EngineHoursDialog engineHoursDialog;
+    private FuelDetailsDialog fuelDetailsDialog;
     private TelemetryHub.Snapshot latestTelemetry;
     private final TelemetryHub.Listener telemetryListener = snapshot -> {
         TelemetryHub.Snapshot previous = latestTelemetry;
         latestTelemetry = snapshot;
         if (engineHoursDialog != null) engineHoursDialog.update(snapshot);
+        if (fuelDetailsDialog != null) fuelDetailsDialog.update(snapshot);
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         for (WidgetPlacement placement : widgets) {
             if (isBuiltIn(placement.id, INFO_WIDGET_ID)) {
                 if (!InfoWidgets.infoChanged(prefs, placement.id, previous, snapshot)) continue;
             } else if (isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID)) {
                 if (!InfoWidgets.engineHoursChanged(previous, snapshot, placement.width)) continue;
+            } else if (isBuiltIn(placement.id, FUEL_WIDGET_ID)) {
+                if (!FuelWidget.changed(previous, snapshot)) continue;
             } else continue;
             View view = widgetRow.findViewWithTag(placement.id);
             if (view != null) updateBuiltIn(view, placement);
@@ -879,6 +886,7 @@ public final class HomeActivity extends Activity {
         if (sourceListPopup != null) sourceListPopup.dismiss();
         dismissShortcutActionPopup();
         if (engineHoursDialog != null) engineHoursDialog.dismiss();
+        if (fuelDetailsDialog != null) fuelDetailsDialog.dismiss();
         widgetHost.stopListening();
         homeVisible = false;
         TelemetryHub.get(this).setDesktopVisible(false, 0);
@@ -2090,8 +2098,8 @@ public final class HomeActivity extends Activity {
         providers.forEach(this::fitFixedWidget);
         if (stackTarget != null) providers.removeIf(provider -> !fitsStack(stackTarget, provider));
         int[] builtIns = stackTarget == null
-                ? new int[]{CLOCK_WIDGET_ID, DOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID, INFO_WIDGET_ID, ENGINE_HOURS_WIDGET_ID}
-                : new int[]{CLOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID, INFO_WIDGET_ID, ENGINE_HOURS_WIDGET_ID};
+                ? new int[]{CLOCK_WIDGET_ID, DOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID, INFO_WIDGET_ID, ENGINE_HOURS_WIDGET_ID, FUEL_WIDGET_ID}
+                : new int[]{CLOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID, INFO_WIDGET_ID, ENGINE_HOURS_WIDGET_ID, FUEL_WIDGET_ID};
         Collator collator = Collator.getInstance(Locale.getDefault());
         Collections.sort(providers, (a, b) -> collator.compare(String.valueOf(a.loadLabel(pm)), String.valueOf(b.loadLabel(pm))));
 
@@ -2269,6 +2277,10 @@ public final class HomeActivity extends Activity {
                             Math.round(1.5f * WIDGET_SIZE_UNIT_DP),
                             "Недостаточно места для моточасов", stackTarget);
                     break;
+                case FUEL_WIDGET_ID:
+                    addButtonsWidget(FUEL_WIDGET_ID, 2 * WIDGET_SIZE_UNIT_DP, 2 * WIDGET_SIZE_UNIT_DP,
+                            "Недостаточно места для топлива", stackTarget);
+                    break;
             }
         });
         widgetListHost.addView(grid, new FrameLayout.LayoutParams(-1, -1));
@@ -2395,6 +2407,7 @@ public final class HomeActivity extends Activity {
             case TEXT_WIDGET_ID: return "Текст";
             case INFO_WIDGET_ID: return "Инфопанель";
             case ENGINE_HOURS_WIDGET_ID: return "Моточасы";
+            case FUEL_WIDGET_ID: return "Топливо";
             default: return "Виджет";
         }
     }
@@ -2408,6 +2421,7 @@ public final class HomeActivity extends Activity {
             case TEXT_WIDGET_ID: return textPreview();
             case INFO_WIDGET_ID: return infoPreview();
             case ENGINE_HOURS_WIDGET_ID: return engineHoursPreview();
+            case FUEL_WIDGET_ID: return fuelPreview();
             default: return new View(this);
         }
     }
@@ -2607,6 +2621,15 @@ public final class HomeActivity extends Activity {
                 InfoWidgets.demoSnapshot());
         FrameLayout frame = new FrameLayout(this);
         frame.addView(view, new FrameLayout.LayoutParams(-1, dp(110), Gravity.CENTER));
+        return frame;
+    }
+
+    private View fuelPreview() {
+        View view = FuelWidget.create(this,
+                new WidgetPlacement(newBuiltInId(FUEL_WIDGET_ID), 0, 0, 128, 128),
+                InfoWidgets.demoSnapshot());
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(view, new FrameLayout.LayoutParams(dp(128), dp(128), Gravity.CENTER));
         return frame;
     }
 
@@ -3206,6 +3229,7 @@ public final class HomeActivity extends Activity {
                     || isBuiltIn(placement.id, TEXT_WIDGET_ID)
                     || isBuiltIn(placement.id, INFO_WIDGET_ID)
                     || isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID)
+                    || isBuiltIn(placement.id, FUEL_WIDGET_ID)
                     || isBuiltIn(placement.id, SHORTCUT_WIDGET_ID)) {
                 available.put(placement, null);
                 continue;
@@ -3250,6 +3274,7 @@ public final class HomeActivity extends Activity {
             boolean clockWidget = isBuiltIn(placement.id, CLOCK_WIDGET_ID);
             boolean connectivityWidget = isBuiltIn(placement.id, CONNECTIVITY_WIDGET_ID);
             boolean infoWidget = isBuiltIn(placement.id, INFO_WIDGET_ID);
+            boolean fuelWidget = isBuiltIn(placement.id, FUEL_WIDGET_ID);
             int availableWidth = grid.width;
             int availableHeight = grid.height;
             Point padding = info == null ? new Point(0, 0) : widgetPaddingDp(info);
@@ -3258,10 +3283,11 @@ public final class HomeActivity extends Activity {
             if (placement.width == 0 || placement.height == 0) {
                 placement.width = Math.min(availableWidth, clockWidget ? 4 * WIDGET_SIZE_UNIT_DP
                         : (connectivityWidget || infoWidget) ? 4 * WIDGET_SIZE_UNIT_DP
+                        : fuelWidget ? 2 * WIDGET_SIZE_UNIT_DP
                         : isBuiltIn(placement.id, SHORTCUT_WIDGET_ID) ? WIDGET_SIZE_UNIT_DP
                         : info == null ? 3 * WIDGET_SIZE_UNIT_DP
                         : pxToDp(Math.max(info.minWidth, info.minResizeWidth)) + padding.x);
-                placement.height = Math.min(availableHeight, (clockWidget || infoWidget) ? 2 * WIDGET_SIZE_UNIT_DP
+                placement.height = Math.min(availableHeight, (clockWidget || infoWidget || fuelWidget) ? 2 * WIDGET_SIZE_UNIT_DP
                         : info == null ? WIDGET_SIZE_UNIT_DP
                         : pxToDp(Math.max(info.minHeight, info.minResizeHeight)) + padding.y);
                 placement.width = grid.initialSpan(placement.width, grid.cellWidth, grid.columns) * grid.cellWidth;
@@ -3412,6 +3438,14 @@ public final class HomeActivity extends Activity {
                 engineHoursDialog = new EngineHoursDialog(this, placement.id);
                 engineHoursDialog.setOnDismissListener(dialog -> engineHoursDialog = null);
                 engineHoursDialog.show();
+            });
+        } else if (isBuiltIn(placement.id, FUEL_WIDGET_ID)) {
+            hostView = FuelWidget.create(this, placement, latestTelemetry);
+            hostView.setOnClickListener(v -> {
+                if (editingWidgets || fuelDetailsDialog != null) return;
+                fuelDetailsDialog = new FuelDetailsDialog(this, placement.id);
+                fuelDetailsDialog.setOnDismissListener(dialog -> fuelDetailsDialog = null);
+                fuelDetailsDialog.show();
             });
         } else if (isBuiltIn(placement.id, SHORTCUT_WIDGET_ID)) {
             hostView = DesktopShortcuts.createView(this, placement, apps,
@@ -3987,6 +4021,8 @@ public final class HomeActivity extends Activity {
                 demand |= InfoWidgets.demandForInfoWidget(prefs, placement.id);
             } else if (isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID)) {
                 demand |= TelemetryHub.NEED_ENGINE_HOURS;
+            } else if (isBuiltIn(placement.id, FUEL_WIDGET_ID)) {
+                demand |= TelemetryHub.NEED_CAR_SENSORS;
             }
         }
         TelemetryHub.get(this).setDesktopVisible(true, demand);
@@ -4028,6 +4064,7 @@ public final class HomeActivity extends Activity {
         else if (isBuiltIn(placement.id, TEXT_WIDGET_ID)) BuiltInWidgets.updateText(this, view, placement);
         else if (isBuiltIn(placement.id, INFO_WIDGET_ID)) InfoWidgets.updateInfo(this, view, placement, latestTelemetry);
         else if (isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID)) InfoWidgets.updateEngineHours(this, view, placement, latestTelemetry);
+        else if (isBuiltIn(placement.id, FUEL_WIDGET_ID)) FuelWidget.update(this, view, placement, latestTelemetry);
         else if (isBuiltIn(placement.id, SHORTCUT_WIDGET_ID))
             DesktopShortcuts.updateView(this, view, placement, apps, () -> launchShortcutComponent(placement.component));
     }
@@ -4275,6 +4312,7 @@ public final class HomeActivity extends Activity {
                 : isBuiltIn(placement.id, TEXT_WIDGET_ID) ? "текст"
                 : isBuiltIn(placement.id, INFO_WIDGET_ID) ? "инфопанель"
                 : isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID) ? "моточасы"
+                : isBuiltIn(placement.id, FUEL_WIDGET_ID) ? "топливо"
                 : isBuiltIn(placement.id, SHORTCUT_WIDGET_ID) ? "ярлык"
                 : info == null ? "виджет" : String.valueOf(info.loadLabel(getPackageManager()));
     }
@@ -4292,6 +4330,8 @@ public final class HomeActivity extends Activity {
             SettingsActivity.open(this, SettingsActivity.PAGE_INFO, placement.id);
         else if (isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID))
             SettingsActivity.open(this, SettingsActivity.PAGE_ENGINE_HOURS, placement.id);
+        else if (isBuiltIn(placement.id, FUEL_WIDGET_ID))
+            SettingsActivity.open(this, SettingsActivity.PAGE_FUEL, placement.id);
         else if (isBuiltIn(placement.id, SHORTCUT_WIDGET_ID))
             SettingsActivity.openShortcut(this, placement.id, placement.component);
         else reconfigureWidget(placement);

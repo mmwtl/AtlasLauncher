@@ -251,6 +251,41 @@ public class TelemetryCoreTest {
     }
 
     @Test
+    public void fuelWidgetDisplayAndChangeDetectionMatchFuelState() {
+        assertEquals("—", FuelWidget.filledDisplay(null));
+        assertEquals("—", FuelWidget.freeDisplay(null));
+
+        FuelCalculator normal = FuelCalculator.of(68.0, 0.5f, 4f);
+        assertEquals("38", FuelWidget.filledDisplay(normal));
+        assertEquals("16", FuelWidget.freeDisplay(normal));
+
+        FuelCalculator floor = FuelCalculator.of(0.0, 0.5f, 4f);
+        assertEquals("<4", FuelWidget.filledDisplay(floor));
+        assertEquals(">50", FuelWidget.freeDisplay(floor));
+
+        TelemetryHub.Snapshot s1 = new TelemetryHub.Snapshot(null, null, normal, 68.0, 1000L, 420,
+                null, null, null, null, null, null, null, null, false, "", 0, 0, false, null);
+        TelemetryHub.Snapshot s1SameFuel = new TelemetryHub.Snapshot(20.0, null, normal, 68.0, 2000L, 410,
+                50, 60, null, null, null, null, null, null, false, "", 0, 0, false, null);
+        TelemetryHub.Snapshot s2Floor = new TelemetryHub.Snapshot(null, null, floor, 0.0, 3000L, null,
+                null, null, null, null, null, null, null, null, false, "", 0, 0, false, null);
+        TelemetryHub.Snapshot sEmpty = new TelemetryHub.Snapshot(null, null, null, null, 0L, null,
+                null, null, null, null, null, null, null, null, false, "", 0, 0, false, null);
+
+        assertTrue(FuelWidget.changed(null, s1));
+        assertFalse(FuelWidget.changed(s1, s1SameFuel));
+        assertTrue(FuelWidget.changed(s1, s2Floor));
+        assertTrue(FuelWidget.changed(s1, sEmpty));
+        assertFalse(FuelWidget.changed(sEmpty, sEmpty));
+        assertTrue(FuelWidget.isFuelPrefKey(FuelWidget.FUEL_OPACITY));
+        assertFalse(FuelWidget.isFuelPrefKey(InfoWidgets.INFO_OPACITY));
+        assertEquals("fuel_opacity", BuiltInWidgets.key(FuelWidget.FUEL_OPACITY, HomeActivity.FUEL_WIDGET_ID));
+        assertEquals("fuel_opacity-11", BuiltInWidgets.key(FuelWidget.FUEL_OPACITY, HomeActivity.FUEL_WIDGET_ID - HomeActivity.BUILT_IN_STEP));
+        assertEquals("+ 4", FuelDetailsDialog.formatSignedOffset(4f));
+        assertEquals("− 2,5", FuelDetailsDialog.formatSignedOffset(-2.5f).replace('.', ','));
+    }
+
+    @Test
     public void systemMetricsParsesProcStatAndDelta() {
         SystemMetricsSampler.CpuTicks t1 = SystemMetricsSampler.parseCpuTicks("cpu  100 0 50 350 0 0 0 0");
         SystemMetricsSampler.CpuTicks t2 = SystemMetricsSampler.parseCpuTicks("cpu  160 0 70 370 0 0 0 0");

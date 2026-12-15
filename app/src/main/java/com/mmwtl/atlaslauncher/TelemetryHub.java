@@ -151,6 +151,7 @@ final class TelemetryHub {
     private volatile long indoorAt;
     private volatile Double fuelPercent;
     private volatile long fuelAt;
+    private volatile long fuelReceivedAtMillis;
     private volatile Double fuelRangeKm;
     private volatile long fuelRangeAt;
     private volatile Integer driveModeRaw;
@@ -507,6 +508,7 @@ final class TelemetryHub {
                 isFresh(indoorAt, now) ? indoorTempC : null,
                 fuel,
                 freshFuelPct,
+                freshFuelPct != null ? fuelReceivedAtMillis : 0L,
                 range,
                 cpuPercent,
                 ramPercent,
@@ -794,6 +796,7 @@ final class TelemetryHub {
         } else if (id == SENSOR_FUEL_PERCENTAGE) {
             fuelPercent = value;
             fuelAt = now;
+            fuelReceivedAtMillis = System.currentTimeMillis();
         } else if (id == SENSOR_RANGE_FUEL) {
             fuelRangeKm = value;
             fuelRangeAt = now;
@@ -1057,6 +1060,7 @@ final class TelemetryHub {
         final Double indoorTempC;
         final FuelCalculator fuel;
         final Double fuelSensorPercent;
+        final long fuelReceivedAtMillis;
         final Integer fuelRangeKm;
         final Integer cpuPercent;
         final Integer ramPercent;
@@ -1078,10 +1082,21 @@ final class TelemetryHub {
                  Double coolantTempC, Double oilTempC, String gear, String driveMode, boolean adbConnected,
                  String adbStatus, int gnssUsed, int gnssVisible, boolean gnssFix,
                  EngineHoursTracker.Snapshot engineHours) {
+            this(ambientTempC, indoorTempC, fuel, fuelSensorPercent, 0L, fuelRangeKm, cpuPercent, ramPercent,
+                    rpm, speedKmh, coolantTempC, oilTempC, gear, driveMode, adbConnected, adbStatus,
+                    gnssUsed, gnssVisible, gnssFix, engineHours);
+        }
+
+        Snapshot(Double ambientTempC, Double indoorTempC, FuelCalculator fuel, Double fuelSensorPercent,
+                 long fuelReceivedAtMillis, Integer fuelRangeKm, Integer cpuPercent, Integer ramPercent,
+                 Double rpm, Integer speedKmh, Double coolantTempC, Double oilTempC, String gear,
+                 String driveMode, boolean adbConnected, String adbStatus, int gnssUsed, int gnssVisible,
+                 boolean gnssFix, EngineHoursTracker.Snapshot engineHours) {
             this.ambientTempC = ambientTempC;
             this.indoorTempC = indoorTempC;
             this.fuel = fuel;
             this.fuelSensorPercent = fuelSensorPercent;
+            this.fuelReceivedAtMillis = fuelReceivedAtMillis;
             this.fuelRangeKm = fuelRangeKm;
             this.cpuPercent = cpuPercent;
             this.ramPercent = ramPercent;

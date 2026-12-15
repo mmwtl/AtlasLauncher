@@ -85,6 +85,7 @@ public final class SettingsActivity extends ScaledActivity {
     static final int PAGE_INFO = 7;
     static final int PAGE_ENGINE_HOURS = 8;
     private static final int PAGE_SHORTCUT = 9;
+    static final int PAGE_FUEL = 10;
     // Swatches of the text widget's colors; any other color is entered as hex.
     private static final int[] TEXT_COLORS = {Color.BLACK, Color.WHITE, 0xFF9AA0A6, 0xFFE53935, 0xFFFB8C00,
             0xFFFDD835, 0xFF43A047, 0xFF1E88E5, 0xFF8E24AA};
@@ -223,6 +224,7 @@ public final class SettingsActivity extends ScaledActivity {
         else if (page == PAGE_TEXT) buildTextPage(content);
         else if (page == PAGE_INFO) buildInfoPage(content);
         else if (page == PAGE_ENGINE_HOURS) buildEngineHoursPage(content);
+        else if (page == PAGE_FUEL) buildFuelPage(content);
         else if (page == PAGE_SHORTCUT) buildShortcutPage(content);
         else if (page == PAGE_THEME_EDITOR) {
             themeDraft = ThemeEditor.build(this, content,
@@ -284,6 +286,7 @@ public final class SettingsActivity extends ScaledActivity {
                 : page == PAGE_TEXT ? R.string.settings_text
                 : page == PAGE_INFO ? R.string.settings_info
                 : page == PAGE_ENGINE_HOURS ? R.string.settings_engine_hours
+                : page == PAGE_FUEL ? R.string.settings_fuel
                 : page == PAGE_SHORTCUT ? R.string.settings_shortcut
                 : page == PAGE_THEME_EDITOR ? R.string.settings_theme_editor : R.string.app_name;
         titleRow.addView(Ui.heading(this, title, 24));
@@ -1848,6 +1851,32 @@ public final class SettingsActivity extends ScaledActivity {
             tracker.resetSession(prefs);
             refreshStats.run();
         });
+    }
+
+    private void buildFuelPage(LinearLayout content) {
+        LinearLayout preview = card(content, "Предпросмотр",
+                "Виджет следует активной цветовой теме. По нажатию на рабочем столе открываются подробные данные топлива.");
+        HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 180, 180);
+        View fuelView = FuelWidget.create(this, previewPlacement, FuelWidget.previewSnapshot(prefs));
+        FrameLayout previewBox = new FrameLayout(this);
+        previewBox.addView(fuelView, new FrameLayout.LayoutParams(dp(180), dp(180), Gravity.CENTER));
+        preview.addView(previewBox, margin(12, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Runnable changed = () -> FuelWidget.update(this, fuelView, previewPlacement, FuelWidget.previewSnapshot(prefs));
+        opacitySlider(preview, key(FuelWidget.FUEL_OPACITY), changed);
+
+        LinearLayout formulaCard = card(content, "Расчёт уровня топлива",
+                "Формула бака и источник данных (напрямую от ГУ или через GInputBridge) общие для всех виджетов.");
+        Button fuelBtn = action(formulaCard, "", null);
+        Runnable refreshFormula = () -> {
+            float m = TelemetryHub.fuelMultiplier(prefs);
+            float o = TelemetryHub.fuelOffset(prefs);
+            int cap = FuelCalculator.capacityLiters(m, o);
+            fuelBtn.setText("Формула топлива: " + FuelCalculator.formatCoefficient(m) + "×x + "
+                    + FuelCalculator.formatCoefficient(o) + " (бак " + cap + " л)");
+            changed.run();
+        };
+        fuelBtn.setOnClickListener(v -> editFuelFormula(refreshFormula));
+        refreshFormula.run();
     }
 
     private void editFuelFormula(Runnable onSaved) {
