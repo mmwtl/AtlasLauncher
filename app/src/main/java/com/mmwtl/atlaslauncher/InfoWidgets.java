@@ -33,6 +33,7 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.Space;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -708,7 +709,7 @@ final class InfoWidgets {
             }
             left.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
-            left.addView(new View(context), new LinearLayout.LayoutParams(-1, 0, 1f));
+            left.addView(new Space(context), new LinearLayout.LayoutParams(-1, 0, 1f));
             left.addView(valueRow(context, item, type, leftW, palette, night),
                     new LinearLayout.LayoutParams(-1, -2));
 
@@ -774,7 +775,7 @@ final class InfoWidgets {
             top.addView(pill, pp);
             root.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
-            root.addView(new View(context), new LinearLayout.LayoutParams(-1, 0, 1f));
+            root.addView(new Space(context), new LinearLayout.LayoutParams(-1, 0, 1f));
             root.addView(valueRow(context, item, type, contentW, palette, night),
                     new LinearLayout.LayoutParams(-1, -2));
 
