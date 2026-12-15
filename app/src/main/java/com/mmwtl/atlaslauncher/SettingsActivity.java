@@ -124,6 +124,7 @@ public final class SettingsActivity extends ScaledActivity {
     private static final int PICK_BACKUP = 4;
     private static final int PICK_GESTURE_SHORTCUT = 5;
     private static final int PICK_SHORTCUT_ICON = 6;
+    private static final int PICK_CLOCK_FONT = 7;
     private static final int BACKUP_MAX_BYTES = 256 * 1024;
     private static final int LOCATION_PERMISSION = 4;
     private static final int BOTTOM_MARGIN_STEP_PX = 10;
@@ -152,6 +153,7 @@ public final class SettingsActivity extends ScaledActivity {
     // Index of the finger count shown in the gesture table: two, three, four.
     private int gestureFingers;
     private GestureMap.Gesture shortcutGesture;
+    private Runnable refreshClocks;
     private Runnable connectivityChanged;
     private Runnable refreshColorThemes;
     private ThemeEditor.Draft themeDraft;
@@ -258,6 +260,7 @@ public final class SettingsActivity extends ScaledActivity {
         super.onResume();
         // The accessibility service may have been enabled in Android settings.
         updateRedirectState();
+        if (refreshClocks != null) refreshClocks.run();
         if (refreshOverlayPermission != null) refreshOverlayPermission.run();
         if (refreshColorThemes != null) {
             refreshColorThemes.run();
@@ -1005,34 +1008,212 @@ public final class SettingsActivity extends ScaledActivity {
     }
 
     private void buildClockPage(LinearLayout content) {
-        LinearLayout preview = card(content, "Предпросмотр", "Днём часы показываются дневным цветом, ночью — ночным.");
-        HomeActivity.WidgetPlacement previewPlacement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 280, 192);
-        previewPlacement.clockSize = 64;
-        Context[] modes = {modeContext(false), modeContext(true)};
-        View[] clocks = new View[2];
+        LinearLayout preview = card(content, "Предпросмотр", "День и ночь • изменения сохраняются сразу");
+        LinearLayout pair = new LinearLayout(this);
+        ClockWidget[] clocks = new ClockWidget[2];
         for (int i = 0; i < 2; i++) {
-            preview.addView(label(i == 0 ? "День" : "Ночь"));
-            clocks[i] = BuiltInWidgets.createClock(modes[i], previewPlacement);
-            // The clock has no card of its own: show it on the mode's tile color, close to the page tint.
-            clocks[i].setBackground(Ui.rounded(AtlasTheme.palette(modes[i]).tileOff, dp(24)));
-            preview.addView(clocks[i], margin(8, dp(156)));
+            Context mode = modeContext(i == 1);
+            clocks[i] = clockSample(mode);
+            clocks[i].setBackground(Ui.rounded(AtlasTheme.palette(mode).tileOff, dp(20)));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(156), 1);
+            if (i == 1) params.leftMargin = dp(8);
+            pair.addView(clocks[i], params);
         }
-        Runnable changed = () -> {
-            for (int i = 0; i < 2; i++) BuiltInWidgets.updateClock(modes[i], clocks[i], previewPlacement);
+        preview.addView(pair, margin(8, -2));
+
+        LinearLayout font = card(content, "Шрифт", "TTF или OTF до 16 МБ. Копия останется в лаунчере.");
+        TextView filename = label("");
+        font.addView(filename);
+        action(font, "Выбрать файл", this::pickClockFont);
+        Button reset = action(font, "Сбросить свой шрифт", () -> {
+            ClockFont.replace(this, prefs, widgetId, null);
+            refreshClocks.run();
+        });
+        Switch onlyTime = toggle(font, "Свой шрифт только для цифр времени", key(ClockWidget.ONLY_TIME),
+                false, () -> refreshClocks.run());
+        LinearLayout builtins = column();
+        font.addView(builtins);
+
+        LinearLayout time = card(content, "Время", null);
+        LinearLayout date = card(content, "Дата и день недели", null);
+        LinearLayout dateOptions = column();
+        LinearLayout dayOptions = column();
+        LinearLayout join = column();
+        LinearLayout sizes = card(content, "Размер и расположение", "Если места мало, часы уменьшаются до границ виджета.");
+        refreshClocks = () -> {
+            for (ClockWidget clock : clocks) clock.update();
+            String token = prefs.getString(key(ClockFont.FILE), null);
+            boolean loaded = ClockFont.load(this, token) != null;
+            filename.setText(loaded ? prefs.getString(key(ClockFont.NAME), "Свой шрифт")
+                    : token == null ? "Встроенный шрифт" : "Файл недоступен. Выберите шрифт заново.");
+            reset.setVisibility(token == null ? View.GONE : View.VISIBLE);
+            onlyTime.setVisibility(loaded ? View.VISIBLE : View.GONE);
+            builtins.setVisibility(!loaded || onlyTime.isChecked() ? View.VISIBLE : View.GONE);
+            dateOptions.setVisibility(prefs.getBoolean(key(BuiltInWidgets.CLOCK_DATE), true) ? View.VISIBLE : View.GONE);
+            dayOptions.setVisibility(prefs.getInt(key(ClockWidget.WEEKDAY), 1) == 0 ? View.GONE : View.VISIBLE);
+            join.setVisibility(prefs.getBoolean(key(ClockWidget.SPLIT), false) ? View.GONE : View.VISIBLE);
         };
-        toggle(preview, "Показывать дату", key(BuiltInWidgets.CLOCK_DATE), true, changed);
-        preview.addView(label("Формат времени"));
-        choice(preview, key(BuiltInWidgets.CLOCK_FORMAT), new String[]{"Как в системе", "24 часа", "12 часов"}, 0, changed);
-        preview.addView(label("Начертание"));
-        choice(preview, key(BuiltInWidgets.CLOCK_WEIGHT), new String[]{"Тонкий", "Обычный", "Жирный"}, 0, changed);
-        preview.addView(label("Шрифт"));
-        choice(preview, key(BuiltInWidgets.CLOCK_FONT), new String[]{"Без засечек", "С засечками", "Моноширинный"}, 0, changed);
+        clockChoice(builtins, "Встроенный шрифт", BuiltInWidgets.CLOCK_FONT,
+                new String[]{"Без засечек", "С засечками", "Моноширинный"}, 0);
+        clockChoice(font, "Начертание", BuiltInWidgets.CLOCK_WEIGHT, new String[]{"Тонкий", "Обычный", "Жирный"}, 0);
+
+        Locale locale = getResources().getConfiguration().getLocales().get(0);
+        java.util.Calendar sample = java.util.Calendar.getInstance();
+        sample.set(2026, java.util.Calendar.SEPTEMBER, 5, 8, 5, 0);
+        Date example = sample.getTime();
+        String[] times = new String[ClockFormats.TIMES.length];
+        times[0] = "Как в системе";
+        for (int i = 1; i < times.length; i++) {
+            String pattern = ClockFormats.TIMES[i] + (ClockFormats.twelveHour(i, true) ? " a" : "");
+            times[i] = new SimpleDateFormat(pattern, locale).format(example);
+        }
+        clockChoice(time, "Формат времени", BuiltInWidgets.CLOCK_FORMAT, times, 0);
+        toggle(time, "Минуты под часами", key(ClockWidget.VERTICAL), false, refreshClocks);
+        toggle(time, "AM/PM в размер цифр", key(ClockWidget.LARGE_PERIOD), false, refreshClocks);
+
+        toggle(date, "Показывать дату", key(BuiltInWidgets.CLOCK_DATE), true, refreshClocks);
+        date.addView(dateOptions);
+        String[] dates = new String[ClockFormats.DATES.length];
+        dates[0] = "Как в системе";
+        java.text.DateFormat systemDate = android.text.format.DateFormat.getDateFormat(this);
+        for (int i = 1; i < dates.length; i++)
+            dates[i] = ClockFormats.date(i, example, locale, systemDate);
+        clockChoice(dateOptions, "Формат даты", ClockWidget.DATE_FORMAT, dates, ClockFormats.LEGACY_DATE);
+        clockChoice(dateOptions, "День недели", ClockWidget.WEEKDAY, new String[]{"Скрыть", "Сб", "Суббота"}, 1);
+        dateOptions.addView(dayOptions);
+        clockChoice(dayOptions, "Регистр", ClockWidget.LETTER_CASE, new String[]{"Суббота", "суббота", "СУББОТА"}, -1);
+        toggle(dayOptions, "Сначала дата", key(ClockWidget.DATE_FIRST), false, refreshClocks);
+        toggle(dayOptions, "В две строки", key(ClockWidget.SPLIT), false, refreshClocks);
+        dayOptions.addView(join);
+        clockChoice(join, "Разделитель", ClockWidget.SEPARATOR,
+                new String[]{"Запятая (,)", "Пробел", "Точка (.)", "Дефис (-)", "Черта (|)", "Маркер (•)"}, 0);
+
+        clockChoice(sizes, "Выравнивание", ClockWidget.ALIGN, new String[]{"Слева", "По центру", "Справа"}, 1);
+        clockSlider(sizes, "Время", ClockWidget.TIME_SIZE, 50, 200, 5, 100, "%");
+        clockSlider(sizes, "Дата", ClockWidget.DATE_SIZE, 50, 200, 5, 100, "%");
+        clockSlider(sizes, "День недели", ClockWidget.DAY_SIZE, 50, 200, 5, 100, "%");
+        clockSlider(sizes, "Межстрочный интервал", ClockWidget.GAP, 0, 32, 1, 0, " dp");
 
         LinearLayout colors = card(content, "Цвет", null);
         colors.addView(label("Цвет днём"));
-        colorChoice(colors, key(BuiltInWidgets.CLOCK_COLOR_DAY), Color.BLACK, changed);
+        colorChoice(colors, key(BuiltInWidgets.CLOCK_COLOR_DAY), Color.BLACK, refreshClocks);
         colors.addView(label("Цвет ночью"));
-        colorChoice(colors, key(BuiltInWidgets.CLOCK_COLOR_NIGHT), Color.WHITE, changed);
+        colorChoice(colors, key(BuiltInWidgets.CLOCK_COLOR_NIGHT), Color.WHITE, refreshClocks);
+        refreshClocks.run();
+    }
+
+    private ClockWidget clockSample(Context context) {
+        HomeActivity.WidgetPlacement placement = new HomeActivity.WidgetPlacement(widgetId, 0, 0, 280, 192);
+        placement.clockSize = 64;
+        return new ClockWidget(context, placement);
+    }
+
+    private void clockChoice(LinearLayout parent, String title, String base, String[] options, int fallback) {
+        String pref = key(base);
+        Button button = Ui.button(this, "");
+        Runnable sync = () -> {
+            int index = prefs.getInt(pref, fallback);
+            String value = index >= 0 && index < options.length ? options[index] : "Как раньше";
+            button.setText(getString(R.string.clock_choice, title, value));
+        };
+        sync.run();
+        button.setOnClickListener(v -> show(new AlertDialog.Builder(this).setTitle(title)
+                .setSingleChoiceItems(options, prefs.getInt(pref, fallback), (dialog, index) -> {
+                    prefs.edit().putInt(pref, index).apply();
+                    sync.run();
+                    refreshClocks.run();
+                    dialog.dismiss();
+                }).setNegativeButton("Отмена", null)));
+        parent.addView(button, margin(8, -2));
+    }
+
+    private void clockSlider(LinearLayout parent, String title, String base, int min, int max,
+                             int step, int fallback, String unit) {
+        String pref = key(base);
+        int value = Math.max(min, Math.min(max, prefs.getInt(pref, fallback)));
+        TextView caption = label(getString(R.string.clock_slider, title, value, unit));
+        parent.addView(caption);
+        SeekBar slider = new SeekBar(this);
+        slider.setContentDescription(title);
+        slider.setMax((max - min) / step);
+        slider.setProgress((value - min) / step);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                if (!user) return;
+                int size = min + progress * step;
+                caption.setText(getString(R.string.clock_slider, title, size, unit));
+                prefs.edit().putInt(pref, size).apply();
+                refreshClocks.run();
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        parent.addView(slider, margin(4, -2));
+    }
+
+    private void pickClockFont() {
+        Intent manager = new Intent(Intent.ACTION_GET_CONTENT).setType("*/*");
+        Intent system = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        List<Intent> available = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        if (manager.resolveActivity(getPackageManager()) != null) {
+            available.add(Intent.createChooser(manager, "Выбрать шрифт"));
+            labels.add("Файловый менеджер");
+        }
+        if (system.resolveActivity(getPackageManager()) != null) {
+            available.add(system);
+            labels.add("Системный выбор");
+        }
+        if (available.isEmpty()) {
+            Toast.makeText(this, "Установите файловый менеджер с поддержкой выбора файлов", Toast.LENGTH_LONG).show();
+        } else if (available.size() == 1) {
+            openFontPicker(available.get(0));
+        } else {
+            show(new AlertDialog.Builder(this).setTitle("Выбор шрифта • TTF или OTF")
+                    .setItems(labels.toArray(new String[0]), (dialog, index) -> openFontPicker(available.get(index)))
+                    .setNegativeButton("Отмена", null));
+        }
+    }
+
+    private void openFontPicker(Intent picker) {
+        try {
+            startActivityForResult(picker, PICK_CLOCK_FONT);
+        } catch (ActivityNotFoundException | SecurityException error) {
+            Toast.makeText(this, "Выбор файла недоступен", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void readClockFont(Uri uri) {
+        imageLoader.execute(() -> {
+            try {
+                ClockFont font = ClockFont.read(this, uri);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        font.file.delete();
+                        return;
+                    }
+                    Context mode = modeContext(ThemeMode.isNight(this));
+                    ClockWidget sample = clockSample(mode);
+                    sample.setBackground(Ui.rounded(AtlasTheme.palette(mode).tileOff, dp(20)));
+                    sample.preview(font.face);
+                    LinearLayout body = column();
+                    body.addView(sample, margin(8, dp(156)));
+                    AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Применить шрифт?")
+                            .setMessage(font.name).setView(body)
+                            .setPositiveButton("Применить", (d, which) -> {
+                                if (ClockFont.replace(this, prefs, widgetId, font)) refreshClocks.run();
+                                else Toast.makeText(this, "Не удалось сохранить шрифт", Toast.LENGTH_LONG).show();
+                            }).setNegativeButton("Отмена", null).create();
+                    dialog.setOnDismissListener(d -> font.file.delete());
+                    dialog.show();
+                    sized(dialog);
+                });
+            } catch (IOException | RuntimeException error) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Не удалось прочитать шрифт. Выберите файл TTF или OTF до 16 МБ.", Toast.LENGTH_LONG).show());
+            }
+        });
     }
 
     private void buildVolumePage(LinearLayout content) {
@@ -2254,6 +2435,14 @@ public final class SettingsActivity extends ScaledActivity {
             return;
         }
         if (result != RESULT_OK || data == null) return;
+        if (request == PICK_CLOCK_FONT) {
+            Uri uri = data.getData();
+            if (uri == null && data.getClipData() != null && data.getClipData().getItemCount() > 0)
+                uri = data.getClipData().getItemAt(0).getUri();
+            if (uri != null) readClockFont(uri);
+            else Toast.makeText(this, "Файловый менеджер не вернул файл", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (request == PICK_BACKUP && data.getData() != null) {
             readBackup(data.getData());
             return;
