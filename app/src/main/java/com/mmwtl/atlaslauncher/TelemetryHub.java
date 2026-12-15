@@ -912,7 +912,7 @@ final class TelemetryHub {
     private final Runnable expireMotion = this::dispatchUpdate;
 
     /** Batch replies from the same GIB request without postponing delivery during a stream of events. */
-    private synchronized void notifyListeners() {
+    synchronized void notifyListeners() {
         if (!desktopVisible || listeners.isEmpty() || updatePending) return;
         updatePending = true;
         main.postDelayed(() -> {

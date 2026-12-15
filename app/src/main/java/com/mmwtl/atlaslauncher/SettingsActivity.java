@@ -1838,7 +1838,7 @@ public final class SettingsActivity extends ScaledActivity {
                 }));
         action(counters, "Сбросить счётчик ТО", () -> show(new AlertDialog.Builder(this)
                 .setTitle("Сбросить счётчик ТО?")
-                .setMessage("Счётчик моточасов с последнего ТО будет обнулён. Общие моточасы сохранятся.")
+                .setMessage(R.string.engine_hours_reset_message)
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Сбросить", (d, w) -> {
                     tracker.resetService(prefs);

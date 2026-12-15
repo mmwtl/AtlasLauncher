@@ -2,6 +2,8 @@ package com.mmwtl.atlaslauncher;
 
 import android.content.SharedPreferences;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -14,6 +16,7 @@ final class EngineHoursTracker {
     static final String KEY_SERVICE_SECONDS = "engine_hours_service_sec";
     static final String KEY_SESSION_SECONDS = "engine_hours_session_sec";
     static final String KEY_SERVICE_INTERVAL = "engine_hours_service_interval";
+    private static final String KEY_SERVICE_HISTORY = "engine_hours_service_history";
     static final String KEY_BG_ENABLED = "engine_hours_bg_enabled";
 
     static final int DEFAULT_SERVICE_INTERVAL_HOURS = 250;
@@ -65,7 +68,11 @@ final class EngineHoursTracker {
     }
 
     synchronized void save(SharedPreferences prefs) {
-        prefs.edit()
+        save(prefs.edit());
+    }
+
+    private void save(SharedPreferences.Editor editor) {
+        editor
                 .putLong(KEY_TOTAL_SECONDS, totalSeconds)
                 .putLong(KEY_SERVICE_SECONDS, serviceSeconds)
                 .putLong(KEY_SESSION_SECONDS, sessionSeconds)
@@ -141,8 +148,40 @@ final class EngineHoursTracker {
     }
 
     synchronized void resetService(SharedPreferences prefs) {
+        // Newest first. Persist the entry and the reset in the same preference edit.
+        String entry = System.currentTimeMillis() + "," + totalSeconds + "," + serviceSeconds;
+        String history = prefs.getString(KEY_SERVICE_HISTORY, "");
         serviceSeconds = 0L;
-        save(prefs);
+        save(prefs.edit().putString(KEY_SERVICE_HISTORY, history.isEmpty() ? entry : entry + "\n" + history));
+    }
+
+    static final class ServiceEntry {
+        final long timestamp;
+        final long totalSeconds;
+        final long serviceSeconds;
+
+        ServiceEntry(long timestamp, long totalSeconds, long serviceSeconds) {
+            this.timestamp = timestamp;
+            this.totalSeconds = totalSeconds;
+            this.serviceSeconds = serviceSeconds;
+        }
+    }
+
+    static List<ServiceEntry> serviceHistory(SharedPreferences prefs) {
+        List<ServiceEntry> entries = new ArrayList<>();
+        for (String line : prefs.getString(KEY_SERVICE_HISTORY, "").split("\n")) {
+            String[] fields = line.split(",");
+            if (fields.length != 3) continue;
+            try {
+                long time = Long.parseLong(fields[0]);
+                long total = Long.parseLong(fields[1]);
+                long service = Long.parseLong(fields[2]);
+                if (time > 0 && total >= 0 && service >= 0) entries.add(new ServiceEntry(time, total, service));
+            } catch (NumberFormatException ignored) {
+                // A damaged row in an imported backup should not hide the rest of the log.
+            }
+        }
+        return entries;
     }
 
     synchronized void resetSession(SharedPreferences prefs) {

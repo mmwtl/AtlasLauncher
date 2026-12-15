@@ -561,10 +561,12 @@ public final class HomeActivity extends Activity {
                 break;
         }
     };
+    private EngineHoursDialog engineHoursDialog;
     private TelemetryHub.Snapshot latestTelemetry;
     private final TelemetryHub.Listener telemetryListener = snapshot -> {
         TelemetryHub.Snapshot previous = latestTelemetry;
         latestTelemetry = snapshot;
+        if (engineHoursDialog != null) engineHoursDialog.update(snapshot);
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         for (WidgetPlacement placement : widgets) {
             if (isBuiltIn(placement.id, INFO_WIDGET_ID)) {
@@ -876,6 +878,7 @@ public final class HomeActivity extends Activity {
         resetDrawerPull(false);
         if (sourceListPopup != null) sourceListPopup.dismiss();
         dismissShortcutActionPopup();
+        if (engineHoursDialog != null) engineHoursDialog.dismiss();
         widgetHost.stopListening();
         homeVisible = false;
         TelemetryHub.get(this).setDesktopVisible(false, 0);
@@ -3404,6 +3407,12 @@ public final class HomeActivity extends Activity {
             hostView = InfoWidgets.createInfo(this, placement, latestTelemetry);
         } else if (isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID)) {
             hostView = InfoWidgets.createEngineHours(this, placement, latestTelemetry);
+            hostView.setOnClickListener(v -> {
+                if (editingWidgets || engineHoursDialog != null) return;
+                engineHoursDialog = new EngineHoursDialog(this, placement.id);
+                engineHoursDialog.setOnDismissListener(dialog -> engineHoursDialog = null);
+                engineHoursDialog.show();
+            });
         } else if (isBuiltIn(placement.id, SHORTCUT_WIDGET_ID)) {
             hostView = DesktopShortcuts.createView(this, placement, apps,
                     () -> launchShortcutComponent(placement.component));

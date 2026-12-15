@@ -185,13 +185,43 @@ public class TelemetryCoreTest {
         Object editor = Proxy.newProxyInstance(loader, new Class<?>[]{SharedPreferences.Editor.class},
                 (proxy, method, args) -> {
                     if (method.getName().equals("apply")) return null;
-                    if (!method.getName().equals("putLong")) throw new AssertionError(method);
+                    if (!method.getName().equals("putLong") && !method.getName().equals("putString")) {
+                        throw new AssertionError(method);
+                    }
                     values.put((String) args[0], args[1]);
                     return proxy;
                 });
         return (SharedPreferences) Proxy.newProxyInstance(loader, new Class<?>[]{SharedPreferences.class},
                 (proxy, method, args) -> method.getName().equals("edit") ? editor : method.getName().equals("contains")
                         ? values.containsKey(args[0]) : values.getOrDefault(args[0], args[1]));
+    }
+
+    @Test
+    public void serviceHistoryCapturesCountersBeforeResetAndSurvivesRestart() {
+        SharedPreferences prefs = preferences(new HashMap<>());
+        EngineHoursTracker tracker = new EngineHoursTracker(900_000L, 720_000L, 1_800L, 250);
+        assertTrue(EngineHoursTracker.serviceHistory(prefs).isEmpty());
+        long before = System.currentTimeMillis();
+        tracker.resetService(prefs);
+        EngineHoursTracker.ServiceEntry first = EngineHoursTracker.serviceHistory(prefs).get(0);
+        assertTrue(first.timestamp >= before && first.timestamp <= System.currentTimeMillis());
+        assertEquals(900_000L, first.totalSeconds);
+        assertEquals(720_000L, first.serviceSeconds);
+
+        tracker = new EngineHoursTracker(prefs);
+        assertEquals(0L, tracker.snapshot().serviceSeconds);
+        assertEquals(900_000L, tracker.snapshot().totalSeconds);
+        assertEquals(1_800L, tracker.snapshot().sessionSeconds);
+        tracker.resetSession(prefs);
+        tracker.setTotalHours(550, prefs);
+        tracker.setServiceHours(300, prefs);
+        assertEquals(1, EngineHoursTracker.serviceHistory(prefs).size());
+        tracker.resetService(prefs);
+        assertEquals(2, EngineHoursTracker.serviceHistory(prefs).size());
+        assertEquals(550 * 3600L, EngineHoursTracker.serviceHistory(prefs).get(0).totalSeconds);
+        assertEquals(300 * 3600L, EngineHoursTracker.serviceHistory(prefs).get(0).serviceSeconds);
+        assertEquals(720_000L, EngineHoursTracker.serviceHistory(prefs).get(1).serviceSeconds);
+        assertEquals(0L, tracker.snapshot().sessionSeconds);
     }
 
     @Test
