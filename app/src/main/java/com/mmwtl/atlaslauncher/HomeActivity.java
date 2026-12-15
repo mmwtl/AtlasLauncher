@@ -4457,6 +4457,7 @@ public final class HomeActivity extends Activity {
         header.setPadding(dp(12), dp(4), dp(12), dp(8));
         menu.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
+        DesktopShortcuts.addPaddingControl(menu, placement.id, palette.text, () -> { });
         PopupWindow popup = new PopupWindow(this);
         menu.addView(shortcutMenuButton("⚙   Настроить", null, palette.text, palette.raised, palette.ripple, () -> {
             popup.dismiss();

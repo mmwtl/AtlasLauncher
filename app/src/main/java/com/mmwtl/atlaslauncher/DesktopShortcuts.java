@@ -24,6 +24,7 @@ import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.io.File;
@@ -54,6 +55,8 @@ final class DesktopShortcuts {
     private static final int CUSTOM_ICON_MAX_PX = 512;
 
     // Global default keys.
+    private static final String PADDING = "shortcut_padding";
+    private static final int MAX_PADDING_DP = 16;
     static final String ICON_SIZE = "shortcut_icon_size";
     static final String ICON_SHAPE = "shortcut_icon_shape";
     static final String SHOW_LABEL = "shortcut_show_label";
@@ -201,6 +204,7 @@ final class DesktopShortcuts {
             new File(iconDir(context), iconName).delete();
         }
         prefs.edit()
+                .remove(perKey(PADDING, widgetId))
                 .remove(perKey(OWN_STYLE, widgetId))
                 .remove(perKey(CUSTOM_LABEL, widgetId))
                 .remove(perKey(CUSTOM_ICON, widgetId))
@@ -279,9 +283,9 @@ final class DesktopShortcuts {
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
         int tileMin = Math.max(1, Math.min(placement.width, placement.height));
-        int padDp = paddingDp(tileMin, style.cardEnabled);
+        int padDp = paddingDp(tileMin, style.cardEnabled, prefs.getInt(PADDING, -1),
+                prefs.getInt(perKey(PADDING, placement.id), -1));
         int pad = Ui.dp(context, padDp);
-        tile.setPadding(pad, pad, pad, pad);
 
         int radius = Ui.dp(context, Math.max(20, Math.min(36, tileMin / 6)));
         if (style.cardEnabled) {
@@ -294,6 +298,7 @@ final class DesktopShortcuts {
             tile.setBackground(new RippleDrawable(context.getColorStateList(R.color.neutral_ripple),
                     null, Ui.rounded(Color.WHITE, radius)));
         }
+        tile.setPadding(pad, pad, pad, pad);
         tile.setContentDescription(title);
         tile.setFocusable(onClick != null);
         if (onClick != null) {
@@ -348,7 +353,42 @@ final class DesktopShortcuts {
         }
     }
 
-    static int paddingDp(int tileMinDp, boolean cardEnabled) {
+    static void addPaddingControl(LinearLayout parent, int widgetId, int textColor, Runnable changed) {
+        Context context = parent.getContext();
+        SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+        String key = widgetId == 0 ? PADDING : perKey(PADDING, widgetId);
+        TextView value = Ui.text(context, "", 14, textColor);
+        SeekBar slider = new SeekBar(context);
+        slider.setContentDescription("Отступ ярлыка");
+        // The first stop restores automatic sizing or inheritance. Zero dp is explicit.
+        slider.setMax(MAX_PADDING_DP + 1);
+        slider.setProgress(prefs.getInt(key, -1) + 1);
+        Runnable showValue = () -> {
+            int dp = slider.getProgress() - 1;
+            String mode = widgetId == 0 ? "авто" : "общий";
+            String caption = "Отступ ярлыка · " + (dp < 0 ? mode : dp + " dp");
+            value.setText(caption);
+        };
+        showValue.run();
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                if (progress == 0) prefs.edit().remove(key).apply();
+                else prefs.edit().putInt(key, progress - 1).apply();
+                showValue.run();
+                changed.run();
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        parent.addView(value);
+        parent.addView(slider, new LinearLayout.LayoutParams(-1, Ui.dp(context, 48)));
+    }
+
+    static int paddingDp(int tileMinDp, boolean cardEnabled, int global, int individual) {
+        int manual = individual >= 0 ? individual : global;
+        if (manual >= 0) return Math.min(MAX_PADDING_DP, manual);
         return cardEnabled
                 ? Math.max(8, Math.min(18, tileMinDp / 14))
                 : Math.max(4, Math.min(12, tileMinDp / 24));
