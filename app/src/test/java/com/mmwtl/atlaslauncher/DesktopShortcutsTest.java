@@ -9,7 +9,8 @@ public final class DesktopShortcutsTest {
     @Test
     public void paddingDefaultsToAutoAndSupportsZeroAndIndividualOverrides() {
         assertEquals(-1, DesktopShortcuts.paddingDp(-1, -1));
-        assertEquals(18, DesktopShortcuts.autoVerticalPaddingDp(384, true));
+        assertEquals(18, DesktopShortcuts.verticalPaddingDp(384, -1,
+                new DesktopShortcuts.Style(0, 0, true, 0, true, true, 100)));
         assertEquals(8, DesktopShortcuts.paddingDp(8, -1));
         assertEquals(0, DesktopShortcuts.paddingDp(8, 0));
         assertEquals(16, DesktopShortcuts.paddingDp(0, 20));
@@ -18,9 +19,23 @@ public final class DesktopShortcutsTest {
 
     @Test
     public void smallSquareUsesWidgetSideInsetsWithoutChangingVerticalPadding() {
-        int vertical = DesktopShortcuts.autoVerticalPaddingDp(96, false);
+        int vertical = DesktopShortcuts.verticalPaddingDp(96, -1,
+                new DesktopShortcuts.Style(0, 0, false, 0, true, false, 100));
         assertEquals(4, vertical);
         assertEquals(80, DesktopShortcuts.computeIconPx(96 - 2 * 8, 96 - 2 * vertical, 0, 0, 24));
+    }
+
+    @Test
+    public void captionUsesVerticalSpaceWithGlobalAndIndividualSideInsets() {
+        DesktopShortcuts.Style style = new DesktopShortcuts.Style(0, 0, true, 0, true, false, 100);
+        for (int inset : new int[]{DesktopShortcuts.paddingDp(12, -1), DesktopShortcuts.paddingDp(8, 12)}) {
+            int vertical = DesktopShortcuts.verticalPaddingDp(144, inset, style);
+            int icon = DesktopShortcuts.computeIconPx(144 - 2 * inset, 144 - 2 * vertical, 19 + 5, 0, 24);
+            assertEquals(120, icon);
+            assertEquals(12, (144 - icon) / 2);
+        }
+        assertEquals(12, DesktopShortcuts.verticalPaddingDp(144, 12,
+                new DesktopShortcuts.Style(0, 0, false, 0, true, false, 100)));
     }
 
     @Test

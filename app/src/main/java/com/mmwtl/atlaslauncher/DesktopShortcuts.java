@@ -288,17 +288,15 @@ final class DesktopShortcuts {
         int manual = paddingDp(prefs.getInt(PADDING, -1),
                 prefs.getBoolean(perKey(OWN_STYLE, placement.id), false)
                         ? prefs.getInt(perKey(PADDING, placement.id), -1) : -1);
-        int verticalDp = manual >= 0 ? manual : autoVerticalPaddingDp(tileMin, style.cardEnabled);
-        int vertical = Ui.dp(context, verticalDp);
-        int left = vertical;
-        int right = vertical;
-        if (manual < 0) {
+        int vertical = Ui.dp(context, verticalPaddingDp(tileMin, manual, style));
+        int left, right;
+        if (manual >= 0) {
+            left = right = Ui.dp(context, manual);
+        } else {
             Rect padding = AppWidgetHostView.getDefaultPaddingForWidget(context,
                     new ComponentName(context, HomeActivity.class), null);
             left = padding.left;
             right = padding.right;
-            // Use the vertical margins for the caption before shrinking a bare automatic icon.
-            if (style.showLabel && !style.cardEnabled && style.iconSizeDp == ICON_SIZE_AUTO) vertical = 0;
         }
 
         int radius = Ui.dp(context, Math.max(20, Math.min(36, tileMin / 6)));
@@ -404,8 +402,11 @@ final class DesktopShortcuts {
         return Math.min(MAX_PADDING_DP, manual);
     }
 
-    static int autoVerticalPaddingDp(int tileMinDp, boolean cardEnabled) {
-        return cardEnabled
+    static int verticalPaddingDp(int tileMinDp, int manual, Style style) {
+        // A caption can use the vertical margins even when the side inset is set manually.
+        if (style.showLabel && !style.cardEnabled && style.iconSizeDp == ICON_SIZE_AUTO) return 0;
+        if (manual >= 0) return manual;
+        return style.cardEnabled
                 ? Math.max(8, Math.min(18, tileMinDp / 14))
                 : Math.max(4, Math.min(12, tileMinDp / 24));
     }
