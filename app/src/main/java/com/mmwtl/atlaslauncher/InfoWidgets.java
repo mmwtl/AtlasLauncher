@@ -71,6 +71,7 @@ final class InfoWidgets {
 
     static final String INFO_JOINED = "info_joined";
     static final String INFO_SHOW_BARS = "info_show_bars";
+    static final String INFO_TEXT_SCALE = "info_text_scale";
     static final String INFO_OPACITY = "info_opacity";
     static final String INFO_ORDER = "info_order";
 
@@ -78,6 +79,7 @@ final class InfoWidgets {
     static final String EH_PRIMARY = "eh_primary"; // 0 = since service, 1 = total
     static final String EH_SHOW_BAR = "eh_show_bar";
     static final String EH_SHOW_SESSION = "eh_show_session";
+    static final String EH_TEXT_SCALE = "eh_text_scale";
     static final String EH_OPACITY = "eh_opacity";
 
     static final String[] INFO_METRIC_KEYS = {
@@ -120,6 +122,13 @@ final class InfoWidgets {
     private static final float LINE = 1.16f;
 
     private InfoWidgets() {
+    }
+
+    static final int MIN_TEXT_SCALE = 70;
+    static final int MAX_TEXT_SCALE = 130;
+
+    static int textScale(SharedPreferences prefs, String key) {
+        return clamp(prefs.getInt(key, 100), MIN_TEXT_SCALE, MAX_TEXT_SCALE);
     }
 
     static boolean isInfoPrefKey(String baseKey) {
@@ -288,7 +297,8 @@ final class InfoWidgets {
         boolean[] enabled = new boolean[INFO_METRIC_KEYS.length];
         enabled[0] = enabled[2] = enabled[4] = enabled[5] = true;
         renderGrid(context, root, buildMetrics(enabled, defaultMetricOrder(), true, demoSnapshot()),
-                placement.width, placement.height, true, surface, palette, isNight(context), -1);
+                placement.width, placement.height, true, surface, palette, isNight(context), -1,
+                textScale(prefs, BuiltInWidgets.key(INFO_TEXT_SCALE, placement.id)));
         return root;
     }
 
@@ -349,7 +359,8 @@ final class InfoWidgets {
 
         int[] dims = effectiveSizeDp(context, placement);
         renderGrid(context, root, buildMetrics(enabled, order, showBars, snapshot), dims[0], dims[1],
-                joined, surface, palette, isNight(context), hiddenMetricIndex);
+                joined, surface, palette, isNight(context), hiddenMetricIndex,
+                textScale(prefs, BuiltInWidgets.key(INFO_TEXT_SCALE, placement.id)));
     }
 
     /**
@@ -359,7 +370,7 @@ final class InfoWidgets {
      */
     private static void renderGrid(Context context, LinearLayout root, List<MetricItem> items,
                                    int widthDp, int heightDp, boolean joinedPref, int surface,
-                                   AtlasTheme.Palette palette, boolean night, int hiddenMetricIndex) {
+                                   AtlasTheme.Palette palette, boolean night, int hiddenMetricIndex, int scale) {
         root.removeAllViews();
         if (items.isEmpty()) return;
         boolean single = items.size() == 1;
@@ -384,13 +395,15 @@ final class InfoWidgets {
         int cellH = Math.max(20, (heightDp - gap * (rows - 1)) / rows);
         int cellPadH = single ? clamp(Math.min(widthDp, heightDp) / 9, 12, 24) : clamp(cellW / 11, 10, 20);
         int cellPadV = single ? clamp(Math.min(widthDp, heightDp) / 10, 10, 22) : clamp(cellH / 11, 7, 18);
+        int extra = extraSpace(cellPadV, scale);
         int contentW = Math.max(16, cellW - cellPadH * 2);
         int contentH = Math.max(16, cellH - cellPadV * 2);
+        cellPadV -= extra;
 
         boolean anyBar = false;
         for (MetricItem item : items) anyBar |= item.barSlot;
         Type type = fitType(context, contentW, contentH, anyBar, 0, "888", "км",
-                single ? 76 : 58);
+                single ? 76 : 58, scale, extra);
 
         int dividerColor = withAlpha(palette.text, night ? 0x1F : 0x16);
         int cardRadius = clamp(Math.min(cellW, cellH) / 3, 14, 24);
@@ -641,12 +654,14 @@ final class InfoWidgets {
         int[] dims = effectiveSizeDp(context, placement);
         int padH = clamp(dims[0] / 14, 14, 24);
         int padV = clamp(dims[1] / 11, 10, 20);
+        int scale = textScale(prefs, BuiltInWidgets.key(EH_TEXT_SCALE, placement.id));
+        int extra = extraSpace(padV, scale);
         int pct = eh.serviceProgressPercent();
         int status = eh.serviceOverdue() ? STATUS_ALERT : pct >= 85 ? STATUS_WARN : STATUS_NORMAL;
 
         root.setBackground(cardWithWash(context, surface, 24, palette, status, true, night));
         root.setClipToOutline(true);
-        root.setPadding(Ui.dp(context, padH), Ui.dp(context, padV), Ui.dp(context, padH), Ui.dp(context, padV));
+        root.setPadding(Ui.dp(context, padH), Ui.dp(context, padV - extra), Ui.dp(context, padH), Ui.dp(context, padV - extra));
         int contentW = Math.max(32, dims[0] - padH * 2);
         int contentH = Math.max(24, dims[1] - padV * 2);
 
@@ -681,7 +696,7 @@ final class InfoWidgets {
                             : "ТО " + service + " из " + eh.serviceIntervalHours + " ч");
             boolean pillInSubRow = contentH >= 118;
             int footerLines = (subLine != null ? 1 : 0) + (pillInSubRow ? 1 : 0);
-            Type type = fitType(context, leftW, contentH, false, footerLines, "888,8", "ч", 62);
+            Type type = fitType(context, leftW, contentH, false, footerLines, "888,8", "ч", 62, scale, extra);
 
             LinearLayout left = new LinearLayout(context);
             left.setOrientation(LinearLayout.VERTICAL);
@@ -731,7 +746,7 @@ final class InfoWidgets {
                     statusColor(status, palette.accent, night),
                     withAlpha(palette.text, night ? 0x24 : 0x18),
                     palette.text, palette.textMuted,
-                    pct + "%", "из " + eh.serviceIntervalHours + " ч", night);
+                    pct + "%", "из " + eh.serviceIntervalHours + " ч", night, scale);
             LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(Ui.dp(context, gaugeDp), Ui.dp(context, gaugeDp));
             gp.leftMargin = Ui.dp(context, gapDp);
             root.addView(gauge, gp);
@@ -750,7 +765,7 @@ final class InfoWidgets {
 
         boolean useChips = contentW >= 200 && contentH >= 104;
         if (useChips) {
-            Type type = fitType(context, contentW, contentH - 36, showBar, 0, "888,8", "ч", 68);
+            Type type = fitType(context, contentW, contentH - 36, showBar, 0, "888,8", "ч", 68, scale, extra);
             int pillSp = Math.max(11, type.labelSp - 1);
             String chosen = textWidthDp(context, item.label, type.labelSp, false)
                     + textWidthDp(context, state, pillSp, running) + 52 <= contentW ? state
@@ -816,7 +831,7 @@ final class InfoWidgets {
             item.extra = sinceService ? "Всего " + total + " ч · " + trip : "Поездка " + trip;
         }
         int footerLines = (item.extra != null ? 2 : 1);
-        Type type = fitType(context, contentW, contentH, showBar, footerLines, "888,8", "ч", 64);
+        Type type = fitType(context, contentW, contentH, showBar, footerLines, "888,8", "ч", 64, scale, extra);
         int pillSp = Math.max(10, type.labelSp - 1);
         String chosen = textWidthDp(context, item.label, type.labelSp, false)
                 + textWidthDp(context, shortState, pillSp, running) + 38 <= contentW ? shortState : null;
@@ -827,6 +842,11 @@ final class InfoWidgets {
 
     // ---- Shared layout ----
 
+    // Spend up to half of the vertical padding on larger text.
+    private static int extraSpace(int padding, int scale) {
+        return padding * Math.max(0, scale - 100) / (2 * (MAX_TEXT_SCALE - 100));
+    }
+
     /** Text sizes shared by every cell of one widget. */
     private static final class Type {
         final int valueSp;
@@ -834,15 +854,43 @@ final class InfoWidgets {
         final int unitSp;
         final int footerSp;
         final int footerLines;
+        final boolean enlarged;
         final boolean inline; // one line: label on the left, value on the right
 
         Type(int valueSp, int footerLines, boolean inline) {
+            enlarged = false;
             this.valueSp = valueSp;
             this.labelSp = inline ? 12 : clamp(valueSp * 34 / 100, 11, 18);
             this.unitSp = inline ? labelSp : clamp(valueSp * 42 / 100, 11, 26);
             this.footerSp = Math.max(11, labelSp - 1);
             this.footerLines = footerLines;
             this.inline = inline;
+        }
+
+        Type(Type base, int scale) {
+            enlarged = scale > 100;
+            valueSp = Math.round(base.valueSp * scale / 100f);
+            labelSp = Math.round(base.labelSp * scale / 100f);
+            unitSp = Math.round(base.unitSp * scale / 100f);
+            footerSp = Math.round(base.footerSp * scale / 100f);
+            footerLines = base.footerLines;
+            inline = base.inline;
+        }
+
+        float height(float fontScale, boolean reserveBar) {
+            if (inline) return fontScale * LINE * valueSp;
+            return fontScale * LINE * (labelSp + valueSp + footerLines * footerSp)
+                    + valueGapDp() + (reserveBar ? barReserveDp() : 0) + footerLines * footerGapDp();
+        }
+
+        Type scaled(int scale, float fontScale, int heightDp, boolean reserveBar) {
+            // Keep the automatic layout and its footer lines even when enlargement is limited.
+            while (scale != 100) {
+                Type candidate = new Type(this, scale);
+                if (scale < 100 || candidate.height(fontScale, reserveBar) <= heightDp) return candidate;
+                scale = Math.max(100, scale - 5);
+            }
+            return this;
         }
 
         int valueGapDp() {
@@ -873,22 +921,23 @@ final class InfoWidgets {
      * while live values change.
      */
     private static Type fitType(Context context, int widthDp, int heightDp, boolean reserveBar,
-                                int footerLines, String valueTemplate, String unitTemplate, int maxValueSp) {
+                                int footerLines, String valueTemplate, String unitTemplate, int maxValueSp,
+                                int scale, int extra) {
         float fontScale = context.getResources().getConfiguration().fontScale;
         for (int lines = footerLines; lines >= 0; lines--) {
             int minValue = lines > 0 ? Math.min(maxValueSp, Math.max(18, Math.min(widthDp, heightDp) / 4)) : 16;
             for (int value = maxValueSp; value >= minValue; value -= 2) {
                 Type type = new Type(value, lines, false);
-                float need = fontScale * LINE * (type.labelSp + type.valueSp + lines * type.footerSp)
-                        + type.valueGapDp()
-                        + (reserveBar ? type.barReserveDp() : 0)
-                        + lines * type.footerGapDp();
+                float need = type.height(fontScale, reserveBar);
                 float width = textWidthDp(context, valueTemplate, type.valueSp, true)
                         + textWidthDp(context, " " + unitTemplate, type.unitSp, false);
-                if (need <= heightDp && width <= widthDp) return type;
+                if (need <= heightDp && width <= widthDp) {
+                    return type.scaled(scale, fontScale, heightDp + 2 * extra, reserveBar);
+                }
             }
         }
-        return new Type(clamp(Math.round(heightDp / (LINE * fontScale)), 12, 20), 0, true);
+        return new Type(clamp(Math.round(heightDp / (LINE * fontScale)), 12, 20), 0, true)
+                .scaled(scale, fontScale, heightDp + 2 * extra, false);
     }
 
     /**
@@ -1033,8 +1082,10 @@ final class InfoWidgets {
         TextView value = singleLineText(context, item.value, type.valueSp, color, true, true, type.valueSp >= 24);
         row.addView(value);
         float valueWidth = textWidthDp(context, item.value, type.valueSp, true);
-        if (item.unit != null
-                && valueWidth + textWidthDp(context, " " + item.unit, type.unitSp, false) <= widthDp) {
+        float unitWidth = item.unit == null ? 0 : textWidthDp(context, " " + item.unit, type.unitSp, false);
+        if (item.unit != null && (valueWidth + unitWidth <= widthDp
+                || (type.enlarged && valueWidth + unitWidth <= widthDp * MAX_TEXT_SCALE / 100f))) {
+            if (type.enlarged) fitTextWidth(context, value, widthDp - (int) Math.ceil(unitWidth) - 2);
             TextView unit = singleLineText(context, item.unit, type.unitSp,
                     withAlpha(palette.textMuted, night ? 0xCC : 0xBF), false, false, false);
             LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(-2, -2);
@@ -1299,6 +1350,7 @@ final class InfoWidgets {
         private final int percent;
         private final int fillColor;
         private final int fillBright;
+        private final float textScale;
         private final String centerText;
         private final String subText;
         private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1309,11 +1361,12 @@ final class InfoWidgets {
         private int lastSize = -1;
 
         RingGaugeView(Context context, int percent, int fillColor, int trackColor,
-                      int textColor, int subColor, String centerText, String subText, boolean night) {
+                      int textColor, int subColor, String centerText, String subText, boolean night, int scale) {
             super(context);
             this.percent = Math.max(0, Math.min(100, percent));
             this.fillColor = fillColor;
             this.fillBright = night ? blend(fillColor, Color.WHITE, 0.22f) : fillColor;
+            this.textScale = scale / 100f;
             this.centerText = centerText;
             this.subText = subText;
 
@@ -1360,12 +1413,16 @@ final class InfoWidgets {
                 canvas.drawArc(arc, START_ANGLE, sweep, false, fillPaint);
             }
 
-            textPaint.setTextSize(size * 0.24f);
+            textPaint.setTextSize(size * 0.24f * textScale);
+            float width = textPaint.measureText(centerText);
+            if (textScale > 1f && width > size * 0.76f) textPaint.setTextSize(textPaint.getTextSize() * size * 0.76f / width);
             float textY = cy + textPaint.getTextSize() * 0.10f;
             canvas.drawText(centerText, cx, textY, textPaint);
 
             if (subText != null && size >= 68) {
-                subPaint.setTextSize(Math.max(10f, size * 0.125f));
+                subPaint.setTextSize(Math.max(10f, size * 0.125f * textScale));
+                float subWidth = subPaint.measureText(subText);
+                if (textScale > 1f && subWidth > size * 0.78f) subPaint.setTextSize(subPaint.getTextSize() * size * 0.78f / subWidth);
                 canvas.drawText(subText, cx, cy + half * 0.88f, subPaint);
             }
         }
