@@ -21,7 +21,10 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.RelativeSizeSpan;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -336,6 +339,8 @@ final class InfoWidgets {
         EngineHoursTracker.Snapshot b = next.engineHours;
         return a.serviceIntervalHours != b.serviceIntervalHours || a.serviceOverdue() != b.serviceOverdue()
                 || a.serviceProgressPercent() != b.serviceProgressPercent()
+                || (a.serviceSeconds == a.serviceIntervalHours * 3600L)
+                    != (b.serviceSeconds == b.serviceIntervalHours * 3600L)
                 || a.sessionSeconds / 60 != b.sessionSeconds / 60
                 || Math.round(a.totalSeconds / 360.0) != Math.round(b.totalSeconds / 360.0)
                 || Math.round(a.serviceSeconds / 360.0) != Math.round(b.serviceSeconds / 360.0);
@@ -677,6 +682,98 @@ final class InfoWidgets {
         String shortState = engineState(adbEnabled, connected, rpm);
         String state = running && contentW >= 280 ? shortState + " · " + Math.round(rpm) + " об/м" : shortState;
 
+        boolean tall = contentW >= 132 && contentH >= 272 && contentH > contentW * 1.15f;
+        boolean wide = contentW >= 352 && contentH >= 96;
+        boolean large = contentW >= 224 && contentH >= 176;
+        if (tall || wide || large) {
+            // A wide, short card has room for a third column. Taller cards use a bottom row.
+            boolean columns = wide && contentW >= 2 * contentH;
+            int gap = clamp(contentH / 12, 8, 20);
+            int statsH = showSession && !columns ? clamp(contentH / 4, 54, tall ? 68 : 88) : 0;
+            int summaryH = tall ? clamp(contentH / 3, 92, 176) : contentH - statsH;
+            int gaugeW = tall ? contentW : columns && showSession ? contentW / 3 : contentW * 45 / 100;
+            int gaugeH = tall ? contentH - summaryH - statsH : contentH;
+            int statsW = columns && showSession ? contentW / 4 : 0;
+            int summaryW = tall ? contentW : contentW - gaugeW - statsW;
+            int color = statusColor(status, palette.accent, night);
+            int captionSp = clamp(Math.round(Math.min(summaryH, summaryW) * scale / 850f), 11, 24);
+            float fontScale = context.getResources().getConfiguration().fontScale;
+
+            root.setOrientation(tall ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+            root.setGravity(Gravity.CENTER);
+            LinearLayout summary = new LinearLayout(context);
+            summary.setOrientation(LinearLayout.VERTICAL);
+            summary.setGravity(tall ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
+            root.addView(summary, new LinearLayout.LayoutParams(Ui.dp(context, summaryW),
+                    tall ? Ui.dp(context, summaryH) : -1));
+
+            String title = sinceService ? "После ТО" : "Моточасы";
+            String hours = (sinceService ? service : total) + " ч";
+            LinearLayout main = new LinearLayout(context);
+            main.setOrientation(LinearLayout.VERTICAL);
+            main.setGravity(tall ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
+            int mainW = tall ? summaryW : summaryW - gap;
+            summary.addView(main, new LinearLayout.LayoutParams(Ui.dp(context, mainW), 0, 1));
+            int labelSp = Math.min(captionSp, (int) (summaryH / (7 * fontScale)));
+            main.addView(singleLineText(context, title, labelSp, palette.textMuted, false, false, false), -2, -2);
+            int valueSp = Math.min(Math.round(summaryH * 0.42f * scale / 100),
+                    (int) ((summaryH - 12) / (LINE * fontScale) - 2 * labelSp));
+            TextView counter = singleLineText(context, hours, valueSp,
+                    sinceService ? statusColor(status, palette.text, night) : palette.text, true, true, true);
+            SpannableString display = new SpannableString(hours);
+            display.setSpan(new RelativeSizeSpan(0.5f), hours.length() - 2, hours.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            counter.setText(display);
+            fitTextWidth(context, counter, mainW);
+            main.addView(counter, -2, -2);
+            int pillSp = Math.min(labelSp, (int) ((mainW - 40) * labelSp / textWidthDp(context, state, labelSp, running)));
+            boolean fullState = pillSp >= 12;
+            main.addView(statusPill(context, fullState ? state : shortState, fullState ? pillSp : labelSp,
+                    dotColor, running, palette, night), -2, -2);
+
+            LinearLayout stats = null;
+            if (showSession) {
+                stats = new LinearLayout(context);
+                stats.setOrientation(columns ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+                stats.setGravity(Gravity.CENTER_VERTICAL);
+                int width = columns ? statsW - gap : summaryW / 2;
+                int height = columns ? contentH / 2 : statsH;
+                addHourStat(stats, sinceService ? "Всего" : "После ТО", (sinceService ? total : service) + " ч",
+                        width, height, scale, palette, tall);
+                addHourStat(stats, "Поездка", trip, width, height, scale, palette, tall);
+                if (columns) root.addView(stats, new LinearLayout.LayoutParams(Ui.dp(context, statsW), -1));
+                else if (!tall) summary.addView(stats, new LinearLayout.LayoutParams(-1, Ui.dp(context, statsH)));
+            }
+
+            LinearLayout progress = new LinearLayout(context);
+            progress.setOrientation(LinearLayout.VERTICAL);
+            progress.setGravity(Gravity.CENTER);
+            root.addView(progress, new LinearLayout.LayoutParams(Ui.dp(context, gaugeW), Ui.dp(context, gaugeH)));
+            long left = eh.serviceIntervalHours * 3600L - eh.serviceSeconds;
+            String remaining = left == 0 ? "Пора пройти ТО" : (left > 0 ? "До ТО " : "Просрочка ")
+                    + (Math.abs(left) < 180 ? "< 0,1 ч" : EngineHoursTracker.formatHoursDecimal(Math.abs(left)));
+            if (showBar) {
+                int size = Math.min(gaugeW, gaugeH - Math.round(captionSp * 2 * fontScale));
+                RingGaugeView gauge = new RingGaugeView(context, pct, color,
+                        withAlpha(palette.text, night ? 0x24 : 0x18), palette.text, palette.textMuted,
+                        pct + "%", "из " + eh.serviceIntervalHours + " ч", night, scale);
+                progress.addView(gauge, new LinearLayout.LayoutParams(Ui.dp(context, size), Ui.dp(context, size)));
+            } else {
+                TextView interval = singleLineText(context, "Интервал ТО", captionSp, palette.textMuted, false, false, false);
+                fitTextWidth(context, interval, gaugeW);
+                progress.addView(interval, -2, -2);
+                TextView limit = singleLineText(context, eh.serviceIntervalHours + " ч", captionSp * 2,
+                        palette.text, true, true, false);
+                fitTextWidth(context, limit, gaugeW);
+                progress.addView(limit, -2, -2);
+            }
+            TextView balance = singleLineText(context, remaining, captionSp, statusColor(status, palette.text, night), true, true, false);
+            fitTextWidth(context, balance, gaugeW);
+            progress.addView(balance, -2, -2);
+            if (tall && stats != null) root.addView(stats, new LinearLayout.LayoutParams(-1, Ui.dp(context, statsH)));
+            root.setContentDescription(title + ": " + hours + ". " + remaining);
+            return;
+        }
+
         // Wide card with progress enabled: crisp left summary + 270-degree automotive ring gauge.
         boolean useRingGauge = showBar && contentW >= 184 && contentH >= 84;
         if (useRingGauge) {
@@ -738,7 +835,12 @@ final class InfoWidgets {
             if (subLine != null && type.footerLines > 0) {
                 LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
                 fp.topMargin = Ui.dp(context, pillInSubRow ? Math.max(4, type.footerGapDp() - 1) : type.footerGapDp());
-                left.addView(singleLineText(context, subLine, type.footerSp, palette.textMuted, false, true, false), fp);
+                if (sinceService && textWidthDp(context, subLine, 10, false) > leftW) {
+                    subLine = total + " ч · поездка " + trip;
+                }
+                TextView footer = singleLineText(context, subLine, type.footerSp, palette.textMuted, false, true, false);
+                fitTextWidth(context, footer, leftW);
+                left.addView(footer, fp);
             }
             root.addView(left, new LinearLayout.LayoutParams(0, -1, 1f));
 
@@ -838,6 +940,22 @@ final class InfoWidgets {
         View pill = statusPill(context, chosen, pillSp, dotColor, running, palette, night);
         root.addView(metricCell(context, item, type, showBar, type.footerLines, contentW, pill, palette, night),
                 new LinearLayout.LayoutParams(-1, -1));
+    }
+
+    private static void addHourStat(LinearLayout parent, String label, String value, int width, int height,
+                                    int scale, AtlasTheme.Palette palette, boolean centered) {
+        Context context = parent.getContext();
+        LinearLayout stat = new LinearLayout(context);
+        stat.setOrientation(LinearLayout.VERTICAL);
+        stat.setGravity(centered ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
+        int sp = clamp(Math.round(height * 0.32f * scale / 100), 14, Math.min(36, height * 44 / 100));
+        TextView caption = singleLineText(context, label, sp * 2 / 3, palette.textMuted, false, false, false);
+        TextView number = singleLineText(context, value, sp, palette.text, true, true, false);
+        fitTextWidth(context, caption, width - 10);
+        fitTextWidth(context, number, width - 10);
+        stat.addView(caption, -2, -2);
+        stat.addView(number, -2, -2);
+        parent.addView(stat, new LinearLayout.LayoutParams(Ui.dp(context, width), Ui.dp(context, height)));
     }
 
     // ---- Shared layout ----
@@ -1422,7 +1540,7 @@ final class InfoWidgets {
             if (subText != null && size >= 68) {
                 subPaint.setTextSize(Math.max(10f, size * 0.125f * textScale));
                 float subWidth = subPaint.measureText(subText);
-                if (textScale > 1f && subWidth > size * 0.78f) subPaint.setTextSize(subPaint.getTextSize() * size * 0.78f / subWidth);
+                if (subWidth > size * 0.48f) subPaint.setTextSize(subPaint.getTextSize() * size * 0.48f / subWidth);
                 canvas.drawText(subText, cx, cy + half * 0.88f, subPaint);
             }
         }
