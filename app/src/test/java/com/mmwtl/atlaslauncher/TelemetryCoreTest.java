@@ -344,6 +344,8 @@ public class TelemetryCoreTest {
     @Test
     public void infoWidgetsChooseBalancedColumnsAndParseDriveModeLabels() {
         assertEquals(4, InfoWidgets.chooseColumns(4, 384, 96));
+        assertEquals(4, InfoWidgets.chooseColumns(4, 840, 216));
+        assertEquals(4, InfoWidgets.chooseColumns(7, 840, 216));
         assertEquals(2, InfoWidgets.chooseColumns(4, 240, 240));
         assertEquals(1, InfoWidgets.chooseColumns(3, 96, 288));
         assertArrayEquals(new int[]{3, 2}, InfoWidgets.distributeRows(5, 3));

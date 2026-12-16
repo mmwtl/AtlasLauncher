@@ -407,8 +407,19 @@ final class InfoWidgets {
 
         boolean anyBar = false;
         for (MetricItem item : items) anyBar |= item.barSlot;
-        Type type = fitType(context, contentW, contentH, anyBar, 0, "888", "км",
-                single ? 76 : 58, scale, extra);
+        boolean spacious = contentH >= 118 && contentW >= 124;
+        MetricItem first = items.get(0);
+        boolean verticalRing = contentH >= 260 && contentW >= 124 && contentH > contentW;
+        boolean ring = single && (verticalRing || (contentW >= 300 && contentH >= 108))
+                && first.progress >= 0 && first.caption != null;
+        int diameter = !ring ? 0 : verticalRing ? Math.min(contentW, contentH / 2)
+                : Math.min(contentH, contentW * 43 / 100);
+        int valueWidth = verticalRing ? contentW : contentW - diameter;
+        int valueHeight = verticalRing ? contentH - diameter : contentH;
+        int maxSp = spacious ? clamp(Math.min(valueHeight * 2 / 3, valueWidth / 2), 76, 144)
+                : single ? 76 : 58;
+        Type type = fitType(context, valueWidth, valueHeight, anyBar && !ring, 0, "888", "км",
+                maxSp, scale, extra);
 
         int dividerColor = withAlpha(palette.text, night ? 0x1F : 0x16);
         int cardRadius = clamp(Math.min(cellW, cellH) / 3, 14, 24);
@@ -434,8 +445,25 @@ final class InfoWidgets {
                     row.addView(fadingDivider(context, false, dividerColor, clamp(cellH / 8, 8, 16)));
                 }
                 MetricItem item = items.get(offset + c);
-                LinearLayout cell = metricCell(context, item, type, rowHasBar, 0, rowContentW,
-                        null, palette, night);
+                String gaugeCaption = null;
+                if (ring) {
+                    gaugeCaption = INFO_FUEL.equals(INFO_METRIC_KEYS[item.metricIndex]) ? item.shortCaption : item.caption;
+                    item.caption = null;
+                }
+                LinearLayout cell = metricCell(context, item, type, rowHasBar && !ring, 0, ring ? valueWidth : rowContentW,
+                        null, palette, night, spacious || ring);
+                if (ring) {
+                    LinearLayout summary = cell;
+                    cell = new LinearLayout(context);
+                    cell.setOrientation(verticalRing ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+                    cell.setGravity(Gravity.CENTER);
+                    cell.addView(summary, verticalRing ? new LinearLayout.LayoutParams(-1, 0, 1f)
+                            : new LinearLayout.LayoutParams(0, -1, 1f));
+                    int size = Ui.dp(context, diameter);
+                    cell.addView(new RingGaugeView(context, item.progress, statusColor(item.status, palette.accent, night),
+                            withAlpha(palette.text, night ? 0x24 : 0x18), palette.text, palette.textMuted,
+                            item.progress + "%", gaugeCaption, night, scale), size, size);
+                }
                 cell.setTag(item.metricIndex);
                 cell.setPadding(Ui.dp(context, cellPadH), Ui.dp(context, cellPadV),
                         Ui.dp(context, cellPadH), Ui.dp(context, cellPadV));
@@ -482,6 +510,7 @@ final class InfoWidgets {
     static int chooseColumns(int count, int widthDp, int heightDp) {
         if (count <= 1) return 1;
         float aspect = (float) Math.max(1, widthDp) / Math.max(1, heightDp);
+        if (aspect >= 3f && widthDp / count >= 150) return count;
         if (aspect >= 1.6f) {
             if (heightDp >= 140 && count >= 4) {
                 return Math.min(4, (count + 1) / 2);
@@ -938,7 +967,7 @@ final class InfoWidgets {
         String chosen = textWidthDp(context, item.label, type.labelSp, false)
                 + textWidthDp(context, shortState, pillSp, running) + 38 <= contentW ? shortState : null;
         View pill = statusPill(context, chosen, pillSp, dotColor, running, palette, night);
-        root.addView(metricCell(context, item, type, showBar, type.footerLines, contentW, pill, palette, night),
+        root.addView(metricCell(context, item, type, showBar, type.footerLines, contentW, pill, palette, night, false),
                 new LinearLayout.LayoutParams(-1, -1));
     }
 
@@ -1065,7 +1094,7 @@ final class InfoWidgets {
      */
     private static LinearLayout metricCell(Context context, MetricItem item, Type type, boolean reserveBar,
                                            int footerLines, int widthDp, View headerEnd,
-                                           AtlasTheme.Palette palette, boolean night) {
+                                           AtlasTheme.Palette palette, boolean night, boolean centered) {
         LinearLayout cell = new LinearLayout(context);
         boolean missing = item.value == null;
         cell.setContentDescription(item.label + ": " + (missing ? "нет данных"
@@ -1098,7 +1127,7 @@ final class InfoWidgets {
         // Top header: [icon] [label] .... [headerEnd or caption]
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setGravity(centered ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
         int iconReserveDp = 0;
         if (item.iconRes != 0 && widthDp >= 56) {
             int iconDp = clamp(type.labelSp + 1, 12, 18);
@@ -1111,7 +1140,8 @@ final class InfoWidgets {
             header.addView(icon, ip);
             iconReserveDp = iconDp + 5;
         }
-        header.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
+        header.addView(label, centered ? new LinearLayout.LayoutParams(-2, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1f));
 
         String headerCaption = null;
         if (headerEnd != null) {
@@ -1137,14 +1167,15 @@ final class InfoWidgets {
                 header.addView(capView, cp);
             }
         }
+        if (centered) cell.setGravity(Gravity.CENTER);
         cell.addView(header, new LinearLayout.LayoutParams(-1, -2));
-
-        // Flexible gap pins the header at the top and anchors values + gauges along a shared bottom.
-        cell.addView(new View(context), new LinearLayout.LayoutParams(-1, 0, 1f));
+        if (!centered) cell.addView(new Space(context), new LinearLayout.LayoutParams(-1, 0, 1f));
 
         LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, -2);
         vp.topMargin = Ui.dp(context, type.valueGapDp());
-        cell.addView(valueRow(context, item, type, widthDp, palette, night), vp);
+        LinearLayout values = valueRow(context, item, type, widthDp, palette, night);
+        if (centered) values.setGravity(Gravity.CENTER_HORIZONTAL);
+        cell.addView(values, vp);
 
         if (reserveBar) {
             int barHeightPx = Ui.dp(context, type.barHeightDp());
@@ -1173,7 +1204,7 @@ final class InfoWidgets {
     }
 
     /** Value with a smaller muted unit on one baseline (or a dashboard badge for gear/drive mode). */
-    private static View valueRow(Context context, MetricItem item, Type type, int widthDp,
+    private static LinearLayout valueRow(Context context, MetricItem item, Type type, int widthDp,
                                  AtlasTheme.Palette palette, boolean night) {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
