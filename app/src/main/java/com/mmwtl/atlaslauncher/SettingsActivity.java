@@ -1745,7 +1745,6 @@ public final class SettingsActivity extends ScaledActivity {
         preview.addView(resetOrderBtn, margin(10, -2));
         syncReset.run();
         Runnable changed = infoPreview::refresh;
-        textScaleSlider(preview, key(InfoWidgets.INFO_TEXT_SCALE), changed);
 
         LinearLayout metricsCard = card(content, "Показатели",
                 "Выберите, какие показатели отображать в этом экземпляре инфопанели. Можно добавить несколько "
@@ -1783,7 +1782,6 @@ public final class SettingsActivity extends ScaledActivity {
         preview.addView(ehView, margin(12, ViewGroup.LayoutParams.WRAP_CONTENT));
         Runnable changed = () -> InfoWidgets.updateEngineHours(this, ehView, previewPlacement, InfoWidgets.demoSnapshot());
 
-        textScaleSlider(preview, key(InfoWidgets.EH_TEXT_SCALE), changed);
         preview.addView(label("Основной счётчик"));
         choice(preview, key(InfoWidgets.EH_PRIMARY), new String[]{"С последнего ТО", "Общие моточасы"}, 0, changed);
         toggle(preview, "Показывать шкалу до ТО", key(InfoWidgets.EH_SHOW_BAR), true, changed);
@@ -2019,30 +2017,6 @@ public final class SettingsActivity extends ScaledActivity {
     }
 
     /** Opacity of the widget cards in steps of 5%. */
-    private void textScaleSlider(LinearLayout parent, String key, Runnable changed) {
-        SeekBar slider = new SeekBar(this);
-        slider.setContentDescription("Размер текста");
-        slider.setMax((InfoWidgets.MAX_TEXT_SCALE - InfoWidgets.MIN_TEXT_SCALE) / 5);
-        int initial = InfoWidgets.textScale(prefs, key);
-        slider.setProgress((initial - InfoWidgets.MIN_TEXT_SCALE) / 5);
-        TextView value = label(getString(R.string.widget_text_scale, initial));
-        parent.addView(value);
-        parent.addView(slider, margin(4, -2));
-        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
-                if (!user) return;
-                int percent = InfoWidgets.MIN_TEXT_SCALE + progress * 5;
-                value.setText(getString(R.string.widget_text_scale, percent));
-                prefs.edit().putInt(key, percent).apply();
-                changed.run();
-            }
-
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
-        });
-    }
-
     private void opacitySlider(LinearLayout parent, String key, Runnable changed) {
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
