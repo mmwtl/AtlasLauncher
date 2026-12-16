@@ -1113,16 +1113,23 @@ public final class SettingsActivity extends ScaledActivity {
 
     private void clockChoice(LinearLayout parent, String title, String base, String[] options, int fallback) {
         String pref = key(base);
+        // Date and weekday case use -1 for the original style. Keep stored indices unchanged.
+        int offset = fallback == -1 ? 1 : 0;
+        String[] choices = offset == 0 ? options : new String[options.length + 1];
+        if (offset == 1) {
+            choices[0] = "Как раньше";
+            System.arraycopy(options, 0, choices, 1, options.length);
+        }
         Button button = Ui.button(this, "");
         Runnable sync = () -> {
-            int index = prefs.getInt(pref, fallback);
-            String value = index >= 0 && index < options.length ? options[index] : "Как раньше";
+            int index = prefs.getInt(pref, fallback) + offset;
+            String value = index >= 0 && index < choices.length ? choices[index] : choices[fallback + offset];
             button.setText(getString(R.string.clock_choice, title, value));
         };
         sync.run();
         button.setOnClickListener(v -> show(new AlertDialog.Builder(this).setTitle(title)
-                .setSingleChoiceItems(options, prefs.getInt(pref, fallback), (dialog, index) -> {
-                    prefs.edit().putInt(pref, index).apply();
+                .setSingleChoiceItems(choices, prefs.getInt(pref, fallback) + offset, (dialog, index) -> {
+                    prefs.edit().putInt(pref, index - offset).apply();
                     sync.run();
                     refreshClocks.run();
                     dialog.dismiss();
