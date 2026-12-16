@@ -1,0 +1,69 @@
+package com.ecarx.systemui.plugin;
+
+import android.content.Context;
+import android.content.res.Configuration;
+import android.os.Bundle;
+import android.view.View;
+
+/** Immutable snapshot of the focused window reported by SystemUI's {@code GeelySystemUiBar.onWindowChange}. */
+final class WindowState {
+    /** OneOS OEM flag for white status bar icons even in day mode. */
+    static final int FLAG_ONEOS_DARK_STATUS_BAR = 0x4000;
+
+    final int displayId;
+    final int systemUiVisibility;
+    final String packageName;
+    final String title;
+    final int type;
+
+    WindowState(int displayId, int systemUiVisibility, String packageName, String title, int type) {
+        this.displayId = displayId;
+        this.systemUiVisibility = systemUiVisibility;
+        this.packageName = packageName == null ? "" : packageName;
+        this.title = title == null ? "" : title;
+        this.type = type;
+    }
+
+    static WindowState fromBundle(Bundle bundle) {
+        if (bundle == null) {
+            return new WindowState(0, 0, "", "", 0);
+        }
+        return new WindowState(
+                bundle.getInt("displayId", 0),
+                bundle.getInt("systemUiVisibility", 0),
+                bundle.getString("packageName", ""),
+                bundle.getString("title", ""),
+                bundle.getInt("type", 0)
+        );
+    }
+
+    /**
+     * Resolves whether bar foreground icons should be dark (light bar style).
+     * Mirrors OneOS {@code StatusBarView.onWindowChange} flag semantics:
+     * 0x2000 -> light bar (dark icons), 0x4000 -> dark bar (light icons), otherwise follow night mode.
+     */
+    boolean isLightStyle(Context context) {
+        if ((systemUiVisibility & View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) != 0) {
+            return true;
+        }
+        if ((systemUiVisibility & FLAG_ONEOS_DARK_STATUS_BAR) != 0) {
+            return false;
+        }
+        if (context == null) return false;
+        int uiMode = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return uiMode != Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** Returns true when the focused window explicitly requests hiding the navigation bar. */
+    boolean isNavBarHidden() {
+        return (systemUiVisibility & View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) != 0;
+    }
+
+    String summary() {
+        return "display=" + displayId
+                + " pkg=" + (packageName.isEmpty() ? "-" : packageName)
+                + " title=" + (title.isEmpty() ? "-" : title)
+                + " type=" + type
+                + " vis=0x" + Integer.toHexString(systemUiVisibility);
+    }
+}

@@ -105,6 +105,74 @@ final class LocalAdbClient {
 
     /** Executes a shell command on {@code host:port} and returns stdout, or throws {@link IOException}. */
     synchronized String exec(String host, int port, String command, int timeoutMs) throws IOException {
+        return openService(host, port, "shell:" + command, timeoutMs);
+    }
+
+    /**
+     * Ensures {@code adbd} on {@code host:port} is running as {@code uid=0} (root).
+     * If {@code id} is already {@code uid=0}, returns immediately; otherwise requests {@code root:}
+     * and reconnects while {@code adbd} restarts.
+     */
+    synchronized void ensureRoot(String host, int port, int timeoutMs) throws IOException {
+        if (!isValidHost(host) || !isValidPort(port)) {
+            throw new IOException("Некорректный адрес ADB: " + host + ":" + port);
+        }
+        String idBefore = exec(host, port, "id", Math.min(3_000, Math.max(1_000, timeoutMs)));
+        if (isRootIdOutput(idBefore)) {
+            return;
+        }
+        String reply = "";
+        try {
+            reply = openService(host, port, "root:", Math.min(4_000, Math.max(1_000, timeoutMs)));
+        } catch (IOException ignored) {
+            // adbd commonly drops the socket immediately while restarting as root.
+        } finally {
+            close();
+        }
+        String lower = reply.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("cannot run as root") || lower.contains("production builds")) {
+            throw new IOException("adbd не поддерживает root: " + reply.trim());
+        }
+
+        long deadline = System.currentTimeMillis() + Math.max(3_000, timeoutMs);
+        IOException lastError = null;
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(300);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Ожидание перезапуска adbd прервано", interrupted);
+            }
+            try {
+                String idAfter = exec(host, port, "id", 2_500);
+                if (isRootIdOutput(idAfter)) {
+                    return;
+                }
+                lastError = new IOException("ADB после root всё ещё не uid=0: " + idAfter.trim());
+            } catch (IOException error) {
+                lastError = error;
+            }
+        }
+        if (lastError != null) {
+            throw new IOException("Не удалось перевести ADB в root: " + lastError.getMessage(), lastError);
+        }
+        throw new IOException("Не удалось перевести ADB в root (таймаут ожидания)");
+    }
+
+    static boolean isRootIdOutput(String output) {
+        if (output == null) return false;
+        int idx = output.indexOf("uid=0");
+        while (idx >= 0) {
+            int after = idx + 5;
+            if (after == output.length()) return true;
+            char c = output.charAt(after);
+            if (!Character.isDigit(c)) return true;
+            idx = output.indexOf("uid=0", after);
+        }
+        return false;
+    }
+
+    private String openService(String host, int port, String service, int timeoutMs) throws IOException {
         if (!isValidHost(host) || !isValidPort(port)) {
             throw new IOException("Некорректный адрес ADB: " + host + ":" + port);
         }
@@ -113,7 +181,7 @@ final class LocalAdbClient {
         if (nextLocalId <= 0) nextLocalId = 1;
         socket.setSoTimeout(Math.max(500, timeoutMs));
         try {
-            byte[] dest = ("shell:" + command + "\0").getBytes(StandardCharsets.UTF_8);
+            byte[] dest = (service + "\0").getBytes(StandardCharsets.UTF_8);
             writePacket(out, A_OPEN, localId, 0, dest);
 
             int remoteId = 0;

@@ -104,6 +104,11 @@ final class BuiltInWidgets {
         return widgetId > -HomeActivity.BUILT_IN_STEP ? base : base + widgetId;
     }
 
+    /** Matches a built-in widget ID (and its extra copies stepped by {@code step}) to its base kind. */
+    static boolean isKind(int id, int kind, int step) {
+        return id < 0 && id % step == kind % step;
+    }
+
     static String baseKey(String key) {
         return key.replaceFirst("-\\d+$", "");
     }

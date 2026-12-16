@@ -41,6 +41,26 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(layout.buildDirectory.dir("generated/systemuiplugin-assets"))
+        }
+    }
+}
+
+val syncSystemUiPluginAsset = tasks.register<Sync>("syncSystemUiPluginAsset") {
+    dependsOn(":systemuiplugin:assembleRelease")
+    from(project(":systemuiplugin").layout.buildDirectory.file("outputs/apk/release/systemuiplugin-release.apk")) {
+        rename { "atlas_systemui_plugin.apk" }
+    }
+    into(layout.buildDirectory.dir("generated/systemuiplugin-assets"))
+}
+
+tasks.matching {
+    (it.name.startsWith("merge") || it.name.startsWith("generate")) && it.name.endsWith("Assets")
+}.configureEach {
+    dependsOn(syncSystemUiPluginAsset)
 }
 
 if (secureSigningFile != null && secureSigningFile.isFile) {

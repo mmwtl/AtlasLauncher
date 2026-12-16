@@ -150,6 +150,7 @@ public final class HomeActivity extends Activity {
     static final int INFO_WIDGET_ID = -7;
     static final int ENGINE_HOURS_WIDGET_ID = -8;
     private static final int SHORTCUT_WIDGET_ID = -9;
+    static final int SYSTEM_UI_BARS_WIDGET_ID = -10;
     static final String SHORTCUT_TARGET_PREFIX = "shortcut_target_";
     // Clocks, volume, Wi-Fi/Bluetooth and text may be added again: the n-th copy of a kind gets ID kind - 10 * n.
     static final int BUILT_IN_STEP = 10;
@@ -566,6 +567,11 @@ public final class HomeActivity extends Activity {
     private EngineHoursDialog engineHoursDialog;
     private FuelDetailsDialog fuelDetailsDialog;
     private TelemetryHub.Snapshot latestTelemetry;
+    private SystemUiBarsController.Snapshot latestSystemUiBars;
+    private final SystemUiBarsController.Listener systemUiBarsListener = snapshot -> {
+        latestSystemUiBars = snapshot;
+        updateDesktopBuiltIns(SYSTEM_UI_BARS_WIDGET_ID);
+    };
     private final TelemetryHub.Listener telemetryListener = snapshot -> {
         TelemetryHub.Snapshot previous = latestTelemetry;
         latestTelemetry = snapshot;
@@ -720,6 +726,9 @@ public final class HomeActivity extends Activity {
         TelemetryHub telemetryHub = TelemetryHub.get(this);
         telemetryHub.addListener(telemetryListener);
         latestTelemetry = telemetryHub.snapshot();
+        SystemUiBarsController barsController = SystemUiBarsController.get(this);
+        barsController.addListener(systemUiBarsListener);
+        latestSystemUiBars = barsController.snapshot();
         EngineHoursService.sync(this);
         getSharedPreferences(PREFS, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener);
         StockHomeRedirectService.onConnected = refreshRecoveryBanner;
@@ -767,6 +776,7 @@ public final class HomeActivity extends Activity {
         // Location access, which the network name needs, may have been granted or switched meanwhile.
         updateDesktopConnectivity();
         syncTelemetryDemand();
+        syncSystemUiBarsStatus();
         applyClimatePanel();
         updateRecoveryBanner();
         // Like Launcher3: OneOS LifeControlService starts its last boot stage (hvac, settings, gesture and
@@ -895,6 +905,7 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onDestroy() {
         TelemetryHub.get(this).removeListener(telemetryListener);
+        SystemUiBarsController.get(this).removeListener(systemUiBarsListener);
         StockHomeRedirectService.onConnected = null;
         recoveryBanner.removeCallbacks(refreshRecoveryBanner);
         wallpaperGeneration++;
@@ -2097,8 +2108,8 @@ public final class HomeActivity extends Activity {
         providers.forEach(this::fitFixedWidget);
         if (stackTarget != null) providers.removeIf(provider -> !fitsStack(stackTarget, provider));
         int[] builtIns = stackTarget == null
-                ? new int[]{CLOCK_WIDGET_ID, DOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID, INFO_WIDGET_ID, ENGINE_HOURS_WIDGET_ID, FUEL_WIDGET_ID}
-                : new int[]{CLOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID, INFO_WIDGET_ID, ENGINE_HOURS_WIDGET_ID, FUEL_WIDGET_ID};
+                ? new int[]{CLOCK_WIDGET_ID, DOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID, INFO_WIDGET_ID, ENGINE_HOURS_WIDGET_ID, FUEL_WIDGET_ID, SYSTEM_UI_BARS_WIDGET_ID}
+                : new int[]{CLOCK_WIDGET_ID, VOLUME_WIDGET_ID, CONNECTIVITY_WIDGET_ID, TEXT_WIDGET_ID, INFO_WIDGET_ID, ENGINE_HOURS_WIDGET_ID, FUEL_WIDGET_ID, SYSTEM_UI_BARS_WIDGET_ID};
         Collator collator = Collator.getInstance(Locale.getDefault());
         Collections.sort(providers, (a, b) -> collator.compare(String.valueOf(a.loadLabel(pm)), String.valueOf(b.loadLabel(pm))));
 
@@ -2280,6 +2291,10 @@ public final class HomeActivity extends Activity {
                     addButtonsWidget(FUEL_WIDGET_ID, 2 * WIDGET_SIZE_UNIT_DP, 2 * WIDGET_SIZE_UNIT_DP,
                             "Недостаточно места для топлива", stackTarget);
                     break;
+                case SYSTEM_UI_BARS_WIDGET_ID:
+                    addButtonsWidget(SYSTEM_UI_BARS_WIDGET_ID, 2 * WIDGET_SIZE_UNIT_DP,
+                            "Недостаточно места для баров OneOS", stackTarget);
+                    break;
             }
         });
         widgetListHost.addView(grid, new FrameLayout.LayoutParams(-1, -1));
@@ -2407,6 +2422,7 @@ public final class HomeActivity extends Activity {
             case INFO_WIDGET_ID: return "Инфопанель";
             case ENGINE_HOURS_WIDGET_ID: return "Моточасы";
             case FUEL_WIDGET_ID: return "Топливо";
+            case SYSTEM_UI_BARS_WIDGET_ID: return "Бары OneOS";
             default: return "Виджет";
         }
     }
@@ -2421,6 +2437,7 @@ public final class HomeActivity extends Activity {
             case INFO_WIDGET_ID: return infoPreview();
             case ENGINE_HOURS_WIDGET_ID: return engineHoursPreview();
             case FUEL_WIDGET_ID: return fuelPreview();
+            case SYSTEM_UI_BARS_WIDGET_ID: return systemUiBarsPreview();
             default: return new View(this);
         }
     }
@@ -2629,6 +2646,14 @@ public final class HomeActivity extends Activity {
                 InfoWidgets.demoSnapshot());
         FrameLayout frame = new FrameLayout(this);
         frame.addView(view, new FrameLayout.LayoutParams(dp(128), dp(128), Gravity.CENTER));
+        return frame;
+    }
+
+    private View systemUiBarsPreview() {
+        View view = SystemUiBarsWidget.createPreview(this,
+                new WidgetPlacement(newBuiltInId(SYSTEM_UI_BARS_WIDGET_ID), 0, 0, 200, 80));
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(view, new FrameLayout.LayoutParams(-1, dp(80), Gravity.CENTER));
         return frame;
     }
 
@@ -3229,7 +3254,8 @@ public final class HomeActivity extends Activity {
                     || isBuiltIn(placement.id, INFO_WIDGET_ID)
                     || isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID)
                     || isBuiltIn(placement.id, FUEL_WIDGET_ID)
-                    || isBuiltIn(placement.id, SHORTCUT_WIDGET_ID)) {
+                    || isBuiltIn(placement.id, SHORTCUT_WIDGET_ID)
+                    || isBuiltIn(placement.id, SYSTEM_UI_BARS_WIDGET_ID)) {
                 available.put(placement, null);
                 continue;
             }
@@ -3282,7 +3308,7 @@ public final class HomeActivity extends Activity {
             if (placement.width == 0 || placement.height == 0) {
                 placement.width = Math.min(availableWidth, clockWidget ? 4 * WIDGET_SIZE_UNIT_DP
                         : (connectivityWidget || infoWidget) ? 4 * WIDGET_SIZE_UNIT_DP
-                        : fuelWidget ? 2 * WIDGET_SIZE_UNIT_DP
+                        : (fuelWidget || isBuiltIn(placement.id, SYSTEM_UI_BARS_WIDGET_ID)) ? 2 * WIDGET_SIZE_UNIT_DP
                         : isBuiltIn(placement.id, SHORTCUT_WIDGET_ID) ? WIDGET_SIZE_UNIT_DP
                         : info == null ? 3 * WIDGET_SIZE_UNIT_DP
                         : pxToDp(Math.max(info.minWidth, info.minResizeWidth)) + padding.x);
@@ -3389,6 +3415,7 @@ public final class HomeActivity extends Activity {
         if (backdropSlide == null || !backdropSlide.isRunning()) showBackdrop(currentPage);
         syncTelemetryDemand();
         syncWifiProbe();
+        syncSystemUiBarsStatus();
     }
 
     private Point widgetMinimum(WidgetPlacement placement, AppWidgetProviderInfo info) {
@@ -3449,6 +3476,11 @@ public final class HomeActivity extends Activity {
         } else if (isBuiltIn(placement.id, SHORTCUT_WIDGET_ID)) {
             hostView = DesktopShortcuts.createView(this, placement, apps,
                     () -> launchShortcutComponent(placement.component));
+        } else if (isBuiltIn(placement.id, SYSTEM_UI_BARS_WIDGET_ID)) {
+            hostView = SystemUiBarsWidget.create(this, placement, latestSystemUiBars, () -> {
+                if (editingWidgets) return;
+                SystemUiBarsController.get(this).toggle();
+            });
         } else {
             AppWidgetHostView widgetView;
             try {
@@ -4021,6 +4053,16 @@ public final class HomeActivity extends Activity {
         TelemetryHub.get(this).setDesktopVisible(true, demand);
     }
 
+    private void syncSystemUiBarsStatus() {
+        if (!homeVisible) return;
+        for (WidgetPlacement placement : widgets) {
+            if (isBuiltIn(placement.id, SYSTEM_UI_BARS_WIDGET_ID)) {
+                SystemUiBarsController.get(this).refreshStatus();
+                return;
+            }
+        }
+    }
+
     private void updateDesktopBuiltIns(int kind) {
         for (WidgetPlacement placement : widgets) {
             View view = isBuiltIn(placement.id, kind) ? widgetRow.findViewWithTag(placement.id) : null;
@@ -4060,10 +4102,15 @@ public final class HomeActivity extends Activity {
         else if (isBuiltIn(placement.id, FUEL_WIDGET_ID)) FuelWidget.update(this, view, placement, latestTelemetry);
         else if (isBuiltIn(placement.id, SHORTCUT_WIDGET_ID))
             DesktopShortcuts.updateView(this, view, placement, apps, () -> launchShortcutComponent(placement.component));
+        else if (isBuiltIn(placement.id, SYSTEM_UI_BARS_WIDGET_ID))
+            SystemUiBarsWidget.update(this, view, placement, latestSystemUiBars, () -> {
+                if (editingWidgets) return;
+                SystemUiBarsController.get(this).toggle();
+            });
     }
 
     private static boolean isBuiltIn(int id, int kind) {
-        return id < 0 && id % BUILT_IN_STEP == kind;
+        return BuiltInWidgets.isKind(id, kind, BUILT_IN_STEP);
     }
 
     /** The first free ID of a kind: the kind itself for the first widget, which keeps the historical ID and keys. */
@@ -4307,6 +4354,7 @@ public final class HomeActivity extends Activity {
                 : isBuiltIn(placement.id, ENGINE_HOURS_WIDGET_ID) ? "моточасы"
                 : isBuiltIn(placement.id, FUEL_WIDGET_ID) ? "топливо"
                 : isBuiltIn(placement.id, SHORTCUT_WIDGET_ID) ? "ярлык"
+                : isBuiltIn(placement.id, SYSTEM_UI_BARS_WIDGET_ID) ? "бары OneOS"
                 : info == null ? "виджет" : String.valueOf(info.loadLabel(getPackageManager()));
     }
 
@@ -4621,7 +4669,7 @@ public final class HomeActivity extends Activity {
 
         Button settings = editBadgeButton("⚙", palette, palette.text, badgeStroke);
         settings.setContentDescription("Настроить " + initialTitle);
-        settings.setVisibility(initialInfo == null || initialInfo.configure != null ? View.VISIBLE : View.GONE);
+        settings.setVisibility(hasWidgetSettings(initial, initialInfo) ? View.VISIBLE : View.GONE);
         settings.setOnClickListener(v -> {
             WidgetPlacement current = activePlacement.get();
             if (current.id == DOCK_WIDGET_ID) SettingsActivity.open(this, SettingsActivity.PAGE_DOCK);
@@ -4691,10 +4739,14 @@ public final class HomeActivity extends Activity {
             AppWidgetProviderInfo currentInfo = available.get(current);
             String title = widgetTitle(current, currentInfo);
             settings.setContentDescription("Настроить " + title);
-            settings.setVisibility(currentInfo == null || currentInfo.configure != null ? View.VISIBLE : View.GONE);
+            settings.setVisibility(hasWidgetSettings(current, currentInfo) ? View.VISIBLE : View.GONE);
             delete.setContentDescription("Удалить " + title);
             if (unstackButton != null) unstackButton.setContentDescription("Вынуть из стака: " + title);
         };
+    }
+
+    private static boolean hasWidgetSettings(WidgetPlacement placement, AppWidgetProviderInfo info) {
+        return info != null ? info.configure != null : !isBuiltIn(placement.id, SYSTEM_UI_BARS_WIDGET_ID);
     }
 
     private FrameLayout findStackMergeTarget(WidgetPlacement dragged, FrameLayout draggedContainer,

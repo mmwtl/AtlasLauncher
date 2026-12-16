@@ -1,0 +1,284 @@
+package com.ecarx.systemui.plugin;
+
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
+
+/**
+ * Pure-Canvas geometric icons for the custom status bar and navigation bar.
+ * Avoids APK resource ID lookups inside {@code com.android.systemui} so rendering never breaks
+ * regardless of how {@code PathClassLoader} resolves plugin resources.
+ */
+final class BarIcons {
+    enum Kind {
+        BACK,
+        HOME,
+        RECENTS,
+        ALL_APPS,
+        CLIMATE,
+        VOL_DOWN,
+        VOL_UP,
+        VOLUME,
+        VOLUME_MUTE,
+        WIFI,
+        BLUETOOTH,
+        NETWORK,
+        SETTINGS
+    }
+
+    private BarIcons() {
+    }
+
+    static IconDrawable of(Kind kind, int color) {
+        return new IconDrawable(kind, color);
+    }
+
+    static final class IconDrawable extends Drawable {
+        private final Kind kind;
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF rect = new RectF();
+        private int color;
+        private int level = 4; // Used for Wi-Fi / network bars (0..4) or connected badge (1/0).
+        private boolean enabled = true;
+        private boolean accentBadge = false;
+        private int badgeColor = 0xFF38BDF8;
+
+        IconDrawable(Kind kind, int color) {
+            this.kind = kind;
+            this.color = color;
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeCap(Paint.Cap.ROUND);
+            strokePaint.setStrokeJoin(Paint.Join.ROUND);
+            fillPaint.setStyle(Paint.Style.FILL);
+        }
+
+        void setIconColor(int color) {
+            if (this.color != color) {
+                this.color = color;
+                invalidateSelf();
+            }
+        }
+
+        void setSignalState(boolean enabled, int level, boolean accentBadge, int badgeColor) {
+            boolean changed = this.enabled != enabled || this.level != level
+                    || this.accentBadge != accentBadge || this.badgeColor != badgeColor;
+            this.enabled = enabled;
+            this.level = level;
+            this.accentBadge = accentBadge;
+            this.badgeColor = badgeColor;
+            if (changed) invalidateSelf();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            int size = Math.min(b.width(), b.height());
+            if (size <= 0) return;
+
+            float cx = b.exactCenterX();
+            float cy = b.exactCenterY();
+            float u = size / 24f; // 24x24 virtual viewport
+
+            int activeColor = enabled ? color : withAlpha(color, 95);
+            int mutedColor = withAlpha(color, 75);
+            strokePaint.setColor(activeColor);
+            strokePaint.setStrokeWidth(Math.max(1.5f, 2.1f * u));
+            fillPaint.setColor(activeColor);
+
+            canvas.save();
+            canvas.translate(cx - 12f * u, cy - 12f * u);
+
+            switch (kind) {
+                case BACK:
+                    path.reset();
+                    path.moveTo(15.5f * u, 5f * u);
+                    path.lineTo(8.5f * u, 12f * u);
+                    path.lineTo(15.5f * u, 19f * u);
+                    canvas.drawPath(path, strokePaint);
+                    break;
+
+                case HOME:
+                    path.reset();
+                    path.moveTo(4.5f * u, 11.2f * u);
+                    path.lineTo(12f * u, 4.5f * u);
+                    path.lineTo(19.5f * u, 11.2f * u);
+                    path.moveTo(6.5f * u, 9.8f * u);
+                    path.lineTo(6.5f * u, 19f * u);
+                    path.lineTo(17.5f * u, 19f * u);
+                    path.lineTo(17.5f * u, 9.8f * u);
+                    canvas.drawPath(path, strokePaint);
+                    break;
+
+                case RECENTS:
+                    rect.set(5.5f * u, 5.5f * u, 18.5f * u, 18.5f * u);
+                    canvas.drawRoundRect(rect, 3f * u, 3f * u, strokePaint);
+                    break;
+
+                case ALL_APPS:
+                    float r = 1.85f * u;
+                    for (int row = 0; row < 3; row++) {
+                        for (int col = 0; col < 3; col++) {
+                            canvas.drawCircle((6f + col * 6f) * u, (6f + row * 6f) * u, r, fillPaint);
+                        }
+                    }
+                    break;
+
+                case CLIMATE:
+                    // Clean fan / HVAC glyph: central hub + 4 curved blades
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.9f * u));
+                    canvas.drawCircle(12f * u, 12f * u, 2.2f * u, fillPaint);
+                    for (int i = 0; i < 4; i++) {
+                        canvas.save();
+                        canvas.rotate(i * 90f, 12f * u, 12f * u);
+                        path.reset();
+                        path.moveTo(12f * u, 9.8f * u);
+                        path.cubicTo(12f * u, 4.5f * u, 17.5f * u, 4.5f * u, 16.5f * u, 8.8f * u);
+                        path.cubicTo(16f * u, 10.6f * u, 13.8f * u, 10.6f * u, 12f * u, 9.8f * u);
+                        canvas.drawPath(path, strokePaint);
+                        canvas.restore();
+                    }
+                    break;
+
+                case VOL_DOWN:
+                    canvas.drawLine(6f * u, 12f * u, 18f * u, 12f * u, strokePaint);
+                    break;
+
+                case VOL_UP:
+                    canvas.drawLine(6f * u, 12f * u, 18f * u, 12f * u, strokePaint);
+                    canvas.drawLine(12f * u, 6f * u, 12f * u, 18f * u, strokePaint);
+                    break;
+
+                case VOLUME:
+                    drawSpeakerBody(canvas, u);
+                    strokePaint.setStrokeWidth(Math.max(1.3f, 1.8f * u));
+                    rect.set(12.2f * u, 8.5f * u, 17.2f * u, 15.5f * u);
+                    canvas.drawArc(rect, -48f, 96f, false, strokePaint);
+                    if (level >= 2) {
+                        rect.set(14.5f * u, 5.5f * u, 21f * u, 18.5f * u);
+                        canvas.drawArc(rect, -52f, 104f, false, strokePaint);
+                    }
+                    break;
+
+                case VOLUME_MUTE:
+                    drawSpeakerBody(canvas, u);
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.9f * u));
+                    canvas.drawLine(15.5f * u, 9f * u, 20.5f * u, 15f * u, strokePaint);
+                    canvas.drawLine(20.5f * u, 9f * u, 15.5f * u, 15f * u, strokePaint);
+                    break;
+
+                case WIFI:
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 2f * u));
+                    // 3 arcs + dot
+                    for (int ring = 1; ring <= 3; ring++) {
+                        float radius = ring * 3.4f * u;
+                        boolean lit = enabled && level >= ring;
+                        strokePaint.setColor(lit ? color : mutedColor);
+                        rect.set(12f * u - radius, 18.5f * u - radius, 12f * u + radius, 18.5f * u + radius);
+                        canvas.drawArc(rect, -135f, 90f, false, strokePaint);
+                    }
+                    fillPaint.setColor(enabled && level >= 0 ? color : mutedColor);
+                    canvas.drawCircle(12f * u, 18.8f * u, 1.5f * u, fillPaint);
+                    if (!enabled) {
+                        strokePaint.setColor(activeColor);
+                        canvas.drawLine(5f * u, 5f * u, 19f * u, 19f * u, strokePaint);
+                    }
+                    break;
+
+                case BLUETOOTH:
+                    strokePaint.setStrokeWidth(Math.max(1.3f, 1.85f * u));
+                    path.reset();
+                    path.moveTo(7.5f * u, 8.2f * u);
+                    path.lineTo(16.2f * u, 15.8f * u);
+                    path.lineTo(11.8f * u, 19.8f * u);
+                    path.lineTo(11.8f * u, 4.2f * u);
+                    path.lineTo(16.2f * u, 8.2f * u);
+                    path.lineTo(7.5f * u, 15.8f * u);
+                    canvas.drawPath(path, strokePaint);
+                    if (accentBadge) {
+                        fillPaint.setColor(badgeColor);
+                        canvas.drawCircle(18.5f * u, 12f * u, 2.1f * u, fillPaint);
+                    }
+                    break;
+
+                case NETWORK:
+                    float barW = 2.6f * u;
+                    float gap = 1.8f * u;
+                    float startX = 4.2f * u;
+                    for (int i = 0; i < 4; i++) {
+                        float h = (4.5f + i * 3.5f) * u;
+                        float x = startX + i * (barW + gap);
+                        boolean lit = enabled && level > i;
+                        fillPaint.setColor(lit ? color : mutedColor);
+                        rect.set(x, 19.5f * u - h, x + barW, 19.5f * u);
+                        canvas.drawRoundRect(rect, 1.1f * u, 1.1f * u, fillPaint);
+                    }
+                    if (!enabled) {
+                        strokePaint.setColor(activeColor);
+                        strokePaint.setStrokeWidth(Math.max(1.3f, 1.7f * u));
+                        canvas.drawLine(5f * u, 5f * u, 19f * u, 19f * u, strokePaint);
+                    }
+                    break;
+
+                case SETTINGS:
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.9f * u));
+                    canvas.drawCircle(12f * u, 12f * u, 3.2f * u, strokePaint);
+                    canvas.drawCircle(12f * u, 12f * u, 6.8f * u, strokePaint);
+                    for (int i = 0; i < 8; i++) {
+                        double angle = i * Math.PI / 4.0;
+                        float x1 = 12f * u + (float) (Math.cos(angle) * 6.8f * u);
+                        float y1 = 12f * u + (float) (Math.sin(angle) * 6.8f * u);
+                        float x2 = 12f * u + (float) (Math.cos(angle) * 9.3f * u);
+                        float y2 = 12f * u + (float) (Math.sin(angle) * 9.3f * u);
+                        canvas.drawLine(x1, y1, x2, y2, strokePaint);
+                    }
+                    break;
+            }
+
+            canvas.restore();
+        }
+
+        private void drawSpeakerBody(Canvas canvas, float u) {
+            path.reset();
+            path.moveTo(4f * u, 9.5f * u);
+            path.lineTo(8f * u, 9.5f * u);
+            path.lineTo(12.5f * u, 5.5f * u);
+            path.lineTo(12.5f * u, 18.5f * u);
+            path.lineTo(8f * u, 14.5f * u);
+            path.lineTo(4f * u, 14.5f * u);
+            path.close();
+            canvas.drawPath(path, fillPaint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            strokePaint.setAlpha(alpha);
+            fillPaint.setAlpha(alpha);
+            invalidateSelf();
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            strokePaint.setColorFilter(colorFilter);
+            fillPaint.setColorFilter(colorFilter);
+            invalidateSelf();
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    static int withAlpha(int color, int alpha) {
+        return Color.argb(Math.max(0, Math.min(255, alpha)),
+                Color.red(color), Color.green(color), Color.blue(color));
+    }
+}

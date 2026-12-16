@@ -1,0 +1,85 @@
+package com.mmwtl.atlaslauncher;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+public class SystemUiBarsControllerTest {
+
+    @Test
+    public void parsesProcMountsOutputAccurately() {
+        String mounted = "/dev/block/dm-0 /system ext4 ro,seclabel,relatime 0 0\n"
+                + "/dev/block/by-name/userdata /system/priv-app/oneOS_SystemUIPlugin/oneOS_SystemUIPlugin.apk ext4 rw,seclabel 0 0\n"
+                + "/dev/block/by-name/userdata /system/priv-app/oneOS_SystemUIPlugin/oat ext4 rw,seclabel 0 0\n";
+        assertTrue(SystemUiBarsController.isMountedFromProcMounts(mounted));
+
+        String mountCmdFormat = "/dev/block/by-name/userdata on /system/priv-app/oneOS_SystemUIPlugin/oneOS_SystemUIPlugin.apk type ext4 (rw)\n";
+        assertTrue(SystemUiBarsController.isMountedFromProcMounts(mountCmdFormat));
+
+        String unmounted = "/dev/block/dm-0 /system ext4 ro,seclabel,relatime 0 0\n"
+                + "/dev/block/by-name/userdata /data ext4 rw,nosuid,nodev 0 0\n";
+        assertFalse(SystemUiBarsController.isMountedFromProcMounts(unmounted));
+        assertFalse(SystemUiBarsController.isMountedFromProcMounts(""));
+        assertFalse(SystemUiBarsController.isMountedFromProcMounts(null));
+
+        // Partial path match must not count as mounted.
+        String partial = "/dev/block/dm-0 /system/priv-app/oneOS_SystemUIPlugin/oneOS_SystemUIPlugin.apk.bak ext4 rw 0 0\n";
+        assertFalse(SystemUiBarsController.isMountedFromProcMounts(partial));
+    }
+
+    @Test
+    public void enableScriptStagesBindsAndRestartsSystemUiSafely() {
+        String script = SystemUiBarsController.buildEnableScript("/data/user/0/com.geely.atlaslauncher/no_backup/atlas_systemui_plugin.apk");
+        assertTrue(script.contains("'/data/user/0/com.geely.atlaslauncher/no_backup/atlas_systemui_plugin.apk'"));
+        assertTrue(script.contains(SystemUiBarsController.STAGED_APK_PATH));
+        assertTrue(script.contains(SystemUiBarsController.EMPTY_OAT_DIR));
+        assertTrue(script.contains(SystemUiBarsController.TARGET_APK_PATH));
+        assertTrue(script.contains(SystemUiBarsController.TARGET_OAT_DIR));
+        assertTrue(script.contains("chmod 644"));
+        assertTrue(script.contains("chmod 755"));
+        assertTrue(script.contains("nsenter -t 1 -m --"));
+        assertTrue(script.contains("mount --bind"));
+        assertTrue(script.contains("umount -l"));
+        assertTrue(script.contains("pidof com.android.systemui"));
+        assertFalse("Must not use pkill -f on own command line", script.contains("pkill -f"));
+        assertTrue(script.contains(SystemUiBarsController.MARKER_MOUNT_OK));
+    }
+
+    @Test
+    public void disableScriptUnmountsBothPathsAndRestartsSystemUi() {
+        String script = SystemUiBarsController.buildDisableScript();
+        assertTrue(script.contains(SystemUiBarsController.TARGET_APK_PATH));
+        assertTrue(script.contains(SystemUiBarsController.TARGET_OAT_DIR));
+        assertTrue(script.contains("nsenter -t 1 -m --"));
+        assertTrue(script.contains("umount -l \"$TAPK\""));
+        assertTrue(script.contains("umount -l \"$TOAT\""));
+        assertTrue(script.contains(SystemUiBarsController.MARKER_UMOUNT_OK));
+        assertTrue(script.contains("pidof com.android.systemui"));
+    }
+
+    @Test
+    public void shellQuoteEscapesSingleQuotes() {
+        assertEquals("'simple/path.apk'", SystemUiBarsController.shellQuote("simple/path.apk"));
+        assertEquals("'a'\"'\"'b'", SystemUiBarsController.shellQuote("a'b"));
+    }
+
+    @Test
+    public void builtInIdMatchingKeepsExistingKindsAndSupportsSystemUiBarsWidget() {
+        int step = 10;
+        int fuel = -1;
+        int info = -7;
+        int systemUiBars = -10;
+        assertTrue(BuiltInWidgets.isKind(-1, fuel, step));
+        assertTrue(BuiltInWidgets.isKind(-11, fuel, step));
+        assertTrue(BuiltInWidgets.isKind(-7, info, step));
+        assertTrue(BuiltInWidgets.isKind(-17, info, step));
+        assertTrue(BuiltInWidgets.isKind(-10, systemUiBars, step));
+        assertTrue(BuiltInWidgets.isKind(-20, systemUiBars, step));
+        assertFalse(BuiltInWidgets.isKind(0, systemUiBars, step));
+        assertFalse(BuiltInWidgets.isKind(10, systemUiBars, step));
+        assertFalse(BuiltInWidgets.isKind(-1, systemUiBars, step));
+        assertFalse(BuiltInWidgets.isKind(-10, fuel, step));
+    }
+}

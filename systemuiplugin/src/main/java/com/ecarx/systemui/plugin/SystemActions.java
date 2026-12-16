@@ -1,0 +1,279 @@
+package com.ecarx.systemui.plugin;
+
+import android.app.ActivityOptions;
+import android.app.Instrumentation;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Resources;
+import android.media.AudioManager;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.util.Log;
+import android.view.Display;
+import android.view.InputDevice;
+import android.view.InputEvent;
+import android.view.KeyCharacterMap;
+import android.view.KeyEvent;
+import android.widget.Toast;
+
+import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Privileged and standard actions invoked from the custom status bar and navigation bar.
+ * Every call is guarded against {@link Throwable} so {@code com.android.systemui} never crashes.
+ */
+final class SystemActions {
+    static final String TAG = "AtlasSystemUI";
+    static final String ATLAS_PACKAGE = "com.geely.atlaslauncher";
+    static final String ATLAS_HOME_ACTIVITY = "com.mmwtl.atlaslauncher.HomeActivity";
+    static final String ATLAS_ALL_APPS_ACTIVITY = "com.mmwtl.atlaslauncher.AllAppsActivity";
+    static final String HVAC_PACKAGE = "com.geely.hvac";
+    private static final String EXTRA_OPEN_ALL_APPS = "open_all_apps";
+
+    private static final Map<String, String> LABEL_CACHE = new HashMap<>();
+
+    private SystemActions() {
+    }
+
+    static void pressBack() {
+        injectKey(KeyEvent.KEYCODE_BACK);
+    }
+
+    static void goHome(Context context) {
+        if (context == null) return;
+        Bundle options = defaultDisplayOptions();
+        try {
+            Intent atlas = new Intent(Intent.ACTION_MAIN)
+                    .setComponent(new ComponentName(ATLAS_PACKAGE, ATLAS_HOME_ACTIVITY))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            if (isPackageInstalled(context, ATLAS_PACKAGE)) {
+                context.startActivity(atlas, options);
+                return;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Direct Atlas HOME launch failed, falling back to CATEGORY_HOME", t);
+        }
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            context.startActivity(home, options);
+        } catch (Throwable t) {
+            Log.w(TAG, "CATEGORY_HOME launch failed", t);
+        }
+    }
+
+    static void toggleRecents() {
+        if (invokeStatusBarToggleRecents()) return;
+        injectKey(KeyEvent.KEYCODE_APP_SWITCH);
+    }
+
+    static void openAllApps(Context context) {
+        if (context == null) return;
+        Bundle options = defaultDisplayOptions();
+        try {
+            Intent allApps = new Intent()
+                    .setComponent(new ComponentName(ATLAS_PACKAGE, ATLAS_ALL_APPS_ACTIVITY))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(allApps, options);
+            return;
+        } catch (Throwable t) {
+            Log.w(TAG, "Direct AllAppsActivity launch failed, trying HomeActivity extra", t);
+        }
+        try {
+            Intent fallback = new Intent(Intent.ACTION_MAIN)
+                    .setComponent(new ComponentName(ATLAS_PACKAGE, ATLAS_HOME_ACTIVITY))
+                    .putExtra(EXTRA_OPEN_ALL_APPS, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            context.startActivity(fallback, options);
+        } catch (Throwable t) {
+            Log.w(TAG, "Fallback AllApps launch failed", t);
+            toast(context, "Не удалось открыть список приложений");
+        }
+    }
+
+    static void openClimate(Context context) {
+        if (context == null) return;
+        if (!isPackageInstalled(context, HVAC_PACKAGE)) {
+            toast(context, "Климат не установлен");
+            return;
+        }
+        Bundle options = defaultDisplayOptions();
+        try {
+            Intent launch = context.getPackageManager().getLaunchIntentForPackage(HVAC_PACKAGE);
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(launch, options);
+                return;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "getLaunchIntentForPackage(com.geely.hvac) failed", t);
+        }
+        // Some OneOS HVAC builds expose a non-LAUNCHER main activity; try explicit common names or broadcast.
+        String[] candidates = {
+                "com.geely.hvac.MainActivity",
+                "com.geely.hvac.activity.MainActivity",
+                "com.geely.hvac.HvacActivity"
+        };
+        for (String cls : candidates) {
+            try {
+                Intent intent = new Intent()
+                        .setComponent(new ComponentName(HVAC_PACKAGE, cls))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(intent, options);
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            Intent broadcast = new Intent("com.geely.hvac.action.SHOW_HVAC").setPackage(HVAC_PACKAGE);
+            context.sendBroadcast(broadcast);
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to open HVAC", t);
+            toast(context, "Не удалось открыть климат");
+        }
+    }
+
+    static void openSettings(Context context, String action) {
+        if (context == null) return;
+        try {
+            Intent intent = new Intent(action == null ? Settings.ACTION_SETTINGS : action)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent, defaultDisplayOptions());
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to open settings: " + action, t);
+        }
+    }
+
+    static void adjustVolume(Context context, int direction) {
+        if (context == null) return;
+        try {
+            AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (audio != null) {
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "adjustVolume failed", t);
+        }
+    }
+
+    static int getNavigationBarHeightPx() {
+        try {
+            Resources sys = Resources.getSystem();
+            int id = sys.getIdentifier("navigation_bar_height", "dimen", "android");
+            return id > 0 ? sys.getDimensionPixelSize(id) : 0;
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to read navigation_bar_height", t);
+            return 0;
+        }
+    }
+
+    static String resolveAppLabel(Context context, String packageName) {
+        if (packageName == null || packageName.isEmpty()) return "";
+        if (ATLAS_PACKAGE.equals(packageName)) return "Atlas";
+        if ("com.android.systemui".equals(packageName) || "android".equals(packageName)) return "";
+        synchronized (LABEL_CACHE) {
+            String cached = LABEL_CACHE.get(packageName);
+            if (cached != null) return cached;
+        }
+        String label = packageName;
+        if (context != null) {
+            try {
+                PackageManager pm = context.getPackageManager();
+                ApplicationInfo info = pm.getApplicationInfo(packageName, 0);
+                CharSequence cs = pm.getApplicationLabel(info);
+                if (cs != null && cs.length() > 0) label = cs.toString();
+            } catch (Throwable ignored) {
+                int dot = packageName.lastIndexOf('.');
+                if (dot >= 0 && dot + 1 < packageName.length()) {
+                    label = packageName.substring(dot + 1);
+                }
+            }
+        }
+        synchronized (LABEL_CACHE) {
+            if (LABEL_CACHE.size() > 64) LABEL_CACHE.clear();
+            LABEL_CACHE.put(packageName, label);
+        }
+        return label;
+    }
+
+    static boolean isPackageInstalled(Context context, String packageName) {
+        if (context == null || packageName == null) return false;
+        try {
+            context.getPackageManager().getPackageInfo(packageName, 0);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static void toast(Context context, String text) {
+        if (context == null || text == null) return;
+        try {
+            Toast.makeText(context.getApplicationContext(), text, Toast.LENGTH_SHORT).show();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static Bundle defaultDisplayOptions() {
+        try {
+            return ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static boolean invokeStatusBarToggleRecents() {
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            IBinder binder = (IBinder) sm.getMethod("getService", String.class).invoke(null, "statusbar");
+            if (binder == null) return false;
+            Class<?> stub = Class.forName("com.android.internal.statusbar.IStatusBarService$Stub");
+            Object service = stub.getMethod("asInterface", IBinder.class).invoke(null, binder);
+            if (service == null) return false;
+            service.getClass().getMethod("toggleRecentApps").invoke(service);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "IStatusBarService.toggleRecentApps failed, falling back to KEYCODE_APP_SWITCH", t);
+            return false;
+        }
+    }
+
+    static void injectKey(int keyCode) {
+        try {
+            Class<?> imClass = Class.forName("android.hardware.input.InputManager");
+            Object im = imClass.getMethod("getInstance").invoke(null);
+            Method inject = imClass.getMethod("injectInputEvent", InputEvent.class, int.class);
+            long now = SystemClock.uptimeMillis();
+            KeyEvent down = new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, 0,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                    KeyEvent.FLAG_FROM_SYSTEM | KeyEvent.FLAG_VIRTUAL_HARD_KEY,
+                    InputDevice.SOURCE_KEYBOARD);
+            KeyEvent up = new KeyEvent(now, now + 15, KeyEvent.ACTION_UP, keyCode, 0, 0,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                    KeyEvent.FLAG_FROM_SYSTEM | KeyEvent.FLAG_VIRTUAL_HARD_KEY,
+                    InputDevice.SOURCE_KEYBOARD);
+            boolean okDown = Boolean.TRUE.equals(inject.invoke(im, down, 0));
+            boolean okUp = Boolean.TRUE.equals(inject.invoke(im, up, 0));
+            if (okDown && okUp) return;
+            Log.w(TAG, "InputManager.injectInputEvent returned down=" + okDown + " up=" + okUp);
+        } catch (Throwable t) {
+            Log.w(TAG, "InputManager.injectInputEvent failed for key=" + keyCode, t);
+        }
+        // Fallback off the UI thread via Instrumentation.
+        new Thread(() -> {
+            try {
+                new Instrumentation().sendKeyDownUpSync(keyCode);
+            } catch (Throwable t) {
+                Log.w(TAG, "Instrumentation.sendKeyDownUpSync failed for key=" + keyCode, t);
+            }
+        }, "AtlasKeyInject").start();
+    }
+}
