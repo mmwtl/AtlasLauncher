@@ -66,6 +66,16 @@ public class SystemUiBarsControllerTest {
     }
 
     @Test
+    public void formatsFriendlyAdbConnectionErrors() {
+        assertEquals("ADB недоступен (проверьте локальный ADB)",
+                SystemUiBarsController.shortError(new java.net.ConnectException("ECONNREFUSED")));
+        assertEquals("Таймаут подключения к ADB",
+                SystemUiBarsController.shortError(new java.net.SocketTimeoutException("timed out")));
+        assertEquals("adbd не поддерживает root",
+                SystemUiBarsController.shortError(new java.io.IOException("adbd не поддерживает root\ndetails")));
+    }
+
+    @Test
     public void builtInIdMatchingKeepsExistingKindsAndSupportsSystemUiBarsWidget() {
         int step = 10;
         int fuel = -1;

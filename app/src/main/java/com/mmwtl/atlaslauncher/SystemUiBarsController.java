@@ -344,9 +344,18 @@ final class SystemUiBarsController {
         main.post(() -> Toast.makeText(appContext, text, Toast.LENGTH_LONG).show());
     }
 
-    private static String shortError(Throwable error) {
+    static String shortError(Throwable error) {
+        if (error instanceof java.net.ConnectException) {
+            return "ADB недоступен (проверьте локальный ADB)";
+        }
+        if (error instanceof java.net.SocketTimeoutException) {
+            return "Таймаут подключения к ADB";
+        }
         String msg = error == null ? null : error.getMessage();
         if (msg == null || msg.trim().isEmpty()) return "Ошибка ADB";
+        if (msg.contains("ECONNREFUSED") || msg.contains("Connection refused")) {
+            return "ADB недоступен (проверьте локальный ADB)";
+        }
         return firstLine(msg);
     }
 

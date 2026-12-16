@@ -60,8 +60,10 @@ final class SystemUiBarsWidget {
         }
 
         boolean beside = width * 2 >= height * 3 && width >= 150;
+        boolean compactWide = beside && width < 220;
         int tileSize = Math.max(1, Math.min(width, height));
-        int iconSize = Math.max(20, Math.min(44, beside ? tileSize * 2 / 5 : tileSize / 3));
+        int iconSize = compactWide ? Math.max(20, Math.min(26, tileSize * 2 / 5))
+                : Math.max(20, Math.min(44, beside ? tileSize * 2 / 5 : tileSize / 3));
 
         SystemUiBarsController.State state = snapshot == null
                 ? SystemUiBarsController.State.UNKNOWN : snapshot.state;
@@ -115,8 +117,9 @@ final class SystemUiBarsWidget {
 
         card.setOrientation(beside ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         card.setGravity(beside ? Gravity.START | Gravity.CENTER_VERTICAL : Gravity.CENTER);
-        int startPad = beside ? Math.max(12, Math.min(28, (height - iconSize) / 2)) : 12;
-        card.setPadding(Ui.dp(context, startPad), Ui.dp(context, 8), Ui.dp(context, 12), Ui.dp(context, 8));
+        int startPad = compactWide ? 12 : beside ? Math.max(12, Math.min(24, (height - iconSize) / 2)) : 12;
+        int endPad = compactWide ? 10 : 12;
+        card.setPadding(Ui.dp(context, startPad), Ui.dp(context, 8), Ui.dp(context, endPad), Ui.dp(context, 8));
         card.setBackground(new RippleDrawable(ColorStateList.valueOf(palette.ripple),
                 shape, Ui.rounded(Color.WHITE, radius)));
 
@@ -136,10 +139,10 @@ final class SystemUiBarsWidget {
         if (beside) {
             LinearLayout texts = new LinearLayout(context);
             texts.setOrientation(LinearLayout.VERTICAL);
-            texts.addView(makeText(context, TITLE, 17, titleColor, true));
-            texts.addView(makeText(context, statusLabel, 13, statusColor, false));
+            texts.addView(makeText(context, TITLE, compactWide ? 15 : 17, titleColor, true));
+            texts.addView(makeText(context, statusLabel, compactWide ? 12 : 13, statusColor, false));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
-            lp.leftMargin = Ui.dp(context, 12);
+            lp.leftMargin = Ui.dp(context, compactWide ? 9 : 12);
             card.addView(texts, lp);
         } else {
             TextView title = makeText(context, TITLE, 14, titleColor, true);
