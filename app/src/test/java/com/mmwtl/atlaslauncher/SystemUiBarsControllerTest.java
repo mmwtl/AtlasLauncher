@@ -92,4 +92,32 @@ public class SystemUiBarsControllerTest {
         assertFalse(BuiltInWidgets.isKind(-1, systemUiBars, step));
         assertFalse(BuiltInWidgets.isKind(-10, fuel, step));
     }
+
+    @Test
+    public void idmapScriptsOnlyTouchResourceCacheAndSupportCleanRollback() {
+        String readScript = SystemUiBarsController.buildReadIdmapBase64Script();
+        assertTrue(readScript.contains(SystemUiBarsController.IDMAP_TARGET_PATH));
+        assertTrue(readScript.contains(SystemUiBarsController.MARKER_IDMAP_MISSING));
+        assertTrue(readScript.contains("base64"));
+
+        String installWithBackup = SystemUiBarsController.buildInstallIdmapScript("/data/local/tmp/staged.idmap", true);
+        assertTrue(installWithBackup.contains(SystemUiBarsController.IDMAP_TARGET_PATH));
+        assertTrue(installWithBackup.contains(SystemUiBarsController.IDMAP_BACKUP_PATH));
+        assertTrue(installWithBackup.contains("[ -f \"$B\" ] || cp \"$T\" \"$B\""));
+        assertTrue(installWithBackup.contains("chmod 644"));
+        assertTrue(installWithBackup.contains("restorecon"));
+        assertTrue(installWithBackup.contains("mv -f"));
+        assertTrue(installWithBackup.contains(SystemUiBarsController.MARKER_IDMAP_OK));
+        assertFalse("Must never remount RO partitions", installWithBackup.contains("remount"));
+
+        String installNoBackup = SystemUiBarsController.buildInstallIdmapScript("/data/local/tmp/staged.idmap", false);
+        assertFalse(installNoBackup.contains("cp \"$T\" \"$B\""));
+
+        String restoreScript = SystemUiBarsController.buildRestoreIdmapScript();
+        assertTrue(restoreScript.contains(SystemUiBarsController.IDMAP_TARGET_PATH));
+        assertTrue(restoreScript.contains(SystemUiBarsController.IDMAP_BACKUP_PATH));
+        assertTrue(restoreScript.contains("rm -f \"$T\""));
+        assertTrue(restoreScript.contains(SystemUiBarsController.MARKER_IDMAP_RESTORED));
+        assertFalse("Must never remount RO partitions", restoreScript.contains("remount"));
+    }
 }

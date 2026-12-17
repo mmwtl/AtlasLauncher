@@ -2096,6 +2096,22 @@ public final class SettingsActivity extends ScaledActivity {
         controlCard.addView(statusView);
         SystemUiBarsController controller = SystemUiBarsController.get(this);
         Button toggleBtn = action(controlCard, "Включить кастомные бары", controller::toggle);
+
+        LinearLayout insetCard = card(content, "Системный отступ под нижний бар",
+                "Задаёт высоту системной панели навигации 120 px в кэше /data/resource-cache/ "
+                        + "(read-only разделы прошивки не затрагиваются), чтобы приложения не заходили под нижний бар. "
+                        + "Изменение требует перезапуска Android (~15–20 сек).");
+        int currentInsetPx = SystemUiBarsController.getSystemNavBarHeightPx();
+        boolean insetActive = currentInsetPx > 0;
+        TextView insetStatusView = hint(insetActive
+                ? "Статус: активен (" + currentInsetPx + " px — приложения выше нижнего бара)"
+                : "Статус: выключен (0 px — приложения заходят под нижний бар)");
+        insetCard.addView(insetStatusView);
+        Button insetBtn = action(insetCard, insetActive
+                ? "Убрать системный отступ (откат)"
+                : "Включить системный отступ (120 px)", null);
+        insetBtn.setOnClickListener(v -> confirmNavBarInsetChange(controller, insetActive, insetBtn));
+
         if (barsListener != null) {
             controller.removeListener(barsListener);
         }
@@ -2105,7 +2121,9 @@ public final class SettingsActivity extends ScaledActivity {
             String msg = snapshot != null && !snapshot.message.isEmpty()
                     ? snapshot.message : SystemUiBarsWidget.statusText(state);
             statusView.setText("Статус: " + msg);
-            toggleBtn.setEnabled(state != SystemUiBarsController.State.BUSY);
+            boolean notBusy = state != SystemUiBarsController.State.BUSY;
+            toggleBtn.setEnabled(notBusy);
+            insetBtn.setEnabled(notBusy);
             toggleBtn.setText(state == SystemUiBarsController.State.ON
                     ? "Вернуть штатные бары OneOS"
                     : state == SystemUiBarsController.State.BUSY
@@ -2193,6 +2211,34 @@ public final class SettingsActivity extends ScaledActivity {
             SystemUiBarsConfig.notifyChanged(this);
             recreate();
         });
+    }
+
+    private void confirmNavBarInsetChange(SystemUiBarsController controller, boolean currentlyActive,
+                                          Button insetBtn) {
+        String title = currentlyActive
+                ? "Убрать системный отступ?"
+                : "Включить системный отступ 120 px?";
+        String message = currentlyActive
+                ? "Будет восстановлен исходный @idmap в /data/resource-cache/ и выполнен перезапуск Android (~15–20 сек).\n\n"
+                + "Read-only разделы прошивки не изменяются. После перезапуска экран вернётся к штатному отступу 0 px."
+                : "В кэше /data/resource-cache/ будет сохранён бэкап и задана высота системного отступа 120 px, "
+                + "затем выполнится перезапуск Android (~15–20 сек).\n\n"
+                + "Read-only разделы прошивки не затрагиваются. После перезапуска включите кастомные бары вручную "
+                + "виджетом или на этой странице.";
+        String confirmLabel = currentlyActive ? "Откатить и перезапустить" : "Включить и перезапустить";
+        show(new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(message)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton(confirmLabel, (dialog, which) -> {
+                    insetBtn.setEnabled(false);
+                    Runnable onError = () -> insetBtn.setEnabled(true);
+                    if (currentlyActive) {
+                        controller.disableNavBarInset(onError);
+                    } else {
+                        controller.enableNavBarInset(SystemUiBarsController.NAV_INSET_HEIGHT_DP, onError);
+                    }
+                }));
     }
 
     private void chooseBarTarget(String title, String targetKey, String toggleKey, String resetLabel) {

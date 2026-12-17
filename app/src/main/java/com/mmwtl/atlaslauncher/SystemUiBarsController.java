@@ -1,9 +1,12 @@
 package com.mmwtl.atlaslauncher;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.Resources;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Base64;
 import android.util.Log;
 import android.widget.Toast;
 
@@ -34,6 +37,15 @@ final class SystemUiBarsController {
     static final String MARKER_MOUNT_FAIL = "ATLAS_MOUNT_FAIL";
     static final String MARKER_UMOUNT_OK = "ATLAS_UMOUNT_OK";
     static final String MARKER_UMOUNT_FAIL = "ATLAS_UMOUNT_FAIL";
+
+    static final String IDMAP_TARGET_PATH =
+            "/data/resource-cache/system@product@overlay@framework-res__auto_generated_rro_product.apk@idmap";
+    static final String IDMAP_BACKUP_PATH = "/data/local/tmp/orig_rro_product.idmap";
+    static final String IDMAP_STAGED_NAME = "atlas_nav_inset.idmap";
+    static final int NAV_INSET_HEIGHT_DP = 120;
+    static final String MARKER_IDMAP_MISSING = "ATLAS_IDMAP_MISSING";
+    static final String MARKER_IDMAP_OK = "ATLAS_IDMAP_OK";
+    static final String MARKER_IDMAP_RESTORED = "ATLAS_IDMAP_RESTORED";
 
     enum State {
         UNKNOWN,
@@ -183,6 +195,140 @@ final class SystemUiBarsController {
         showToast("Штатные бары OneOS восстановлены, SystemUI перезапускается");
     }
 
+    /** Returns the current system {@code navigation_bar_height} in physical pixels (0 when stock on OneOS). */
+    @SuppressLint({"DiscouragedApi", "InternalInsetResource"})
+    static int getSystemNavBarHeightPx() {
+        try {
+            Resources sys = Resources.getSystem();
+            int id = sys.getIdentifier("navigation_bar_height", "dimen", "android");
+            return id > 0 ? sys.getDimensionPixelSize(id) : 0;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    /**
+     * Patches the cached product RRO {@code @idmap} on RW {@code /data/resource-cache/} so Android
+     * reserves {@code heightDp} at the bottom of the screen, then restarts Android ({@code zygote}).
+     * Never touches read-only {@code /system}, {@code /product}, or {@code /vendor} partitions.
+     */
+    @SuppressLint({"DiscouragedApi", "InternalInsetResource"})
+    void enableNavBarInset(int heightDp, Runnable onErrorUi) {
+        if (busy) return;
+        busy = true;
+        Snapshot previous = snapshot;
+        publish(State.BUSY, "Применение отступа…");
+        worker.execute(() -> {
+            try {
+                Endpoint endpoint = findReachableEndpoint();
+                adb.ensureRoot(endpoint.host, endpoint.port, 8_000);
+                String b64Output = adb.exec(endpoint.host, endpoint.port, buildReadIdmapBase64Script(), 8_000);
+                if (b64Output.contains(MARKER_IDMAP_MISSING)) {
+                    throw new IOException("Файл @idmap не найден в /data/resource-cache/");
+                }
+                String cleaned = b64Output.replaceAll("\\s+", "");
+                if (cleaned.isEmpty()) {
+                    throw new IOException("Не удалось прочитать @idmap");
+                }
+                byte[] original;
+                try {
+                    original = Base64.decode(cleaned, Base64.DEFAULT);
+                } catch (IllegalArgumentException badBase64) {
+                    throw new IOException("Некорректные данные @idmap: " + firstLine(b64Output), badBase64);
+                }
+
+                Resources sys = Resources.getSystem();
+                int navHeightId = sys.getIdentifier("navigation_bar_height", "dimen", "android");
+                int navHeightLandId = sys.getIdentifier("navigation_bar_height_landscape", "dimen", "android");
+                if (navHeightId == 0) navHeightId = IdmapNavInsetPatcher.DEFAULT_NAV_BAR_HEIGHT_ID;
+                if (navHeightLandId == 0) navHeightLandId = IdmapNavInsetPatcher.DEFAULT_NAV_BAR_HEIGHT_LANDSCAPE_ID;
+
+                boolean alreadyPatched = IdmapNavInsetPatcher.readNavBarHeightDp(original, navHeightId) > 0;
+                byte[] patched = IdmapNavInsetPatcher.patchNavBarHeightDp(
+                        original, navHeightId, navHeightLandId, heightDp);
+
+                File staged = writeStagedFile(IDMAP_STAGED_NAME, patched);
+                String installOutput = adb.exec(endpoint.host, endpoint.port,
+                        buildInstallIdmapScript(staged.getAbsolutePath(), !alreadyPatched), 10_000);
+                Log.i(TAG, "Enable nav inset output: " + installOutput.trim());
+                if (!installOutput.contains(MARKER_IDMAP_OK)) {
+                    throw new IOException("Не удалось записать @idmap: " + firstLine(installOutput));
+                }
+                showToast("Системный отступ " + heightDp + " px записан, перезапуск Android…");
+                restartZygote(endpoint);
+            } catch (IOException error) {
+                Log.w(TAG, "Enable nav inset failed", error);
+                String reason = shortError(error);
+                publish(previous.state == State.BUSY ? State.ERROR : previous.state,
+                        previous.state == State.BUSY ? reason : previous.message);
+                showToast("Ошибка отступа: " + reason);
+                if (onErrorUi != null) main.post(onErrorUi);
+            } finally {
+                busy = false;
+            }
+        });
+    }
+
+    /**
+     * Restores the original product RRO {@code @idmap} from backup (or removes the cached file so
+     * {@code idmap2d} regenerates it from read-only {@code /system/product/overlay/}) and restarts Android.
+     */
+    void disableNavBarInset(Runnable onErrorUi) {
+        if (busy) return;
+        busy = true;
+        Snapshot previous = snapshot;
+        publish(State.BUSY, "Откат отступа…");
+        worker.execute(() -> {
+            try {
+                Endpoint endpoint = findReachableEndpoint();
+                adb.ensureRoot(endpoint.host, endpoint.port, 8_000);
+                String output = adb.exec(endpoint.host, endpoint.port, buildRestoreIdmapScript(), 10_000);
+                Log.i(TAG, "Disable nav inset output: " + output.trim());
+                if (!output.contains(MARKER_IDMAP_RESTORED)) {
+                    throw new IOException("Не удалось восстановить @idmap: " + firstLine(output));
+                }
+                showToast("Системный отступ убран, перезапуск Android…");
+                restartZygote(endpoint);
+            } catch (IOException error) {
+                Log.w(TAG, "Disable nav inset failed", error);
+                String reason = shortError(error);
+                publish(previous.state == State.BUSY ? State.ERROR : previous.state,
+                        previous.state == State.BUSY ? reason : previous.message);
+                showToast("Ошибка отката отступа: " + reason);
+                if (onErrorUi != null) main.post(onErrorUi);
+            } finally {
+                busy = false;
+            }
+        });
+    }
+
+    private void restartZygote(Endpoint endpoint) {
+        try {
+            adb.exec(endpoint.host, endpoint.port, "setprop ctl.restart zygote", 3_000);
+        } catch (IOException ignored) {
+            // Expected: zygote restart tears down adbd immediately.
+        } finally {
+            adb.close();
+        }
+    }
+
+    private File writeStagedFile(String name, byte[] data) throws IOException {
+        File outFile = new File(appContext.getNoBackupFilesDir(), name);
+        File tmpFile = new File(appContext.getNoBackupFilesDir(), name + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmpFile)) {
+            out.write(data);
+        }
+        if (outFile.exists() && !outFile.delete()) {
+            Log.w(TAG, "Could not delete previous staged file: " + name);
+        }
+        if (!tmpFile.renameTo(outFile)) {
+            //noinspection ResultOfMethodCallIgnored
+            tmpFile.delete();
+            throw new IOException("Не удалось подготовить файл " + name);
+        }
+        return outFile;
+    }
+
     private File extractPluginApk() throws IOException {
         File outFile = new File(appContext.getNoBackupFilesDir(), PLUGIN_ASSET_NAME);
         File tmpFile = new File(appContext.getNoBackupFilesDir(), PLUGIN_ASSET_NAME + ".tmp");
@@ -317,6 +463,48 @@ final class SystemUiBarsController {
                 + "echo " + MARKER_UMOUNT_FAIL + "; exit 1; "
                 + "else echo " + MARKER_UMOUNT_OK + "; "
                 + restartCmd + "; fi";
+    }
+
+    static String buildReadIdmapBase64Script() {
+        return "T=" + shellQuote(IDMAP_TARGET_PATH) + "; "
+                + "if [ ! -f \"$T\" ]; then echo " + MARKER_IDMAP_MISSING + "; exit 0; fi; "
+                + "base64 \"$T\" | tr -d '\\r\\n'";
+    }
+
+    static String buildInstallIdmapScript(String stagedIdmapPath, boolean createBackupIfMissing) {
+        String backupSnippet = createBackupIfMissing
+                ? "[ -f \"$B\" ] || cp \"$T\" \"$B\"; "
+                : "";
+        return "set -e; "
+                + "SRC=" + shellQuote(stagedIdmapPath) + "; "
+                + "T=" + shellQuote(IDMAP_TARGET_PATH) + "; "
+                + "B=" + shellQuote(IDMAP_BACKUP_PATH) + "; "
+                + "TMP=\"${T}.atlas_tmp\"; "
+                + "[ -f \"$T\" ]; "
+                + backupSnippet
+                + "cp \"$SRC\" \"$TMP\"; "
+                + "chmod 644 \"$TMP\"; "
+                + "chown 0:0 \"$TMP\" 2>/dev/null || chown root:root \"$TMP\" 2>/dev/null || true; "
+                + "restorecon \"$TMP\" 2>/dev/null || chcon u:object_r:resourcecache_data_file:s0 \"$TMP\" 2>/dev/null || true; "
+                + "mv -f \"$TMP\" \"$T\"; "
+                + "sync; "
+                + "echo " + MARKER_IDMAP_OK;
+    }
+
+    static String buildRestoreIdmapScript() {
+        return "set -e; "
+                + "T=" + shellQuote(IDMAP_TARGET_PATH) + "; "
+                + "B=" + shellQuote(IDMAP_BACKUP_PATH) + "; "
+                + "TMP=\"${T}.atlas_tmp\"; "
+                + "if [ -f \"$B\" ]; then "
+                + "cp \"$B\" \"$TMP\"; "
+                + "chmod 644 \"$TMP\"; "
+                + "chown 0:0 \"$TMP\" 2>/dev/null || chown root:root \"$TMP\" 2>/dev/null || true; "
+                + "restorecon \"$TMP\" 2>/dev/null || chcon u:object_r:resourcecache_data_file:s0 \"$TMP\" 2>/dev/null || true; "
+                + "mv -f \"$TMP\" \"$T\"; "
+                + "else rm -f \"$T\"; fi; "
+                + "sync; "
+                + "echo " + MARKER_IDMAP_RESTORED;
     }
 
     private static String buildRestartSystemUiSnippet() {
