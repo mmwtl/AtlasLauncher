@@ -287,6 +287,11 @@ public final class ThemeProvider extends ContentProvider {
         if (context == null) {
             return null;
         }
+        if (uri != null && SystemUiBarsConfig.BARS_PATH.equals(uri.getLastPathSegment())) {
+            MatrixCursor barsCursor = SystemUiBarsConfig.toCursor(context);
+            barsCursor.setNotificationUri(context.getContentResolver(), Uri.parse(SystemUiBarsConfig.BARS_URI_STRING));
+            return barsCursor;
+        }
         Boolean forceNight = uri != null ? parseModeTarget(uri.getLastPathSegment()) : null;
         Snapshot snap = snapshot(context, forceNight);
         MatrixCursor cursor = new MatrixCursor(COLUMNS, 1);
@@ -297,12 +302,15 @@ public final class ThemeProvider extends ContentProvider {
 
     @Override
     public Bundle call(String method, String arg, Bundle extras) {
-        if (!METHOD_GET_THEME.equals(method)) {
-            return super.call(method, arg, extras);
-        }
         Context context = getContext();
         if (context == null) {
             return null;
+        }
+        if (SystemUiBarsConfig.METHOD_GET_BARS_CONFIG.equals(method)) {
+            return SystemUiBarsConfig.toBundle(context);
+        }
+        if (!METHOD_GET_THEME.equals(method)) {
+            return super.call(method, arg, extras);
         }
         return snapshot(context, parseModeTarget(arg)).toBundle("");
     }

@@ -86,6 +86,7 @@ public final class SettingsActivity extends ScaledActivity {
     static final int PAGE_ENGINE_HOURS = 8;
     private static final int PAGE_SHORTCUT = 9;
     static final int PAGE_FUEL = 10;
+    static final int PAGE_SYSTEM_UI_BARS = 11;
     // Swatches of the text widget's colors; any other color is entered as hex.
     private static final int[] TEXT_COLORS = {Color.BLACK, Color.WHITE, 0xFF9AA0A6, 0xFFE53935, 0xFFFB8C00,
             0xFFFDD835, 0xFF43A047, 0xFF1E88E5, 0xFF8E24AA};
@@ -227,6 +228,7 @@ public final class SettingsActivity extends ScaledActivity {
         else if (page == PAGE_INFO) buildInfoPage(content);
         else if (page == PAGE_ENGINE_HOURS) buildEngineHoursPage(content);
         else if (page == PAGE_FUEL) buildFuelPage(content);
+        else if (page == PAGE_SYSTEM_UI_BARS) buildSystemUiBarsPage(content);
         else if (page == PAGE_SHORTCUT) buildShortcutPage(content);
         else if (page == PAGE_THEME_EDITOR) {
             themeDraft = ThemeEditor.build(this, content,
@@ -290,6 +292,7 @@ public final class SettingsActivity extends ScaledActivity {
                 : page == PAGE_INFO ? R.string.settings_info
                 : page == PAGE_ENGINE_HOURS ? R.string.settings_engine_hours
                 : page == PAGE_FUEL ? R.string.settings_fuel
+                : page == PAGE_SYSTEM_UI_BARS ? R.string.settings_system_ui_bars
                 : page == PAGE_SHORTCUT ? R.string.settings_shortcut
                 : page == PAGE_THEME_EDITOR ? R.string.settings_theme_editor : R.string.app_name;
         titleRow.addView(Ui.heading(this, title, 24));
@@ -903,6 +906,11 @@ public final class SettingsActivity extends ScaledActivity {
         adbBody.addView(hint("Используется для живых показателей (обороты, ступень передачи). "
                 + "Для одних моточасов всегда используется шаг 30 секунд."));
         syncAdbVisibility.run();
+
+        LinearLayout bars = card(page, "Бары OneOS",
+                "Настройка элементов кастомного верхнего и нижнего баров SystemUI. Изменения применяются сразу.");
+        action(bars, "Элементы верхнего и нижнего баров  →", () ->
+                open(this, PAGE_SYSTEM_UI_BARS));
 
         LinearLayout redirect = card(page, "Панель климата",
                 "«Домой» возвращает на AtlasLauncher, если он выбран домашним экраном. «Все приложения» выполняет "
@@ -2065,6 +2073,44 @@ public final class SettingsActivity extends ScaledActivity {
         };
         fuelBtn.setOnClickListener(v -> editFuelFormula(refreshFormula));
         refreshFormula.run();
+    }
+
+    private void buildSystemUiBarsPage(LinearLayout content) {
+        Runnable notify = () -> SystemUiBarsConfig.notifyChanged(this);
+
+        LinearLayout topCard = card(content, "Верхний бар (строка состояния)",
+                "Выберите элементы, которые будут отображаться в верхней строке состояния.");
+        toggle(topCard, "Часы", SystemUiBarsConfig.TOP_CLOCK, true, notify);
+        toggle(topCard, "Дата", SystemUiBarsConfig.TOP_DATE, true, notify);
+        toggle(topCard, "Текущее приложение", SystemUiBarsConfig.TOP_APP_CHIP, true, notify);
+        toggle(topCard, "Громкость", SystemUiBarsConfig.TOP_VOLUME, true, notify);
+        toggle(topCard, "Wi-Fi", SystemUiBarsConfig.TOP_WIFI, true, notify);
+        toggle(topCard, "Bluetooth", SystemUiBarsConfig.TOP_BLUETOOTH, true, notify);
+        toggle(topCard, "Сеть (4G / LAN / Офлайн)", SystemUiBarsConfig.TOP_NETWORK, true, notify);
+        toggle(topCard, "Настройки", SystemUiBarsConfig.TOP_SETTINGS, true, notify);
+
+        LinearLayout bottomCard = card(content, "Нижний бар (навигация и климат)",
+                "Выберите элементы нижней панели. Повторное нажатие на «Климат» или температуру закрывает панель климата.");
+        toggle(bottomCard, "Назад", SystemUiBarsConfig.BOTTOM_BACK, true, notify);
+        toggle(bottomCard, "Домой", SystemUiBarsConfig.BOTTOM_HOME, true, notify);
+        toggle(bottomCard, "Недавние", SystemUiBarsConfig.BOTTOM_RECENTS, true, notify);
+        toggle(bottomCard, "Все приложения", SystemUiBarsConfig.BOTTOM_ALL_APPS, true, notify);
+        toggle(bottomCard, "Температура водителя", SystemUiBarsConfig.BOTTOM_TEMP_LEFT, true, notify);
+        toggle(bottomCard, "Климат", SystemUiBarsConfig.BOTTOM_CLIMATE, true, notify);
+        toggle(bottomCard, "Температура пассажира", SystemUiBarsConfig.BOTTOM_TEMP_RIGHT, true, notify);
+        toggle(bottomCard, "Громкость", SystemUiBarsConfig.BOTTOM_VOLUME, true, notify);
+
+        LinearLayout actionsCard = card(content, "Сброс",
+                "Вернуть отображение всех элементов на верхнем и нижнем барах.");
+        action(actionsCard, "Включить все элементы", () -> {
+            SharedPreferences.Editor editor = prefs.edit();
+            for (String key : SystemUiBarsConfig.ALL_KEYS) {
+                editor.putBoolean(key, true);
+            }
+            editor.apply();
+            SystemUiBarsConfig.notifyChanged(this);
+            recreate();
+        });
     }
 
     private void editFuelFormula(Runnable onSaved) {

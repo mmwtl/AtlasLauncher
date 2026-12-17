@@ -54,12 +54,15 @@ final class NavBarController {
             | WindowManager.LayoutParams.FLAG_SPLIT_TOUCH;
     private static final String ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION";
     private static final String ACTION_STREAM_MUTE_CHANGED = "android.media.STREAM_MUTE_CHANGED_ACTION";
+    private static final long TEMP_REFRESH_INTERVAL_MS = 5_000L;
 
     private final Context safeContext;
     private final WindowManager windowManager;
+    private final HvacControl hvacControl;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private View navWindowRoot;
+    private ViewGroup embeddedNavHost;
     private View diagOverlayView;
 
     private boolean preferTypeNavBar = true;
@@ -71,19 +74,45 @@ final class NavBarController {
     private boolean forceVisible = false;
     private boolean lightStyle = false;
     private WindowState lastWindowState = new WindowState(0, 0, "", "", 0);
+    private BarConfig config = BarConfig.DEFAULT;
 
-    // References to live-themed elements in the attached bar
+    // References to live-themed and configurable elements in the attached bar
     private View barBackgroundView;
     private View topDividerView;
     private final List<BarIcons.IconDrawable> themedIcons = new ArrayList<>();
+    private final List<TextView> themedTexts = new ArrayList<>();
     private final List<View> verticalDividers = new ArrayList<>();
     private final List<View> rippleButtons = new ArrayList<>();
+    private View btnBack;
+    private View btnHome;
+    private View btnRecents;
+    private View btnAllApps;
+    private View dividerNavToClimate;
+    private View tempLeftGroup;
+    private View btnClimate;
+    private View tempRightGroup;
+    private View dividerClimateToVol;
+    private View volGroupView;
+    private TextView tempLeftView;
+    private TextView tempRightView;
     private TextView volLevelView;
     private ImageView muteIconView;
     private BarIcons.IconDrawable volSpeakerIcon;
     private BarIcons.IconDrawable volMuteIcon;
     private boolean volumeReceiverRegistered;
     private boolean volumeObserverRegistered;
+
+    private final Runnable tempRefreshTask = new Runnable() {
+        @Override
+        public void run() {
+            if (navWindowRoot != null && (config.bottomTempLeft || config.bottomTempRight)) {
+                hvacControl.refreshAsync();
+            }
+            if (navWindowRoot != null) {
+                handler.postDelayed(this, TEMP_REFRESH_INTERVAL_MS);
+            }
+        }
+    };
 
     private final ContentObserver volumeObserver = new ContentObserver(handler) {
         @Override
@@ -106,6 +135,8 @@ final class NavBarController {
         this.windowManager = this.safeContext != null
                 ? (WindowManager) this.safeContext.getSystemService(Context.WINDOW_SERVICE)
                 : null;
+        this.hvacControl = new HvacControl(this.safeContext);
+        this.hvacControl.setListener(this::updateTemperatureViews);
     }
 
     private static Context createDefaultDisplayContext(Context base) {
@@ -134,11 +165,30 @@ final class NavBarController {
 
         navBarHeightResPx = SystemActions.getNavigationBarHeightPx();
         actualBarHeightPx = computeBarHeightPx(navBarHeightResPx);
-
-        int[] candidates = preferTypeNavBar
-                ? new int[]{TYPE_NAVIGATION_BAR, TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
-                : new int[]{TYPE_OEM_DOCK, TYPE_NAVIGATION_BAR, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY};
         fallbackReason = "none";
+
+        // When the system has a non-zero navigation_bar_height (e.g. via bind-mounted @idmap),
+        // embed our bar into SystemUI's existing NavigationBar0 (type=2019) so DisplayPolicy
+        // provides true ITYPE_NAVIGATION_BAR insets without crashing NavigationBarController.
+        if (preferTypeNavBar && navBarHeightResPx > 0) {
+            View embedded = tryAttachIntoSystemNavBar();
+            if (embedded != null) {
+                activeWindowType = TYPE_NAVIGATION_BAR;
+                navWindowRoot = embedded;
+                registerVolumeReceiver();
+                startTempRefresh();
+                applyWindowState(lastWindowState);
+                logDiagnostics("NavBar embedded in NavigationBar0");
+                return;
+            }
+        }
+
+        int[] candidates = (preferTypeNavBar && navBarHeightResPx > 0)
+                ? new int[]{TYPE_NAVIGATION_BAR, TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
+                : new int[]{TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY};
+        if (preferTypeNavBar && navBarHeightResPx <= 0) {
+            fallbackReason = "navigation_bar_height=0px -> OEM 2059";
+        }
         View attachedView = null;
         int attachedType = 0;
         for (int candidateType : candidates) {
@@ -159,13 +209,14 @@ final class NavBarController {
         }
         if (attachedView == null) {
             activeWindowType = 0;
-            Log.e(SystemActions.TAG, "Failed to attach NavBar (2019, 2059, 2038). Last: " + fallbackReason);
+            Log.e(SystemActions.TAG, "Failed to attach NavBar. Last: " + fallbackReason);
             return;
         }
         activeWindowType = attachedType;
         navWindowRoot = attachedView;
 
         registerVolumeReceiver();
+        startTempRefresh();
         applyWindowState(lastWindowState);
         logDiagnostics("NavBar attached");
     }
@@ -182,10 +233,18 @@ final class NavBarController {
     }
 
     private void detachNavBar() {
+        handler.removeCallbacks(tempRefreshTask);
         unregisterVolumeReceiver();
         View old = navWindowRoot;
+        ViewGroup host = embeddedNavHost;
         navWindowRoot = null;
-        if (old != null && windowManager != null) {
+        embeddedNavHost = null;
+        if (host != null && old != null) {
+            try {
+                host.removeView(old);
+            } catch (Throwable ignored) {
+            }
+        } else if (old != null && windowManager != null) {
             try {
                 windowManager.removeViewImmediate(old);
             } catch (Throwable t) {
@@ -196,12 +255,92 @@ final class NavBarController {
             }
         }
         themedIcons.clear();
+        themedTexts.clear();
         verticalDividers.clear();
         rippleButtons.clear();
         barBackgroundView = null;
         topDividerView = null;
+        btnBack = null;
+        btnHome = null;
+        btnRecents = null;
+        btnAllApps = null;
+        dividerNavToClimate = null;
+        tempLeftGroup = null;
+        btnClimate = null;
+        tempRightGroup = null;
+        dividerClimateToVol = null;
+        volGroupView = null;
+        tempLeftView = null;
+        tempRightView = null;
         volLevelView = null;
         muteIconView = null;
+    }
+
+    /**
+     * Locates SystemUI's existing {@code NavigationBar0} ({@code TYPE_NAVIGATION_BAR}) in
+     * {@code WindowManagerGlobal} and embeds our bar inside it so {@code DisplayPolicy} emits real
+     * {@code ITYPE_NAVIGATION_BAR} insets for apps.
+     */
+    @SuppressWarnings("unchecked")
+    private View tryAttachIntoSystemNavBar() {
+        try {
+            Class<?> wmgClass = Class.forName("android.view.WindowManagerGlobal");
+            Object wmg = wmgClass.getMethod("getInstance").invoke(null);
+            java.lang.reflect.Field viewsField = wmgClass.getDeclaredField("mViews");
+            java.lang.reflect.Field paramsField = wmgClass.getDeclaredField("mParams");
+            viewsField.setAccessible(true);
+            paramsField.setAccessible(true);
+            List<View> views = (List<View>) viewsField.get(wmg);
+            List<WindowManager.LayoutParams> params = (List<WindowManager.LayoutParams>) paramsField.get(wmg);
+            if (views == null || params == null) return null;
+
+            int count = Math.min(views.size(), params.size());
+            for (int i = 0; i < count; i++) {
+                View candidate = views.get(i);
+                WindowManager.LayoutParams lp = params.get(i);
+                if (candidate == null || lp == null || lp.type != TYPE_NAVIGATION_BAR) continue;
+                CharSequence title = lp.getTitle();
+                String titleStr = title == null ? "" : title.toString();
+                Display disp = candidate.getDisplay();
+                int displayId = disp != null ? disp.getDisplayId() : -1;
+                if (displayId != Display.DEFAULT_DISPLAY && !"NavigationBar0".equals(titleStr)) {
+                    continue;
+                }
+                if (!(candidate instanceof ViewGroup)) continue;
+                ViewGroup host = (ViewGroup) candidate;
+                // Remove any prior Atlas bar and hide stock children.
+                for (int c = host.getChildCount() - 1; c >= 0; c--) {
+                    View child = host.getChildAt(c);
+                    if ("atlas_custom_navbar".equals(child.getTag())) {
+                        host.removeViewAt(c);
+                    } else {
+                        child.setVisibility(View.GONE);
+                    }
+                }
+                View bar = buildNavBarView(safeContext, true);
+                bar.setTag("atlas_custom_navbar");
+                host.addView(bar, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                host.setVisibility(View.VISIBLE);
+                host.setAlpha(1f);
+                if (lp.height != actualBarHeightPx) {
+                    lp.height = actualBarHeightPx;
+                    try {
+                        windowManager.updateViewLayout(host, lp);
+                    } catch (Throwable updateErr) {
+                        Log.e(SystemActions.TAG, "updateViewLayout on NavigationBar0 failed", updateErr);
+                    }
+                }
+                embeddedNavHost = host;
+                fallbackReason = "embedded in " + titleStr + " (display=" + displayId + ")";
+                return bar;
+            }
+            fallbackReason = "NavigationBar0 not found in WindowManagerGlobal (views=" + count + ")";
+        } catch (Throwable t) {
+            fallbackReason = "embed NavigationBar0 failed: " + t.getClass().getSimpleName() + ": " + t.getMessage();
+            Log.e(SystemActions.TAG, "tryAttachIntoSystemNavBar failed", t);
+        }
+        return null;
     }
 
     private boolean tryAddNavWindow(View view, int windowType) {
@@ -248,17 +387,32 @@ final class NavBarController {
         return dp(120);
     }
 
+    void applyConfig(BarConfig newConfig) {
+        this.config = newConfig != null ? newConfig : BarConfig.DEFAULT;
+        applyElementVisibility();
+        if (navWindowRoot != null && (config.bottomTempLeft || config.bottomTempRight)) {
+            hvacControl.refreshAsync();
+        }
+    }
+
     void applyWindowState(WindowState state) {
         if (state == null) return;
+        boolean leftHvac = SystemActions.HVAC_PACKAGE.equals(lastWindowState.packageName)
+                && !SystemActions.HVAC_PACKAGE.equals(state.packageName);
         lastWindowState = state;
         boolean light = state.isNavLightStyle(safeContext);
         applyTheme(light);
 
+        if (leftHvac && navWindowRoot != null && (config.bottomTempLeft || config.bottomTempRight)) {
+            hvacControl.refreshAsync();
+        }
+
         if (navWindowRoot != null) {
             boolean shouldHide = !forceVisible && state.isNavBarHidden();
             int targetVis = shouldHide ? View.GONE : View.VISIBLE;
-            if (navWindowRoot.getVisibility() != targetVis) {
-                navWindowRoot.setVisibility(targetVis);
+            View targetView = embeddedNavHost != null ? embeddedNavHost : navWindowRoot;
+            if (targetView.getVisibility() != targetVis) {
+                targetView.setVisibility(targetVis);
                 Log.i(SystemActions.TAG, "NavBar visibility -> " + (shouldHide ? "GONE" : "VISIBLE")
                         + " (" + state.summary() + ")");
             }
@@ -285,53 +439,68 @@ final class NavBarController {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(24), dp(8), dp(24), dp(8));
+        row.setPadding(dp(16), dp(6), dp(16), dp(6));
         root.addView(row, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         if (bindLiveRefs) {
             themedIcons.clear();
+            themedTexts.clear();
             verticalDividers.clear();
             rippleButtons.clear();
             barBackgroundView = root;
             topDividerView = topDivider;
         }
 
-        // Primary navigation buttons: Back, Home, Recents, All Apps
-        addNavButton(context, row, BarIcons.Kind.BACK, "Назад", 1f, bindLiveRefs,
+        // Primary navigation buttons: Back, Home, Recents, All Apps (48dp icons)
+        View back = addNavButton(context, row, BarIcons.Kind.BACK, "Назад", 0.85f, 48, bindLiveRefs,
                 v -> SystemActions.pressBack(), null);
-        addNavButton(context, row, BarIcons.Kind.HOME, "Домой", 1f, bindLiveRefs,
+        View home = addNavButton(context, row, BarIcons.Kind.HOME, "Домой", 0.85f, 48, bindLiveRefs,
                 v -> SystemActions.goHome(safeContext),
                 v -> {
                     showDiagnostics();
                     return true;
                 });
-        addNavButton(context, row, BarIcons.Kind.RECENTS, "Недавние", 1f, bindLiveRefs,
+        View recents = addNavButton(context, row, BarIcons.Kind.RECENTS, "Недавние", 0.85f, 48, bindLiveRefs,
                 v -> SystemActions.toggleRecents(), null);
-        addNavButton(context, row, BarIcons.Kind.ALL_APPS, "Приложения", 1f, bindLiveRefs,
+        View allApps = addNavButton(context, row, BarIcons.Kind.ALL_APPS, "Приложения", 0.85f, 48, bindLiveRefs,
                 v -> SystemActions.openAllApps(safeContext), null);
 
-        addDivider(context, row, bindLiveRefs);
+        View div1 = addDivider(context, row, bindLiveRefs);
 
-        // Quick Climate button
-        addNavButton(context, row, BarIcons.Kind.CLIMATE, "Климат", 0.9f, bindLiveRefs,
-                v -> SystemActions.openClimate(safeContext), null);
+        // Climate cluster: [Driver Temp] [Climate toggle] [Passenger Temp]
+        TextView[] leftTempHolder = new TextView[1];
+        LinearLayout leftTemp = buildTempGroup(context, HvacControl.AREA_DRIVER, "Температура водителя",
+                leftTempHolder, bindLiveRefs);
+        row.addView(leftTemp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.2f));
 
-        addDivider(context, row, bindLiveRefs);
+        View climate = addNavButton(context, row, BarIcons.Kind.CLIMATE, "Климат", 0.85f, 48, bindLiveRefs,
+                v -> SystemActions.toggleClimate(safeContext, lastWindowState),
+                v -> {
+                    showDiagnostics();
+                    return true;
+                });
 
-        // Volume group: [-] [Mute / %] [+]
+        TextView[] rightTempHolder = new TextView[1];
+        LinearLayout rightTemp = buildTempGroup(context, HvacControl.AREA_PASSENGER, "Температура пассажира",
+                rightTempHolder, bindLiveRefs);
+        row.addView(rightTemp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.2f));
+
+        View div2 = addDivider(context, row, bindLiveRefs);
+
+        // Volume group: [-] [Mute / Level] [+]
         LinearLayout volGroup = new LinearLayout(context);
         volGroup.setOrientation(LinearLayout.HORIZONTAL);
         volGroup.setGravity(Gravity.CENTER);
-        row.addView(volGroup, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.85f));
+        row.addView(volGroup, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.4f));
 
-        addNavButton(context, volGroup, BarIcons.Kind.VOL_DOWN, "Тише", 1f, bindLiveRefs,
+        addNavButton(context, volGroup, BarIcons.Kind.VOL_DOWN, "Тише", 0.65f, 40, bindLiveRefs,
                 v -> {
                     SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_LOWER);
                     handler.postDelayed(this::refreshVolumeDisplay, 120);
                 }, null);
 
-        // Central mute + percentage button (long-press -> Diagnostics)
+        // Central mute + level button (long-press -> Diagnostics)
         LinearLayout muteBtn = new LinearLayout(context);
         muteBtn.setOrientation(LinearLayout.HORIZONTAL);
         muteBtn.setGravity(Gravity.CENTER);
@@ -349,10 +518,10 @@ final class NavBarController {
         BarIcons.IconDrawable mute = BarIcons.of(BarIcons.Kind.VOLUME_MUTE, Color.WHITE);
         ImageView muteImg = new ImageView(context);
         muteImg.setImageDrawable(speaker);
-        muteBtn.addView(muteImg, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        muteBtn.addView(muteImg, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
         TextView levelTxt = new TextView(context);
-        levelTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        levelTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         levelTxt.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         levelTxt.setIncludeFontPadding(false);
         levelTxt.setSingleLine(true);
@@ -361,33 +530,122 @@ final class NavBarController {
         lvlLp.leftMargin = dp(8);
         muteBtn.addView(levelTxt, lvlLp);
 
-        volGroup.addView(muteBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.35f));
+        volGroup.addView(muteBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.15f));
 
-        if (bindLiveRefs) {
-            volSpeakerIcon = speaker;
-            volMuteIcon = mute;
-            themedIcons.add(speaker);
-            themedIcons.add(mute);
-            muteIconView = muteImg;
-            volLevelView = levelTxt;
-            rippleButtons.add(muteBtn);
-        }
-
-        addNavButton(context, volGroup, BarIcons.Kind.VOL_UP, "Громче", 1f, bindLiveRefs,
+        addNavButton(context, volGroup, BarIcons.Kind.VOL_UP, "Громче", 0.65f, 40, bindLiveRefs,
                 v -> {
                     SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_RAISE);
                     handler.postDelayed(this::refreshVolumeDisplay, 120);
                 }, null);
 
         if (bindLiveRefs) {
+            btnBack = back;
+            btnHome = home;
+            btnRecents = recents;
+            btnAllApps = allApps;
+            dividerNavToClimate = div1;
+            tempLeftGroup = leftTemp;
+            btnClimate = climate;
+            tempRightGroup = rightTemp;
+            dividerClimateToVol = div2;
+            volGroupView = volGroup;
+            tempLeftView = leftTempHolder[0];
+            tempRightView = rightTempHolder[0];
+            volSpeakerIcon = speaker;
+            volMuteIcon = mute;
+            themedIcons.add(speaker);
+            themedIcons.add(mute);
+            themedTexts.add(levelTxt);
+            muteIconView = muteImg;
+            volLevelView = levelTxt;
+            rippleButtons.add(muteBtn);
+
+            applyElementVisibility();
             applyTheme(lightStyle);
             refreshVolumeDisplay();
+            updateTemperatureViews(hvacControl.getDriverTemp(), hvacControl.getPassengerTemp());
         }
         return root;
     }
 
-    private void addNavButton(Context context, LinearLayout parent, BarIcons.Kind iconKind,
-                              String contentDesc, float weight, boolean bindLiveRefs,
+    private LinearLayout buildTempGroup(Context context, int area, String labelDesc,
+                                        TextView[] valueOut, boolean bindLiveRefs) {
+        LinearLayout group = new LinearLayout(context);
+        group.setOrientation(LinearLayout.HORIZONTAL);
+        group.setGravity(Gravity.CENTER);
+
+        addNavButton(context, group, BarIcons.Kind.VOL_DOWN, labelDesc + " меньше", 0.65f, 38, bindLiveRefs,
+                v -> hvacControl.stepTemperature(area, -HvacControl.TEMP_STEP), null);
+
+        FrameLayout valBtn = new FrameLayout(context);
+        valBtn.setContentDescription(labelDesc);
+        valBtn.setOnClickListener(v -> SystemActions.toggleClimate(safeContext, lastWindowState));
+
+        TextView value = new TextView(context);
+        value.setText("--°");
+        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        value.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        value.setIncludeFontPadding(false);
+        value.setSingleLine(true);
+        value.setGravity(Gravity.CENTER);
+        valBtn.addView(value, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        group.addView(valBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f));
+
+        addNavButton(context, group, BarIcons.Kind.VOL_UP, labelDesc + " больше", 0.65f, 38, bindLiveRefs,
+                v -> hvacControl.stepTemperature(area, HvacControl.TEMP_STEP), null);
+
+        valueOut[0] = value;
+        if (bindLiveRefs) {
+            themedTexts.add(value);
+            rippleButtons.add(valBtn);
+        }
+        return group;
+    }
+
+    private void applyElementVisibility() {
+        setVisible(btnBack, config.bottomBack);
+        setVisible(btnHome, config.bottomHome);
+        setVisible(btnRecents, config.bottomRecents);
+        setVisible(btnAllApps, config.bottomAllApps);
+        setVisible(tempLeftGroup, config.bottomTempLeft);
+        setVisible(btnClimate, config.bottomClimate);
+        setVisible(tempRightGroup, config.bottomTempRight);
+        setVisible(volGroupView, config.bottomVolume);
+
+        boolean hasNav = config.bottomBack || config.bottomHome || config.bottomRecents || config.bottomAllApps;
+        boolean hasClimate = config.bottomTempLeft || config.bottomClimate || config.bottomTempRight;
+        boolean hasVol = config.bottomVolume;
+
+        setVisible(dividerNavToClimate, hasNav && (hasClimate || hasVol));
+        setVisible(dividerClimateToVol, hasClimate && hasVol);
+    }
+
+    private static void setVisible(View view, boolean visible) {
+        if (view != null) {
+            view.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void startTempRefresh() {
+        handler.removeCallbacks(tempRefreshTask);
+        if (config.bottomTempLeft || config.bottomTempRight) {
+            hvacControl.refreshAsync();
+        }
+        handler.postDelayed(tempRefreshTask, TEMP_REFRESH_INTERVAL_MS);
+    }
+
+    private void updateTemperatureViews(float driverTemp, float passengerTemp) {
+        if (tempLeftView != null) {
+            tempLeftView.setText(HvacControl.formatTemp(driverTemp));
+        }
+        if (tempRightView != null) {
+            tempRightView.setText(HvacControl.formatTemp(passengerTemp));
+        }
+    }
+
+    private View addNavButton(Context context, LinearLayout parent, BarIcons.Kind iconKind,
+                              String contentDesc, float weight, int iconDp, boolean bindLiveRefs,
                               View.OnClickListener onClick, View.OnLongClickListener onLongClick) {
         FrameLayout btn = new FrameLayout(context);
         btn.setContentDescription(contentDesc);
@@ -397,26 +655,28 @@ final class NavBarController {
         BarIcons.IconDrawable icon = BarIcons.of(iconKind, Color.WHITE);
         ImageView img = new ImageView(context);
         img.setImageDrawable(icon);
-        btn.addView(img, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+        btn.addView(img, new FrameLayout.LayoutParams(dp(iconDp), dp(iconDp), Gravity.CENTER));
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight);
-        lp.leftMargin = dp(4);
-        lp.rightMargin = dp(4);
+        lp.leftMargin = dp(2);
+        lp.rightMargin = dp(2);
         parent.addView(btn, lp);
 
         if (bindLiveRefs) {
             themedIcons.add(icon);
             rippleButtons.add(btn);
         }
+        return btn;
     }
 
-    private void addDivider(Context context, LinearLayout parent, boolean bindLiveRefs) {
+    private View addDivider(Context context, LinearLayout parent, boolean bindLiveRefs) {
         View divider = new View(context);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(44));
-        lp.leftMargin = dp(10);
-        lp.rightMargin = dp(10);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(50));
+        lp.leftMargin = dp(6);
+        lp.rightMargin = dp(6);
         parent.addView(divider, lp);
         if (bindLiveRefs) verticalDividers.add(divider);
+        return divider;
     }
 
     private void applyTheme(boolean light) {
@@ -429,8 +689,8 @@ final class NavBarController {
         if (barBackgroundView != null) barBackgroundView.setBackgroundColor(bgColor);
         if (topDividerView != null) topDividerView.setBackgroundColor(dividerColor);
         for (BarIcons.IconDrawable icon : themedIcons) icon.setIconColor(fgColor);
+        for (TextView tv : themedTexts) tv.setTextColor(fgColor);
         for (View d : verticalDividers) d.setBackgroundColor(dividerColor);
-        if (volLevelView != null) volLevelView.setTextColor(fgColor);
         for (View btn : rippleButtons) btn.setBackground(createButtonRipple(rippleColor));
     }
 

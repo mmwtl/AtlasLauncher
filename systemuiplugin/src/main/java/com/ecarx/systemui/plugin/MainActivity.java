@@ -1,7 +1,13 @@
 package com.ecarx.systemui.plugin;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.database.ContentObserver;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,6 +25,10 @@ public class MainActivity extends Activity {
     private static StatusBarView statusBarView;
     private static NavBarController navBarController;
     private static WindowState lastWindowState = new WindowState(0, 0, "", "", 0);
+    private static BarConfig lastConfig = BarConfig.DEFAULT;
+    private static Context observedHostCtx;
+    private static ContentObserver configObserver;
+    private static BroadcastReceiver configReceiver;
 
     public static View createSystemUIWidget(Context context, Bundle bundle) {
         try {
@@ -30,11 +40,14 @@ public class MainActivity extends Activity {
                 return null;
             }
             Context hostCtx = SystemActions.getHostContext(context);
+            lastConfig = BarConfig.load(hostCtx);
+            registerConfigListeners(hostCtx);
 
             if (navBarController != null) {
                 navBarController.detachAll();
             }
             NavBarController controller = new NavBarController(hostCtx);
+            controller.applyConfig(lastConfig);
             navBarController = controller;
 
             StatusBarView bar = new StatusBarView(hostCtx, () -> runOnMain(() -> {
@@ -42,12 +55,14 @@ public class MainActivity extends Activity {
                 if (current != null) current.showDiagnostics();
             }));
             statusBarView = bar;
+            bar.applyConfig(lastConfig);
             bar.applyWindowState(lastWindowState);
 
             runOnMain(() -> {
                 try {
                     if (navBarController == controller) {
                         controller.attachOrRecreate();
+                        controller.applyConfig(lastConfig);
                         controller.applyWindowState(lastWindowState);
                     }
                 } catch (Throwable t) {
@@ -59,6 +74,71 @@ public class MainActivity extends Activity {
             Log.e(SystemActions.TAG, "createSystemUIWidget failed", t);
             return context != null ? new View(context) : null;
         }
+    }
+
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private static void registerConfigListeners(Context hostCtx) {
+        if (hostCtx == null) return;
+        if (observedHostCtx != null) {
+            try {
+                if (configObserver != null) {
+                    observedHostCtx.getContentResolver().unregisterContentObserver(configObserver);
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (configReceiver != null) {
+                    observedHostCtx.unregisterReceiver(configReceiver);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        observedHostCtx = hostCtx;
+        configObserver = new ContentObserver(MAIN) {
+            @Override
+            public void onChange(boolean selfChange) {
+                applyBarConfig(BarConfig.load(hostCtx));
+            }
+        };
+        try {
+            hostCtx.getContentResolver().registerContentObserver(BarConfig.BARS_URI, false, configObserver);
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "Failed to register BarConfig observer", t);
+        }
+        configReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent != null && intent.getExtras() != null) {
+                    applyBarConfig(BarConfig.fromBundle(intent.getExtras()));
+                } else {
+                    applyBarConfig(BarConfig.load(hostCtx));
+                }
+            }
+        };
+        try {
+            IntentFilter filter = new IntentFilter(BarConfig.ACTION_CONFIG_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                hostCtx.registerReceiver(configReceiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                hostCtx.registerReceiver(configReceiver, filter);
+            }
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "Failed to register BarConfig receiver", t);
+        }
+    }
+
+    private static void applyBarConfig(BarConfig next) {
+        lastConfig = next != null ? next : BarConfig.DEFAULT;
+        runOnMain(() -> {
+            try {
+                StatusBarView bar = statusBarView;
+                if (bar != null) bar.applyConfig(lastConfig);
+                NavBarController nav = navBarController;
+                if (nav != null) nav.applyConfig(lastConfig);
+            } catch (Throwable t) {
+                Log.w(SystemActions.TAG, "applyBarConfig failed", t);
+            }
+        });
     }
 
     public static View createNavigationBarWidget(Context context, Bundle bundle) {

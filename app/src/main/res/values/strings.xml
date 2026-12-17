@@ -15,6 +15,7 @@
     <string name="settings_info">Инфопанель</string>
     <string name="settings_engine_hours">Моточасы</string>
     <string name="settings_fuel">Топливо</string>
+    <string name="settings_system_ui_bars">Бары OneOS</string>
     <string name="engine_hours_interval">С последнего ТО · %1$s из %2$d ч · %3$d%%</string>
     <string name="engine_hours_reset_message">Дата и показания сохранятся в истории ТО. Обнулится только счётчик с последнего ТО.</string>
     <string name="settings_theme_editor">Редактор темы</string>

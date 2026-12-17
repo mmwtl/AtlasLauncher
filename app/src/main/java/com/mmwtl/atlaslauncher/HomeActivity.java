@@ -4373,6 +4373,8 @@ public final class HomeActivity extends Activity {
             SettingsActivity.open(this, SettingsActivity.PAGE_ENGINE_HOURS, placement.id);
         else if (isBuiltIn(placement.id, FUEL_WIDGET_ID))
             SettingsActivity.open(this, SettingsActivity.PAGE_FUEL, placement.id);
+        else if (isBuiltIn(placement.id, SYSTEM_UI_BARS_WIDGET_ID))
+            SettingsActivity.open(this, SettingsActivity.PAGE_SYSTEM_UI_BARS, placement.id);
         else if (isBuiltIn(placement.id, SHORTCUT_WIDGET_ID))
             SettingsActivity.openShortcut(this, placement.id, placement.component);
         else reconfigureWidget(placement);
@@ -4746,7 +4748,7 @@ public final class HomeActivity extends Activity {
     }
 
     private static boolean hasWidgetSettings(WidgetPlacement placement, AppWidgetProviderInfo info) {
-        return info != null ? info.configure != null : !isBuiltIn(placement.id, SYSTEM_UI_BARS_WIDGET_ID);
+        return info == null || info.configure != null;
     }
 
     private FrameLayout findStackMergeTarget(WidgetPlacement dragged, FrameLayout draggedContainer,

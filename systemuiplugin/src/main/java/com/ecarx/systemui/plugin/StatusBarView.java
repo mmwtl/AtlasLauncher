@@ -63,12 +63,16 @@ final class StatusBarView extends LinearLayout {
     private final TextView volumeTextView;
 
     private final BarIcons.IconDrawable wifiIcon;
+    private final ImageView wifiView;
     private final BarIcons.IconDrawable btIcon;
+    private final ImageView btView;
     private final LinearLayout netGroup;
     private final BarIcons.IconDrawable netIcon;
     private final TextView netLabelView;
     private final BarIcons.IconDrawable settingsIcon;
+    private final ImageView settingsView;
 
+    private BarConfig config = BarConfig.DEFAULT;
     private boolean lightStyle;
     private boolean receiverRegistered;
     private boolean volumeObserverRegistered;
@@ -203,12 +207,12 @@ final class StatusBarView extends LinearLayout {
         addView(volumePill, volPillLp);
 
         wifiIcon = BarIcons.of(BarIcons.Kind.WIFI, Color.WHITE);
-        addStatusIcon(wifiIcon, dp(28), dp(16),
+        wifiView = addStatusIcon(wifiIcon, dp(28), dp(16),
                 v -> SystemActions.openSettings(safeContext, Settings.ACTION_WIFI_SETTINGS),
                 null);
 
         btIcon = BarIcons.of(BarIcons.Kind.BLUETOOTH, Color.WHITE);
-        addStatusIcon(btIcon, dp(28), dp(16),
+        btView = addStatusIcon(btIcon, dp(28), dp(16),
                 v -> SystemActions.openSettings(safeContext, Settings.ACTION_BLUETOOTH_SETTINGS),
                 null);
 
@@ -234,19 +238,20 @@ final class StatusBarView extends LinearLayout {
         addView(netGroup, netLp);
 
         settingsIcon = BarIcons.of(BarIcons.Kind.SETTINGS, Color.WHITE);
-        addStatusIcon(settingsIcon, dp(28), 0,
+        settingsView = addStatusIcon(settingsIcon, dp(28), 0,
                 v -> SystemActions.openSettings(safeContext, Settings.ACTION_SETTINGS),
                 v -> {
                     requestDiagnostics();
                     return true;
                 });
 
+        applyElementVisibility();
         applyWindowState(lastWindowState);
         refreshAll();
     }
 
-    private void addStatusIcon(BarIcons.IconDrawable drawable, int iconDp, int rightMarginDp,
-                               OnClickListener onClick, OnLongClickListener onLongClick) {
+    private ImageView addStatusIcon(BarIcons.IconDrawable drawable, int iconDp, int rightMarginDp,
+                                    OnClickListener onClick, OnLongClickListener onLongClick) {
         ImageView img = new ImageView(getContext());
         img.setImageDrawable(drawable);
         img.setPadding(dp(8), dp(8), dp(8), dp(8));
@@ -255,6 +260,31 @@ final class StatusBarView extends LinearLayout {
         LayoutParams lp = new LayoutParams(iconDp + dp(16), iconDp + dp(16));
         lp.rightMargin = rightMarginDp;
         addView(img, lp);
+        return img;
+    }
+
+    void applyConfig(BarConfig newConfig) {
+        this.config = newConfig != null ? newConfig : BarConfig.DEFAULT;
+        applyElementVisibility();
+        applyWindowState(lastWindowState);
+        refreshNetwork();
+    }
+
+    private void applyElementVisibility() {
+        clockView.setVisibility(config.topClock ? View.VISIBLE : View.GONE);
+        dateView.setVisibility(config.topDate ? View.VISIBLE : View.GONE);
+        LayoutParams dateLp = (LayoutParams) dateView.getLayoutParams();
+        if (dateLp != null) {
+            dateLp.leftMargin = config.topClock ? dp(16) : 0;
+            dateView.setLayoutParams(dateLp);
+        }
+        volumePill.setVisibility(config.topVolume ? View.VISIBLE : View.GONE);
+        wifiView.setVisibility(config.topWifi ? View.VISIBLE : View.GONE);
+        btView.setVisibility(config.topBluetooth ? View.VISIBLE : View.GONE);
+        if (!config.topNetwork) {
+            netGroup.setVisibility(View.GONE);
+        }
+        settingsView.setVisibility(config.topSettings ? View.VISIBLE : View.GONE);
     }
 
     private void requestDiagnostics() {
@@ -274,7 +304,7 @@ final class StatusBarView extends LinearLayout {
         applyTheme(light);
 
         String appLabel = SystemActions.resolveAppLabel(safeContext, state.packageName);
-        if (appLabel.isEmpty()) {
+        if (!config.topAppChip || appLabel.isEmpty()) {
             appChipView.setVisibility(View.GONE);
         } else {
             appChipView.setText(appLabel);
@@ -472,6 +502,10 @@ final class StatusBarView extends LinearLayout {
 
     @SuppressLint("MissingPermission")
     private void refreshNetwork() {
+        if (!config.topNetwork) {
+            netGroup.setVisibility(View.GONE);
+            return;
+        }
         try {
             ConnectivityManager cm = (ConnectivityManager) safeContext.getSystemService(Context.CONNECTIVITY_SERVICE);
             if (cm == null) {

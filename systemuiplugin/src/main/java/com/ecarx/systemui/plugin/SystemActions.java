@@ -8,7 +8,9 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
+import android.database.Cursor;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.SystemClock;
@@ -35,6 +37,9 @@ final class SystemActions {
     static final String ATLAS_HOME_ACTIVITY = "com.mmwtl.atlaslauncher.HomeActivity";
     static final String ATLAS_ALL_APPS_ACTIVITY = "com.mmwtl.atlaslauncher.AllAppsActivity";
     static final String HVAC_PACKAGE = "com.geely.hvac";
+    static final String HVAC_MAIN_ACTIVITY = "com.geely.hvac.activity.GlyMainActivity";
+    private static final Uri HVAC_QUERY_URI = Uri.parse("content://com.geely.hvac/hvac/query");
+    private static final String ACTION_GESTURE_HVAC = "com.geely.screengestureservice.GESTURE_HVAC";
     static final String CAR_MEDIA_VOLUME_KEY = "android.car.VOLUME_GROUP/0";
     static final String CAR_MEDIA_MUTE_KEY = "android.car.VOLUME_GROUP_MUTE/0";
     static final int CAR_VOLUME_MAX = 39;
@@ -152,6 +157,50 @@ final class SystemActions {
         }
     }
 
+    /**
+     * Toggles the OneOS climate panel: closes it if already open on display 0, otherwise opens it.
+     * Mirrors stock {@code HvacUtils.toggleHvac} using {@code content://com.geely.hvac/hvac/query}.
+     */
+    static void toggleClimate(Context context, WindowState lastWindowState) {
+        if (context == null) return;
+        if (!isPackageInstalled(context, HVAC_PACKAGE)) {
+            toast(context, "Климат не установлен");
+            return;
+        }
+        if (isHvacVisible(lastWindowState)) {
+            closeClimate(context);
+        } else {
+            openClimate(context);
+        }
+    }
+
+    static boolean isHvacVisible(WindowState lastWindowState) {
+        if (lastWindowState != null && HVAC_PACKAGE.equals(lastWindowState.packageName)) {
+            return true;
+        }
+        try {
+            Class<?> glySystem = Class.forName("com.geely.os.system.GlySystem");
+            Object top = glySystem.getMethod("getTopActivityByDisplayId", int.class).invoke(null, Display.DEFAULT_DISPLAY);
+            if (top instanceof ComponentName) {
+                ComponentName cn = (ComponentName) top;
+                return HVAC_PACKAGE.equals(cn.getPackageName()) || HVAC_MAIN_ACTIVITY.equals(cn.getClassName());
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    static void closeClimate(Context context) {
+        if (context == null) return;
+        try (Cursor ignored = context.getContentResolver().query(
+                HVAC_QUERY_URI, new String[]{"close", "0"}, null, null, null)) {
+            return;
+        } catch (Throwable t) {
+            Log.w(TAG, "HVAC close query failed, falling back to BACK", t);
+        }
+        pressBack();
+    }
+
     static void openClimate(Context context) {
         if (context == null) return;
         if (!isPackageInstalled(context, HVAC_PACKAGE)) {
@@ -159,6 +208,21 @@ final class SystemActions {
             return;
         }
         Bundle options = defaultDisplayOptions();
+        try {
+            Intent main = new Intent()
+                    .setComponent(new ComponentName(HVAC_PACKAGE, HVAC_MAIN_ACTIVITY))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (main.resolveActivity(context.getPackageManager()) != null) {
+                try {
+                    context.sendBroadcast(new Intent(ACTION_GESTURE_HVAC));
+                } catch (Throwable ignored) {
+                }
+                context.startActivity(main, options);
+                return;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Direct GlyMainActivity launch failed", t);
+        }
         try {
             Intent launch = context.getPackageManager().getLaunchIntentForPackage(HVAC_PACKAGE);
             if (launch != null) {
