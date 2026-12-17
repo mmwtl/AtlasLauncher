@@ -24,6 +24,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -123,6 +124,7 @@ final class StatusBarView extends LinearLayout {
     private Network activeWifiNetwork;
     private long nextInternetProbeAt;
     private boolean internetProbeInFlight;
+    private boolean launcherHomeVisible;
     private WindowState lastWindowState = new WindowState(0, 0, "", "", 0);
 
     private final Runnable gpsFixTimeout = this::refreshGps;
@@ -210,6 +212,11 @@ final class StatusBarView extends LinearLayout {
         @Override
         public void onReceive(Context context, Intent intent) {
             try {
+                if (intent != null && BarConfig.ACTION_HOME_VISIBILITY_CHANGED.equals(intent.getAction())) {
+                    launcherHomeVisible = intent.getBooleanExtra(BarConfig.EXTRA_ON_HOME, false);
+                    applyClockDateVisibility();
+                    return;
+                }
                 refreshAll();
             } catch (Throwable t) {
                 Log.w(SystemActions.TAG, "StatusBar broadcast refresh failed", t);
@@ -483,6 +490,9 @@ final class StatusBarView extends LinearLayout {
 
     void applyConfig(BarConfig newConfig) {
         this.config = newConfig != null ? newConfig : BarConfig.DEFAULT;
+        if (this.config.onHomeHint) {
+            launcherHomeVisible = true;
+        }
         applyHeightScale(this.config.topHeightDp);
         applyElementVisibility();
         applyWindowState(lastWindowState);
@@ -736,7 +746,7 @@ final class StatusBarView extends LinearLayout {
         }
     }
 
-    @SuppressLint("MissingPermission")
+    @SuppressLint({"MissingPermission", "UnspecifiedRegisterReceiverFlag"})
     @SuppressWarnings("deprecation")
     private void registerReceivers() {
         if (!receiverRegistered) {
@@ -758,7 +768,12 @@ final class StatusBarView extends LinearLayout {
                 filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
                 filter.addAction(ACTION_VOLUME_CHANGED);
                 filter.addAction(ACTION_STREAM_MUTE_CHANGED);
-                safeContext.registerReceiver(statusReceiver, filter);
+                filter.addAction(BarConfig.ACTION_HOME_VISIBILITY_CHANGED);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    safeContext.registerReceiver(statusReceiver, filter, Context.RECEIVER_EXPORTED);
+                } else {
+                    safeContext.registerReceiver(statusReceiver, filter);
+                }
                 receiverRegistered = true;
             } catch (Throwable t) {
                 Log.w(SystemActions.TAG, "Failed to register StatusBar receiver", t);
@@ -936,9 +951,9 @@ final class StatusBarView extends LinearLayout {
     }
 
     private void applyClockDateVisibility() {
-        boolean hideOnHome = config.topHideClockOnHome
-                && lastWindowState != null
-                && lastWindowState.isHomeScreen();
+        boolean onHome = launcherHomeVisible
+                || (lastWindowState != null && lastWindowState.isHomeScreen());
+        boolean hideOnHome = config.topHideClockOnHome && onHome;
         clockView.setVisibility(config.topClock && !hideOnHome ? View.VISIBLE : View.GONE);
         dateView.setVisibility(config.topDate && !hideOnHome ? View.VISIBLE : View.GONE);
     }

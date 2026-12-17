@@ -778,6 +778,7 @@ public final class HomeActivity extends Activity {
         updateDesktopConnectivity();
         syncTelemetryDemand();
         syncSystemUiBarsStatus();
+        SystemUiBarsConfig.notifyHomeVisible(this, true);
         applyClimatePanel();
         updateRecoveryBanner();
         // Like Launcher3: OneOS LifeControlService starts its last boot stage (hvac, settings, gesture and
@@ -885,6 +886,7 @@ public final class HomeActivity extends Activity {
     }
 
     @Override public void onPause() {
+        SystemUiBarsConfig.notifyHomeVisible(this, false);
         stopLocationTracking();
         wallpaperView.removeCallbacks(wifiRefresh);
         wallpaperView.post(markPaused);

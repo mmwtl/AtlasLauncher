@@ -22,6 +22,8 @@ final class BarConfig {
     static final Uri BARS_URI = Uri.parse("content://" + AUTHORITY + "/bars");
     static final String METHOD_GET_BARS_CONFIG = "getBarsConfig";
     static final String ACTION_CONFIG_CHANGED = "com.geely.atlaslauncher.action.SYSTEM_UI_BARS_CONFIG_CHANGED";
+    static final String ACTION_HOME_VISIBILITY_CHANGED = "com.geely.atlaslauncher.action.SYSTEM_UI_HOME_VISIBILITY_CHANGED";
+    static final String EXTRA_ON_HOME = "on_home";
 
     static final String TOP_CLOCK = "sysui_bar_top_clock";
     static final String TOP_DATE = "sysui_bar_top_date";
@@ -88,7 +90,7 @@ final class BarConfig {
     static final int DEFAULT_BOTTOM_HEIGHT_DP = 120;
 
     static final BarConfig DEFAULT = new BarConfig(
-            true, true, false, true, true, true, true, true, true, true, true, true, true, true,
+            true, true, false, false, true, true, true, true, true, true, true, true, true, true, true,
             true, true, true, true, true, true, true, false, true,
             false, false, false, false, false, false,
             "", "", "", "", "", "",
@@ -100,6 +102,7 @@ final class BarConfig {
     final boolean topClock;
     final boolean topDate;
     final boolean topHideClockOnHome;
+    final boolean onHomeHint;
     final boolean topAppChip;
     final boolean topMedia;
     final boolean topCarPlay;
@@ -147,7 +150,8 @@ final class BarConfig {
     final int topHeightDp;
     final int bottomHeightDp;
 
-    BarConfig(boolean topClock, boolean topDate, boolean topHideClockOnHome, boolean topAppChip, boolean topMedia,
+    BarConfig(boolean topClock, boolean topDate, boolean topHideClockOnHome, boolean onHomeHint,
+              boolean topAppChip, boolean topMedia,
               boolean topCarPlay, boolean topAndroidAuto, boolean topVolume,
               boolean topGps, boolean topHotspot,
               boolean topWifi, boolean topBluetooth, boolean topNetwork, boolean topSettings,
@@ -168,6 +172,7 @@ final class BarConfig {
         this.topClock = topClock;
         this.topDate = topDate;
         this.topHideClockOnHome = topHideClockOnHome;
+        this.onHomeHint = onHomeHint;
         this.topAppChip = topAppChip;
         this.topMedia = topMedia;
         this.topCarPlay = topCarPlay;
@@ -217,6 +222,7 @@ final class BarConfig {
                 b.getBoolean(TOP_CLOCK, true),
                 b.getBoolean(TOP_DATE, true),
                 b.getBoolean(TOP_HIDE_CLOCK_ON_HOME, false),
+                b.getBoolean(EXTRA_ON_HOME, false),
                 b.getBoolean(TOP_APP_CHIP, true),
                 b.getBoolean(TOP_MEDIA, true),
                 b.getBoolean(TOP_CARPLAY, true),
@@ -277,6 +283,7 @@ final class BarConfig {
                         colBool(c, TOP_CLOCK, true),
                         colBool(c, TOP_DATE, true),
                         colBool(c, TOP_HIDE_CLOCK_ON_HOME, false),
+                        false,
                         colBool(c, TOP_APP_CHIP, true),
                         colBool(c, TOP_MEDIA, true),
                         colBool(c, TOP_CARPLAY, true),

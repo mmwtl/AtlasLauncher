@@ -22,6 +22,10 @@ final class SystemUiBarsConfig {
     static final String BARS_URI_STRING = "content://" + ThemeProvider.AUTHORITY + "/" + BARS_PATH;
     static final String METHOD_GET_BARS_CONFIG = "getBarsConfig";
     static final String ACTION_CONFIG_CHANGED = "com.geely.atlaslauncher.action.SYSTEM_UI_BARS_CONFIG_CHANGED";
+    static final String ACTION_HOME_VISIBILITY_CHANGED = "com.geely.atlaslauncher.action.SYSTEM_UI_HOME_VISIBILITY_CHANGED";
+    static final String EXTRA_ON_HOME = "on_home";
+
+    private static volatile boolean homeVisible;
 
     // Top status bar element visibility keys
     static final String TOP_CLOCK = "sysui_bar_top_clock";
@@ -270,6 +274,7 @@ final class SystemUiBarsConfig {
         for (String key : INT_KEYS) {
             bundle.putInt(key, getInt(prefs, key));
         }
+        bundle.putBoolean(EXTRA_ON_HOME, homeVisible);
         return bundle;
     }
 
@@ -300,6 +305,18 @@ final class SystemUiBarsConfig {
             Intent intent = new Intent(ACTION_CONFIG_CHANGED)
                     .setPackage(targetPkg)
                     .putExtras(extras);
+            app.sendBroadcast(intent);
+        }
+    }
+
+    static void notifyHomeVisible(Context context, boolean visible) {
+        homeVisible = visible;
+        if (context == null) return;
+        Context app = context.getApplicationContext();
+        for (String targetPkg : new String[]{"com.android.systemui", "com.ecarx.systemui.plugin"}) {
+            Intent intent = new Intent(ACTION_HOME_VISIBILITY_CHANGED)
+                    .setPackage(targetPkg)
+                    .putExtra(EXTRA_ON_HOME, visible);
             app.sendBroadcast(intent);
         }
     }

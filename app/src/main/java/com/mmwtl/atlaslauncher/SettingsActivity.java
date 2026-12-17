@@ -40,6 +40,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -2207,9 +2208,6 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout topCard = card(content, "Верхний бар (строка состояния)",
                 "Включайте элементы и перетаскивайте за «≡», чтобы менять порядок. "
                         + "Элементы до «Медиаплеер» идут слева, после — справа.");
-        toggle(topCard, "Скрывать время и дату на главном экране",
-                SystemUiBarsConfig.TOP_HIDE_CLOCK_ON_HOME, false, notify);
-        topCard.addView(hint("На рабочем столе лаунчера время и дата в верхнем баре скрываются, а в других приложениях снова показываются."));
         LinearLayout topList = column();
         topCard.addView(topList);
         Runnable[] rebuildTop = new Runnable[1];
@@ -2360,7 +2358,29 @@ public final class SettingsActivity extends ScaledActivity {
             });
             LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             swLp.leftMargin = dp(14);
-            row.addView(sw, swLp);
+            if (isTop && "clock".equals(id)) {
+                LinearLayout clockCol = new LinearLayout(this);
+                clockCol.setOrientation(LinearLayout.VERTICAL);
+                clockCol.addView(sw, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                CheckBox hideOnHome = new CheckBox(this);
+                hideOnHome.setText("Скрывать время и дату на главном экране");
+                hideOnHome.setTextColor(Ui.TEXT_SECONDARY);
+                hideOnHome.setTextSize(13);
+                hideOnHome.setChecked(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.TOP_HIDE_CLOCK_ON_HOME));
+                hideOnHome.setOnCheckedChangeListener((v, checked) -> {
+                    prefs.edit().putBoolean(SystemUiBarsConfig.TOP_HIDE_CLOCK_ON_HOME, checked).apply();
+                    notify.run();
+                });
+                LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                subLp.topMargin = dp(2);
+                clockCol.addView(hideOnHome, subLp);
+                row.addView(clockCol, swLp);
+            } else {
+                row.addView(sw, swLp);
+            }
 
             attachRowDragHandle(handle, row, container, orderKey, notify);
 
