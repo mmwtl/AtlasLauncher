@@ -62,7 +62,6 @@ final class NavBarController {
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private View navWindowRoot;
-    private ViewGroup embeddedNavHost;
     private View diagOverlayView;
 
     private boolean preferTypeNavBar = true;
@@ -183,28 +182,13 @@ final class NavBarController {
         actualBarHeightPx = computeBarHeightPx(navBarHeightResPx);
         fallbackReason = "none";
 
-        // When the system has a non-zero navigation_bar_height (e.g. via bind-mounted @idmap),
-        // embed our bar into SystemUI's existing NavigationBar0 (type=2019) so DisplayPolicy
-        // provides true ITYPE_NAVIGATION_BAR insets without crashing NavigationBarController.
-        if (preferTypeNavBar && navBarHeightResPx > 0) {
-            View embedded = tryAttachIntoSystemNavBar();
-            if (embedded != null) {
-                activeWindowType = TYPE_NAVIGATION_BAR;
-                navWindowRoot = embedded;
-                registerVolumeReceiver();
-                startTempRefresh();
-                applyWindowState(lastWindowState);
-                logDiagnostics("NavBar embedded in NavigationBar0");
-                return;
-            }
-        }
-
-        int[] candidates = (preferTypeNavBar && navBarHeightResPx > 0)
+        // OneOS SystemUI keeps its own empty NavigationBar0 window (type=2019) hidden/off-screen.
+        // Even when navigation_bar_height > 0 (e.g. 120px via @idmap, which shrinks all apps to
+        // [0, 1800]), rendering our bar in OEM type=2059 (geely_dock) fills that exact reserved
+        // strip reliably without fighting SystemUI's hidden NavigationBar0 surface.
+        int[] candidates = preferTypeNavBar
                 ? new int[]{TYPE_NAVIGATION_BAR, TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
                 : new int[]{TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY};
-        if (preferTypeNavBar && navBarHeightResPx <= 0) {
-            fallbackReason = "navigation_bar_height=0px -> OEM 2059";
-        }
         View attachedView = null;
         int attachedType = 0;
         for (int candidateType : candidates) {
@@ -252,15 +236,8 @@ final class NavBarController {
         handler.removeCallbacks(tempRefreshTask);
         unregisterVolumeReceiver();
         View old = navWindowRoot;
-        ViewGroup host = embeddedNavHost;
         navWindowRoot = null;
-        embeddedNavHost = null;
-        if (host != null && old != null) {
-            try {
-                host.removeView(old);
-            } catch (Throwable ignored) {
-            }
-        } else if (old != null && windowManager != null) {
+        if (old != null && windowManager != null) {
             try {
                 windowManager.removeViewImmediate(old);
             } catch (Throwable t) {
@@ -301,73 +278,6 @@ final class NavBarController {
         tempRightView = null;
         volLevelView = null;
         muteIconView = null;
-    }
-
-    /**
-     * Locates SystemUI's existing {@code NavigationBar0} ({@code TYPE_NAVIGATION_BAR}) in
-     * {@code WindowManagerGlobal} and embeds our bar inside it so {@code DisplayPolicy} emits real
-     * {@code ITYPE_NAVIGATION_BAR} insets for apps.
-     */
-    @SuppressWarnings("unchecked")
-    private View tryAttachIntoSystemNavBar() {
-        try {
-            Class<?> wmgClass = Class.forName("android.view.WindowManagerGlobal");
-            Object wmg = wmgClass.getMethod("getInstance").invoke(null);
-            java.lang.reflect.Field viewsField = wmgClass.getDeclaredField("mViews");
-            java.lang.reflect.Field paramsField = wmgClass.getDeclaredField("mParams");
-            viewsField.setAccessible(true);
-            paramsField.setAccessible(true);
-            List<View> views = (List<View>) viewsField.get(wmg);
-            List<WindowManager.LayoutParams> params = (List<WindowManager.LayoutParams>) paramsField.get(wmg);
-            if (views == null || params == null) return null;
-
-            int count = Math.min(views.size(), params.size());
-            for (int i = 0; i < count; i++) {
-                View candidate = views.get(i);
-                WindowManager.LayoutParams lp = params.get(i);
-                if (candidate == null || lp == null || lp.type != TYPE_NAVIGATION_BAR) continue;
-                CharSequence title = lp.getTitle();
-                String titleStr = title == null ? "" : title.toString();
-                Display disp = candidate.getDisplay();
-                int displayId = disp != null ? disp.getDisplayId() : -1;
-                if (displayId != Display.DEFAULT_DISPLAY && !"NavigationBar0".equals(titleStr)) {
-                    continue;
-                }
-                if (!(candidate instanceof ViewGroup)) continue;
-                ViewGroup host = (ViewGroup) candidate;
-                // Remove any prior Atlas bar and hide stock children.
-                for (int c = host.getChildCount() - 1; c >= 0; c--) {
-                    View child = host.getChildAt(c);
-                    if ("atlas_custom_navbar".equals(child.getTag())) {
-                        host.removeViewAt(c);
-                    } else {
-                        child.setVisibility(View.GONE);
-                    }
-                }
-                View bar = buildNavBarView(safeContext, true);
-                bar.setTag("atlas_custom_navbar");
-                host.addView(bar, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                host.setVisibility(View.VISIBLE);
-                host.setAlpha(1f);
-                if (lp.height != actualBarHeightPx) {
-                    lp.height = actualBarHeightPx;
-                    try {
-                        windowManager.updateViewLayout(host, lp);
-                    } catch (Throwable updateErr) {
-                        Log.e(SystemActions.TAG, "updateViewLayout on NavigationBar0 failed", updateErr);
-                    }
-                }
-                embeddedNavHost = host;
-                fallbackReason = "embedded in " + titleStr + " (display=" + displayId + ")";
-                return bar;
-            }
-            fallbackReason = "NavigationBar0 not found in WindowManagerGlobal (views=" + count + ")";
-        } catch (Throwable t) {
-            fallbackReason = "embed NavigationBar0 failed: " + t.getClass().getSimpleName() + ": " + t.getMessage();
-            Log.e(SystemActions.TAG, "tryAttachIntoSystemNavBar failed", t);
-        }
-        return null;
     }
 
     private boolean tryAddNavWindow(View view, int windowType) {
@@ -442,9 +352,8 @@ final class NavBarController {
         if (navWindowRoot != null) {
             boolean shouldHide = !forceVisible && state.isNavBarHidden();
             int targetVis = shouldHide ? View.GONE : View.VISIBLE;
-            View targetView = embeddedNavHost != null ? embeddedNavHost : navWindowRoot;
-            if (targetView.getVisibility() != targetVis) {
-                targetView.setVisibility(targetVis);
+            if (navWindowRoot.getVisibility() != targetVis) {
+                navWindowRoot.setVisibility(targetVis);
                 Log.i(SystemActions.TAG, "NavBar visibility -> " + (shouldHide ? "GONE" : "VISIBLE")
                         + " (" + state.summary() + ")");
             }
