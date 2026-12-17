@@ -311,7 +311,7 @@ final class NavBarController {
     private float heightScale() {
         float ref = dp(BarConfig.DEFAULT_BOTTOM_HEIGHT_DP);
         if (ref <= 0f) return 1f;
-        return Math.max(0.78f, Math.min(1.0f, actualBarHeightPx / ref));
+        return Math.max(0.78f, Math.min(1.25f, actualBarHeightPx / ref));
     }
 
     private int scaledDp(int baseDp) {
@@ -391,8 +391,8 @@ final class NavBarController {
             navRowView = row;
         }
 
-        int navIconDp = scaledDp(50);
-        int climateIconDp = scaledDp(52);
+        int navIconDp = scaledDp(62);
+        int climateIconDp = scaledDp(64);
         // Primary navigation buttons: Back, Home, Recents, All Apps, Car Settings
         View back = addNavButton(context, row, BarIcons.Kind.BACK, "Назад", 0.82f, navIconDp, bindLiveRefs,
                 v -> SystemActions.pressBack(), null);
@@ -459,7 +459,7 @@ final class NavBarController {
         volGroup.setGravity(Gravity.CENTER);
         row.addView(volGroup, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.95f));
 
-        int volStepIconDp = scaledDp(36);
+        int volStepIconDp = scaledDp(46);
         addNavButton(context, volGroup, BarIcons.Kind.VOL_DOWN, "Тише", 0.50f, volStepIconDp, bindLiveRefs,
                 v -> {
                     SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_LOWER);
@@ -484,7 +484,7 @@ final class NavBarController {
         BarIcons.IconDrawable mute = BarIcons.of(BarIcons.Kind.VOLUME_MUTE, Color.WHITE);
         ImageView muteImg = new ImageView(context);
         muteImg.setImageDrawable(speaker);
-        int speakerDp = scaledDp(32);
+        int speakerDp = scaledDp(42);
         muteBtn.addView(muteImg, new LinearLayout.LayoutParams(dp(speakerDp), dp(speakerDp)));
 
         TextView levelTxt = new TextView(context);
@@ -578,7 +578,7 @@ final class NavBarController {
         ImageView img = new ImageView(context);
         img.setScaleType(ImageView.ScaleType.FIT_CENTER);
         img.setImageDrawable(fallback);
-        int fbSize = dp(scaledDp(48));
+        int fbSize = dp(scaledDp(60));
         btn.addView(img, new FrameLayout.LayoutParams(fbSize, fbSize, Gravity.CENTER));
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
@@ -617,7 +617,7 @@ final class NavBarController {
         Drawable appIcon = (config != null && config.bottomShortcutsMonochrome)
                 ? null
                 : SystemActions.loadTargetIcon(safeContext, target);
-        int size = dp(scaledDp(appIcon != null ? 56 : 48));
+        int size = dp(scaledDp(appIcon != null ? 68 : 60));
         ViewGroup.LayoutParams lp = img.getLayoutParams();
         if (lp != null && (lp.width != size || lp.height != size)) {
             lp.width = size;
@@ -633,7 +633,7 @@ final class NavBarController {
         group.setOrientation(LinearLayout.HORIZONTAL);
         group.setGravity(Gravity.CENTER);
 
-        int tempIconDp = scaledDp(48);
+        int tempIconDp = scaledDp(58);
         addNavButton(context, group, BarIcons.Kind.VOL_DOWN, labelDesc + " меньше", 0.62f, tempIconDp, bindLiveRefs,
                 v -> hvacControl.stepTemperature(area, -HvacControl.TEMP_STEP), null);
 
@@ -770,7 +770,7 @@ final class NavBarController {
 
     private View addDivider(Context context, LinearLayout parent, boolean bindLiveRefs) {
         View divider = new View(context);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(scaledDp(50)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(scaledDp(58)));
         lp.leftMargin = dp(6);
         lp.rightMargin = dp(6);
         parent.addView(divider, lp);
@@ -890,28 +890,28 @@ final class NavBarController {
 
         LinearLayout card = new LinearLayout(safeContext);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(24), dp(20), dp(24), dp(20));
+        card.setPadding(dp(32), dp(26), dp(32), dp(26));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xF0141923);
-        bg.setCornerRadius(dp(22));
+        bg.setCornerRadius(dp(28));
         bg.setStroke(Math.max(1, dp(1)), 0x44FFFFFF);
         card.setBackground(bg);
 
         TextView title = new TextView(safeContext);
         title.setText("Atlas SystemUI — Диагностика");
         title.setTextColor(0xFFF8FAFC);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         card.addView(title);
 
         TextView body = new TextView(safeContext);
         body.setText(buildDiagnosticsText());
         body.setTextColor(0xFFCBD5E1);
-        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         body.setTypeface(Typeface.MONOSPACE);
         LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bodyLp.topMargin = dp(12);
+        bodyLp.topMargin = dp(16);
         card.addView(body, bodyLp);
 
         LinearLayout actions = new LinearLayout(safeContext);
@@ -919,7 +919,7 @@ final class NavBarController {
         actions.setGravity(Gravity.END);
         LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        actionsLp.topMargin = dp(16);
+        actionsLp.topMargin = dp(22);
         card.addView(actions, actionsLp);
 
         String switchLabel = preferTypeNavBar ? "Режим 2059 (OEM)" : "Режим 2019 (NavBar)";
@@ -932,7 +932,7 @@ final class NavBarController {
 
         LinearLayout.LayoutParams lockLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lockLp.leftMargin = dp(10);
+        lockLp.leftMargin = dp(14);
         actions.addView(makeDiagButton(forceVisible ? "Автоскрытие" : "Всегда виден", 0xFF334155, v -> {
             forceVisible = !forceVisible;
             applyWindowState(lastWindowState);
@@ -942,14 +942,16 @@ final class NavBarController {
 
         LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        closeLp.leftMargin = dp(10);
+        closeLp.leftMargin = dp(14);
         actions.addView(makeDiagButton("Закрыть", 0xFF475569, v -> dismissDiagnostics()), closeLp);
 
+        int screenWidth = safeContext.getResources().getDisplayMetrics().widthPixels;
+        int diagWidth = screenWidth > 0 ? Math.min(dp(960), Math.max(dp(560), screenWidth - dp(48))) : dp(960);
         int[] overlayTypes = {TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY};
         for (int type : overlayTypes) {
             try {
                 WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                        dp(760),
+                        diagWidth,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         type,
                         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -979,12 +981,12 @@ final class NavBarController {
         TextView btn = new TextView(safeContext);
         btn.setText(label);
         btn.setTextColor(Color.WHITE);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        btn.setPadding(dp(18), dp(12), dp(18), dp(12));
+        btn.setPadding(dp(24), dp(16), dp(24), dp(16));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(color);
-        bg.setCornerRadius(dp(14));
+        bg.setCornerRadius(dp(18));
         btn.setBackground(bg);
         btn.setOnClickListener(onClick);
         return btn;

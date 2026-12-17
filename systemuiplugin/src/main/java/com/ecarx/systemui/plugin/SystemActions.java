@@ -515,7 +515,7 @@ final class SystemActions {
         }
     }
 
-    private static Bundle defaultDisplayOptions() {
+    static Bundle defaultDisplayOptions() {
         try {
             return ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle();
         } catch (Throwable ignored) {

@@ -305,7 +305,7 @@ final class StatusBarView extends LinearLayout {
         mediaNoteView = new ImageView(context);
         mediaNoteView.setImageDrawable(mediaNoteIcon);
         mediaNoteView.setOnClickListener(v -> mediaTracker.openPlayer());
-        mediaPill.addView(mediaNoteView, new LayoutParams(dp(32), dp(32)));
+        mediaPill.addView(mediaNoteView, new LayoutParams(dp(40), dp(40)));
 
         mediaTitleView = new TextView(context);
         mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 25);
@@ -321,14 +321,14 @@ final class StatusBarView extends LinearLayout {
         mediaPill.addView(mediaTitleView, mediaTxtLp);
 
         mediaPrevIcon = BarIcons.of(BarIcons.Kind.MEDIA_PREV, Color.WHITE);
-        mediaPrevView = addMediaControlIcon(mediaPill, mediaPrevIcon, dp(32), v -> mediaTracker.previous());
+        mediaPrevView = addMediaControlIcon(mediaPill, mediaPrevIcon, dp(40), v -> mediaTracker.previous());
 
         mediaPlayIcon = BarIcons.of(BarIcons.Kind.MEDIA_PLAY, Color.WHITE);
         mediaPauseIcon = BarIcons.of(BarIcons.Kind.MEDIA_PAUSE, Color.WHITE);
-        mediaPlayPauseView = addMediaControlIcon(mediaPill, mediaPlayIcon, dp(36), v -> mediaTracker.playPause());
+        mediaPlayPauseView = addMediaControlIcon(mediaPill, mediaPlayIcon, dp(44), v -> mediaTracker.playPause());
 
         mediaNextIcon = BarIcons.of(BarIcons.Kind.MEDIA_NEXT, Color.WHITE);
-        mediaNextView = addMediaControlIcon(mediaPill, mediaNextIcon, dp(32), v -> mediaTracker.next());
+        mediaNextView = addMediaControlIcon(mediaPill, mediaNextIcon, dp(40), v -> mediaTracker.next());
 
         addView(mediaPill, wrapParams());
 
@@ -357,7 +357,7 @@ final class StatusBarView extends LinearLayout {
         volumeMuteIcon = BarIcons.of(BarIcons.Kind.VOLUME_MUTE, Color.WHITE);
         volumeIconView = new ImageView(context);
         volumeIconView.setImageDrawable(volumeIcon);
-        volumePill.addView(volumeIconView, new LayoutParams(dp(30), dp(30)));
+        volumePill.addView(volumeIconView, new LayoutParams(dp(38), dp(38)));
 
         volumeTextView = new TextView(context);
         volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
@@ -373,22 +373,22 @@ final class StatusBarView extends LinearLayout {
         addView(volumePill, volPillLp);
 
         gpsIcon = BarIcons.of(BarIcons.Kind.GPS, Color.WHITE);
-        gpsView = addStatusIcon(gpsIcon, dp(38), dp(10),
+        gpsView = addStatusIcon(gpsIcon, dp(48), dp(8),
                 v -> popupController.toggle(ConnectivityPopupController.Tab.GPS),
                 null);
 
         hotspotIcon = BarIcons.of(BarIcons.Kind.HOTSPOT, Color.WHITE);
-        hotspotView = addStatusIcon(hotspotIcon, dp(38), dp(10),
+        hotspotView = addStatusIcon(hotspotIcon, dp(48), dp(8),
                 v -> popupController.toggle(ConnectivityPopupController.Tab.WIFI),
                 null);
 
         wifiIcon = BarIcons.of(BarIcons.Kind.WIFI, Color.WHITE);
-        wifiView = addStatusIcon(wifiIcon, dp(38), dp(10),
+        wifiView = addStatusIcon(wifiIcon, dp(48), dp(8),
                 v -> popupController.toggle(ConnectivityPopupController.Tab.WIFI),
                 null);
 
         btIcon = BarIcons.of(BarIcons.Kind.BLUETOOTH, Color.WHITE);
-        btView = addStatusIcon(btIcon, dp(38), dp(10),
+        btView = addStatusIcon(btIcon, dp(48), dp(8),
                 v -> popupController.toggle(ConnectivityPopupController.Tab.BLUETOOTH),
                 null);
 
@@ -400,7 +400,7 @@ final class StatusBarView extends LinearLayout {
         netIcon = BarIcons.of(BarIcons.Kind.NETWORK, Color.WHITE);
         netImgView = new ImageView(context);
         netImgView.setImageDrawable(netIcon);
-        netGroup.addView(netImgView, new LayoutParams(dp(30), dp(30)));
+        netGroup.addView(netImgView, new LayoutParams(dp(38), dp(38)));
         netLabelView = new TextView(context);
         netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         netLabelView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -410,12 +410,12 @@ final class StatusBarView extends LinearLayout {
         netTxtLp.leftMargin = dp(6);
         netGroup.addView(netLabelView, netTxtLp);
         LayoutParams netLp = wrapParams();
-        netLp.rightMargin = dp(14);
+        netLp.rightMargin = dp(12);
         addView(netGroup, netLp);
 
         carPlayIcon = BarIcons.of(BarIcons.Kind.CARPLAY, Color.WHITE);
         carPlayIcon.setSignalState(true, 1, false, 0);
-        carPlayView = addStatusIcon(carPlayIcon, dp(38), dp(10),
+        carPlayView = addStatusIcon(carPlayIcon, dp(48), dp(8),
                 v -> projectionController.openCarPlayUi(),
                 v -> {
                     popupController.toggle(ConnectivityPopupController.Tab.BLUETOOTH);
@@ -425,7 +425,7 @@ final class StatusBarView extends LinearLayout {
 
         androidAutoIcon = BarIcons.of(BarIcons.Kind.ANDROID_AUTO, Color.WHITE);
         androidAutoIcon.setSignalState(true, 1, false, 0);
-        androidAutoView = addStatusIcon(androidAutoIcon, dp(38), dp(10),
+        androidAutoView = addStatusIcon(androidAutoIcon, dp(48), dp(8),
                 v -> projectionController.openAndroidAutoUi(),
                 v -> {
                     projectionController.disconnectAndroidAuto();
@@ -434,7 +434,7 @@ final class StatusBarView extends LinearLayout {
         androidAutoView.setVisibility(View.GONE);
 
         settingsIcon = BarIcons.of(BarIcons.Kind.SETTINGS, Color.WHITE);
-        settingsView = addStatusIcon(settingsIcon, dp(38), 0,
+        settingsView = addStatusIcon(settingsIcon, dp(48), 0,
                 v -> SystemActions.openSettings(safeContext, Settings.ACTION_SETTINGS),
                 v -> {
                     requestDiagnostics();
@@ -502,14 +502,14 @@ final class StatusBarView extends LinearLayout {
     }
 
     private void applyHeightScale(int heightDp) {
-        float scale = Math.max(0.78f, Math.min(1.0f, heightDp / (float) BarConfig.DEFAULT_TOP_HEIGHT_DP));
-        int padV = dp(Math.max(2, Math.round(5 * scale)));
+        float scale = Math.max(0.78f, Math.min(1.25f, heightDp / (float) BarConfig.DEFAULT_TOP_HEIGHT_DP));
+        int padV = dp(Math.max(2, Math.round(4 * scale)));
         setPadding(dp(28), padV, dp(24), padV);
 
         clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f * scale);
         dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f * scale);
         appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * scale);
-        int pillPadV = dp(Math.max(3, Math.round(6 * scale)));
+        int pillPadV = dp(Math.max(3, Math.round(5 * scale)));
         int chipPadH = dp(Math.max(10, Math.round(14 * scale)));
         appChipView.setPadding(chipPadH, pillPadV, chipPadH, pillPadV);
         appChipBg.setCornerRadius(dp(Math.max(12, Math.round(18 * scale))));
@@ -517,20 +517,20 @@ final class StatusBarView extends LinearLayout {
         volumePill.setPadding(dp(Math.max(10, Math.round(14 * scale))), pillPadV,
                 dp(Math.max(12, Math.round(16 * scale))), pillPadV);
         volumePillBg.setCornerRadius(dp(Math.max(14, Math.round(20 * scale))));
-        resizeSquare(volumeIconView, dp(Math.max(24, Math.round(30 * scale))));
+        resizeSquare(volumeIconView, dp(Math.max(28, Math.round(38 * scale))));
         volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * scale);
 
         mediaPill.setPadding(dp(Math.max(14, Math.round(18 * scale))), pillPadV,
                 dp(Math.max(10, Math.round(12 * scale))), pillPadV);
         mediaPillBg.setCornerRadius(dp(Math.max(16, Math.round(22 * scale))));
-        resizeSquare(mediaNoteView, dp(Math.max(26, Math.round(32 * scale))));
+        resizeSquare(mediaNoteView, dp(Math.max(30, Math.round(40 * scale))));
         mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(21f, 25f * scale));
-        int mediaPad = dp(Math.max(5, Math.round(7 * scale)));
-        resizeStatusIcon(mediaPrevView, dp(Math.max(26, Math.round(32 * scale))), mediaPad);
-        resizeStatusIcon(mediaPlayPauseView, dp(Math.max(28, Math.round(36 * scale))), mediaPad);
-        resizeStatusIcon(mediaNextView, dp(Math.max(26, Math.round(32 * scale))), mediaPad);
+        int mediaPad = dp(Math.max(4, Math.round(6 * scale)));
+        resizeStatusIcon(mediaPrevView, dp(Math.max(30, Math.round(40 * scale))), mediaPad);
+        resizeStatusIcon(mediaPlayPauseView, dp(Math.max(34, Math.round(44 * scale))), mediaPad);
+        resizeStatusIcon(mediaNextView, dp(Math.max(30, Math.round(40 * scale))), mediaPad);
 
-        int iconSize = dp(Math.max(30, Math.round(38 * scale)));
+        int iconSize = dp(Math.max(36, Math.round(48 * scale)));
         int iconPad = dp(Math.max(4, Math.round(7 * scale)));
         resizeStatusIcon(carPlayView, iconSize, iconPad);
         resizeStatusIcon(androidAutoView, iconSize, iconPad);
@@ -540,7 +540,7 @@ final class StatusBarView extends LinearLayout {
         resizeStatusIcon(btView, iconSize, iconPad);
         resizeStatusIcon(settingsView, iconSize, iconPad);
 
-        resizeSquare(netImgView, dp(Math.max(24, Math.round(30 * scale))));
+        resizeSquare(netImgView, dp(Math.max(28, Math.round(38 * scale))));
         netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * scale);
     }
 
@@ -615,8 +615,8 @@ final class StatusBarView extends LinearLayout {
         if ("volume".equals(id) || "app_chip".equals(id) || "date".equals(id) || "clock".equals(id)) {
             return 16;
         }
-        if ("network".equals(id)) return 14;
-        return 10;
+        if ("network".equals(id)) return 12;
+        return 8;
     }
 
     private static void setHorizontalMargins(View view, int leftPx, int rightPx) {

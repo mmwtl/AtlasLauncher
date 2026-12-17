@@ -10,7 +10,10 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.os.Binder;
@@ -68,6 +71,7 @@ final class ProjectionController {
             "com.andrerinas.headunitrevived",
             "com.andrerinas.openheadunit"
     };
+    private static final String OHU_AUTOMATION_RECEIVER = "com.andrerinas.openheadunit.automation.AutomationReceiver";
     private static final String OHU_AUTOMATION_ACTIVITY = "com.andrerinas.openheadunit.main.AutomationActivity";
     private static final String OHU_PROJECTION_ACTIVITY = "com.andrerinas.openheadunit.aap.AapProjectionActivity";
     private static final String OHU_ACTION_START_WIRELESS = "com.andrerinas.openheadunit.ACTION_START_WIRELESS";
@@ -362,16 +366,18 @@ final class ProjectionController {
             SystemActions.toast(context, "OpenHeadUnit не установлен");
             return;
         }
-        if (sendOpenHeadUnitAutomation(pkg, OHU_ACTION_RAISE_PROJECTION)) {
+        if (sendOpenHeadUnitAutomation(pkg, OHU_ACTION_RAISE_PROJECTION, null)) {
             return;
         }
         try {
             Intent intent = new Intent();
             intent.setComponent(new ComponentName(pkg, OHU_PROJECTION_ACTIVITY));
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-            context.startActivity(intent);
+            context.startActivity(intent, SystemActions.defaultDisplayOptions());
         } catch (Throwable t) {
-            launchPackage(pkg);
+            if (!launchPackage(pkg)) {
+                SystemActions.toast(context, "Не удалось открыть OpenHeadUnit");
+            }
         }
     }
 
@@ -384,8 +390,8 @@ final class ProjectionController {
         if (deviceItem != null && deviceItem.device != null && !deviceItem.connected) {
             ConnectivityHelper.toggleBluetoothDevice(context, deviceItem.device, true);
         }
-        boolean startedWireless = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_START_WIRELESS);
-        boolean checkedUsb = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_CONNECT);
+        boolean startedWireless = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_START_WIRELESS, deviceItem);
+        boolean checkedUsb = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_CONNECT, deviceItem);
         if (startedWireless || checkedUsb) {
             SystemActions.toast(context, "Подключение Android Auto…");
             handler.postDelayed(this::refreshStates, 1800L);
@@ -397,7 +403,7 @@ final class ProjectionController {
     void disconnectAndroidAuto() {
         String pkg = findOpenHeadUnitPackage();
         if (pkg == null) return;
-        if (sendOpenHeadUnitAutomation(pkg, OHU_ACTION_DISCONNECT)) {
+        if (sendOpenHeadUnitAutomation(pkg, OHU_ACTION_DISCONNECT, null)) {
             SystemActions.toast(context, "Отключение Android Auto…");
             handler.postDelayed(this::refreshStates, 1200L);
         }
@@ -665,30 +671,164 @@ final class ProjectionController {
         return false;
     }
 
-    private boolean sendOpenHeadUnitAutomation(String pkg, String action) {
-        try {
-            Intent intent = new Intent(action);
-            intent.setComponent(new ComponentName(pkg, OHU_AUTOMATION_ACTIVITY));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(intent);
-            return true;
-        } catch (Throwable t) {
-            Log.w(SystemActions.TAG, "OpenHeadUnit automation failed for " + action, t);
-            return false;
+    private boolean sendOpenHeadUnitAutomation(String pkg, String action, ConnectivityHelper.BtDeviceItem deviceItem) {
+        PackageManager pm = context.getPackageManager();
+        if (pm == null) return false;
+
+        // 1. BroadcastReceiver automation (OpenHeadUnit 4.0+ AutomationReceiver)
+        String receiverClass = findMatchingReceiver(pm, pkg, action);
+        if (receiverClass != null) {
+            try {
+                Intent broadcast = new Intent(action);
+                broadcast.setComponent(new ComponentName(pkg, receiverClass));
+                if (deviceItem != null && OHU_ACTION_CONNECT.equals(action)) {
+                    if (deviceItem.address != null && !deviceItem.address.isEmpty()) {
+                        broadcast.putExtra("mac", deviceItem.address);
+                    }
+                    if (deviceItem.name != null && !deviceItem.name.isEmpty()) {
+                        broadcast.putExtra("device_name", deviceItem.name);
+                    }
+                }
+                context.sendBroadcast(broadcast);
+                return true;
+            } catch (Throwable t) {
+                Log.e(SystemActions.TAG, "OpenHeadUnit broadcast automation failed for " + action, t);
+            }
         }
+
+        // 2. Activity automation (AutomationActivity in OHU builds that expose it)
+        String activityClass = findMatchingAutomationActivity(pm, pkg, action);
+        if (activityClass != null) {
+            try {
+                Intent intent = new Intent(action);
+                intent.setComponent(new ComponentName(pkg, activityClass));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(intent, SystemActions.defaultDisplayOptions());
+                return true;
+            } catch (Throwable t) {
+                Log.e(SystemActions.TAG, "OpenHeadUnit activity automation failed for " + action, t);
+            }
+        }
+        return false;
+    }
+
+    private String findMatchingReceiver(PackageManager pm, String pkg, String action) {
+        try {
+            List<ResolveInfo> resolved = pm.queryBroadcastReceivers(new Intent(action).setPackage(pkg), 0);
+            if (resolved != null) {
+                for (ResolveInfo ri : resolved) {
+                    if (ri != null && ri.activityInfo != null && ri.activityInfo.exported) {
+                        return ri.activityInfo.name;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_RECEIVERS);
+            if (pi != null && pi.receivers != null) {
+                for (ActivityInfo ai : pi.receivers) {
+                    if (ai == null || !ai.exported || ai.name == null) continue;
+                    if (OHU_AUTOMATION_RECEIVER.equals(ai.name) || ai.name.endsWith(".AutomationReceiver")) {
+                        return ai.name;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private String findMatchingAutomationActivity(PackageManager pm, String pkg, String action) {
+        try {
+            List<ResolveInfo> resolved = pm.queryIntentActivities(new Intent(action).setPackage(pkg), 0);
+            if (resolved != null) {
+                for (ResolveInfo ri : resolved) {
+                    if (ri != null && ri.activityInfo != null && ri.activityInfo.exported) {
+                        return ri.activityInfo.name;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES);
+            if (pi != null && pi.activities != null) {
+                for (ActivityInfo ai : pi.activities) {
+                    if (ai == null || !ai.exported || ai.name == null) continue;
+                    if (OHU_AUTOMATION_ACTIVITY.equals(ai.name) || ai.name.endsWith(".AutomationActivity")) {
+                        return ai.name;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     private boolean launchPackage(String pkg) {
+        PackageManager pm = context.getPackageManager();
+        if (pm == null) return false;
+        android.os.Bundle options = SystemActions.defaultDisplayOptions();
         try {
-            Intent launch = context.getPackageManager().getLaunchIntentForPackage(pkg);
-            if (launch == null) return false;
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-            context.startActivity(launch);
-            return true;
+            Intent launch = pm.getLaunchIntentForPackage(pkg);
+            if (launch == null) {
+                launch = pm.getLeanbackLaunchIntentForPackage(pkg);
+            }
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                context.startActivity(launch, options);
+                return true;
+            }
         } catch (Throwable t) {
-            Log.w(SystemActions.TAG, "launchPackage failed: " + pkg, t);
-            return false;
+            Log.e(SystemActions.TAG, "launchPackage standard intent failed: " + pkg, t);
         }
+        try {
+            List<ResolveInfo> mains = pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).setPackage(pkg), 0);
+            if (mains != null) {
+                for (ResolveInfo ri : mains) {
+                    if (ri != null && ri.activityInfo != null && ri.activityInfo.exported) {
+                        Intent intent = new Intent(Intent.ACTION_MAIN);
+                        intent.setComponent(new ComponentName(pkg, ri.activityInfo.name));
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                        context.startActivity(intent, options);
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Log.e(SystemActions.TAG, "launchPackage ACTION_MAIN fallback failed: " + pkg, t);
+        }
+        try {
+            PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES);
+            if (pi != null && pi.activities != null) {
+                String fallback = null;
+                for (ActivityInfo ai : pi.activities) {
+                    if (ai == null || !ai.exported || ai.name == null) continue;
+                    if (ai.name.endsWith(".AutomationActivity") || ai.name.endsWith(".AapProjectionActivity")) {
+                        continue;
+                    }
+                    if (ai.name.contains("Main")) {
+                        Intent intent = new Intent(Intent.ACTION_MAIN);
+                        intent.setComponent(new ComponentName(pkg, ai.name));
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                        context.startActivity(intent, options);
+                        return true;
+                    }
+                    if (fallback == null) fallback = ai.name;
+                }
+                if (fallback != null) {
+                    Intent intent = new Intent(Intent.ACTION_MAIN);
+                    intent.setComponent(new ComponentName(pkg, fallback));
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    context.startActivity(intent, options);
+                    return true;
+                }
+            }
+        } catch (Throwable t) {
+            Log.e(SystemActions.TAG, "launchPackage PackageInfo fallback failed: " + pkg, t);
+        }
+        return false;
     }
 
     private boolean isPackageInstalled(String pkg) {

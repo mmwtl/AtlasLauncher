@@ -238,11 +238,11 @@ final class ConnectivityPopupController {
 
         LinearLayout card = new LinearLayout(safeContext);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(20), dp(18), dp(20), dp(18));
+        card.setPadding(dp(28), dp(24), dp(28), dp(24));
         card.setClickable(true); // Prevent taps inside the card from dismissing via backdrop.
         GradientDrawable cardBg = new GradientDrawable();
         cardBg.setColor(lightStyle ? 0xF7F2F5F9 : 0xF5141923);
-        cardBg.setCornerRadius(dp(24));
+        cardBg.setCornerRadius(dp(30));
         cardBg.setStroke(Math.max(1, dp(1)), lightStyle ? 0x26000000 : 0x33FFFFFF);
         card.setBackground(cardBg);
 
@@ -256,17 +256,17 @@ final class ConnectivityPopupController {
         tabGpsBtn = makeTabButton("GPS", Tab.GPS);
 
         header.addView(tabWifiBtn, tabLp(0));
-        header.addView(tabBtBtn, tabLp(dp(8)));
-        header.addView(tabGpsBtn, tabLp(dp(8)));
+        header.addView(tabBtBtn, tabLp(dp(10)));
+        header.addView(tabGpsBtn, tabLp(dp(10)));
 
         TextView closeBtn = new TextView(safeContext);
         closeBtn.setText("✕");
-        closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
         closeBtn.setTextColor(mutedTextColor());
         closeBtn.setGravity(Gravity.CENTER);
         closeBtn.setOnClickListener(v -> dismiss());
-        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        closeLp.leftMargin = dp(8);
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+        closeLp.leftMargin = dp(10);
         header.addView(closeBtn, closeLp);
 
         card.addView(header, new LinearLayout.LayoutParams(
@@ -276,13 +276,15 @@ final class ConnectivityPopupController {
         contentContainer.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams contentLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        contentLp.topMargin = dp(14);
+        contentLp.topMargin = dp(18);
         card.addView(contentContainer, contentLp);
 
+        int screenWidth = safeContext.getResources().getDisplayMetrics().widthPixels;
+        int cardWidth = screenWidth > 0 ? Math.min(dp(700), Math.max(dp(440), screenWidth - dp(48))) : dp(700);
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
-                dp(490), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        cardLp.topMargin = dp(topBarHeightDp + 10);
-        cardLp.rightMargin = dp(20);
+                cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        cardLp.topMargin = dp(topBarHeightDp + 12);
+        cardLp.rightMargin = dp(24);
         backdrop.addView(card, cardLp);
         return backdrop;
     }
@@ -290,11 +292,11 @@ final class ConnectivityPopupController {
     private TextView makeTabButton(String label, Tab tab) {
         TextView btn = new TextView(safeContext);
         btn.setText(label);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         btn.setGravity(Gravity.CENTER);
         btn.setSingleLine(true);
-        btn.setPadding(dp(12), dp(10), dp(12), dp(10));
+        btn.setPadding(dp(16), dp(14), dp(16), dp(14));
         btn.setOnClickListener(v -> {
             if (activeTab != tab) {
                 activeTab = tab;
@@ -321,7 +323,7 @@ final class ConnectivityPopupController {
     private void styleTabButton(TextView btn, boolean selected) {
         if (btn == null) return;
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14));
+        bg.setCornerRadius(dp(18));
         if (selected) {
             bg.setColor(accentColor());
             btn.setTextColor(Color.WHITE);
@@ -394,7 +396,7 @@ final class ConnectivityPopupController {
                             () -> SystemActions.toast(safeContext, "Не удалось переключить точку доступа"));
                     scheduleRefresh();
                 });
-        addWithTopMargin(parent, hsRow, dp(10));
+        addWithTopMargin(parent, hsRow, dp(14));
 
         // Networks section header + Refresh button
         LinearLayout secHeader = new LinearLayout(safeContext);
@@ -402,17 +404,17 @@ final class ConnectivityPopupController {
         secHeader.setGravity(Gravity.CENTER_VERTICAL);
         TextView secTitle = new TextView(safeContext);
         secTitle.setText("Сети Wi-Fi");
-        secTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        secTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         secTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         secTitle.setTextColor(mutedTextColor());
         secHeader.addView(secTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView refreshBtn = new TextView(safeContext);
         refreshBtn.setText("Обновить");
-        refreshBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        refreshBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         refreshBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         refreshBtn.setTextColor(accentColor());
-        refreshBtn.setPadding(dp(10), dp(6), dp(4), dp(6));
+        refreshBtn.setPadding(dp(14), dp(8), dp(6), dp(8));
         refreshBtn.setOnClickListener(v -> {
             ConnectivityHelper.startWifiScan(safeContext);
             if (onRequestInternetProbe != null) onRequestInternetProbe.run();
@@ -420,42 +422,42 @@ final class ConnectivityPopupController {
             scheduleRefresh();
         });
         secHeader.addView(refreshBtn);
-        addWithTopMargin(parent, secHeader, dp(14));
+        addWithTopMargin(parent, secHeader, dp(20));
 
         if (!wifiOn) {
-            addWithTopMargin(parent, makeEmptyHint("Включите Wi-Fi для просмотра доступных сетей"), dp(6));
+            addWithTopMargin(parent, makeEmptyHint("Включите Wi-Fi для просмотра доступных сетей"), dp(8));
         } else {
             List<ConnectivityHelper.WifiNetworkItem> networks = ConnectivityHelper.listWifiNetworks(safeContext);
             if (networks.isEmpty()) {
-                addWithTopMargin(parent, makeEmptyHint("Сети не найдены (идёт сканирование…)"), dp(6));
+                addWithTopMargin(parent, makeEmptyHint("Сети не найдены (идёт сканирование…)"), dp(8));
             } else {
-                ScrollView scroller = makeBoundedScrollView(dp(320));
+                ScrollView scroller = makeBoundedScrollView(dp(460));
                 LinearLayout list = new LinearLayout(safeContext);
                 list.setOrientation(LinearLayout.VERTICAL);
                 for (int i = 0; i < networks.size(); i++) {
                     ConnectivityHelper.WifiNetworkItem item = networks.get(i);
                     View row = makeWifiItemRow(item);
-                    if (i > 0) addWithTopMargin(list, row, dp(6));
+                    if (i > 0) addWithTopMargin(list, row, dp(10));
                     else list.addView(row);
                 }
                 scroller.addView(list);
-                addWithTopMargin(parent, scroller, dp(8));
+                addWithTopMargin(parent, scroller, dp(10));
             }
         }
 
         addWithTopMargin(parent, makeFooterButton("Все настройки Wi-Fi", () -> {
             dismiss();
             SystemActions.openSettings(safeContext, Settings.ACTION_WIFI_SETTINGS);
-        }), dp(14));
+        }), dp(18));
     }
 
     private View makeWifiItemRow(ConnectivityHelper.WifiNetworkItem item) {
         LinearLayout row = new LinearLayout(safeContext);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        row.setPadding(dp(18), dp(16), dp(18), dp(16));
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14));
+        bg.setCornerRadius(dp(18));
         if (item.connected) {
             bg.setColor(selectedTileBgColor());
             bg.setStroke(Math.max(1, dp(1)), accentColor());
@@ -469,13 +471,13 @@ final class ConnectivityPopupController {
         icon.setSignalState(true, item.level, false, 0);
         ImageView img = new ImageView(safeContext);
         img.setImageDrawable(icon);
-        row.addView(img, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        row.addView(img, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
         LinearLayout texts = new LinearLayout(safeContext);
         texts.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(safeContext);
         name.setText(item.ssid);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23);
         name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         name.setTextColor(primaryTextColor());
         name.setSingleLine(true);
@@ -488,13 +490,13 @@ final class ConnectivityPopupController {
                 : !item.secured ? "Открытая сеть"
                 : "Защищена • открыть настройки";
         sub.setText(desc);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         sub.setTextColor(item.connected ? okColor() : mutedTextColor());
         sub.setSingleLine(true);
         texts.addView(sub);
 
         LinearLayout.LayoutParams txtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        txtLp.leftMargin = dp(12);
+        txtLp.leftMargin = dp(16);
         row.addView(texts, txtLp);
 
         row.setOnClickListener(v -> {
@@ -540,49 +542,49 @@ final class ConnectivityPopupController {
         // Quick CarPlay & Android Auto (OpenHeadUnit) projection tiles (gray when idle, colored when active)
         if (projectionController != null) {
             projectionController.refreshStates();
-            addWithTopMargin(parent, makeProjectionQuickRow(), dp(10));
+            addWithTopMargin(parent, makeProjectionQuickRow(), dp(14));
         }
 
         TextView secTitle = new TextView(safeContext);
         secTitle.setText("Сопряжённые устройства");
-        secTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        secTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         secTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         secTitle.setTextColor(mutedTextColor());
-        addWithTopMargin(parent, secTitle, dp(14));
+        addWithTopMargin(parent, secTitle, dp(20));
 
         if (!btOn) {
-            addWithTopMargin(parent, makeEmptyHint("Включите Bluetooth для просмотра устройств"), dp(6));
+            addWithTopMargin(parent, makeEmptyHint("Включите Bluetooth для просмотра устройств"), dp(8));
         } else {
             List<ConnectivityHelper.BtDeviceItem> devices = ConnectivityHelper.listBondedBluetoothDevices();
             if (devices.isEmpty()) {
-                addWithTopMargin(parent, makeEmptyHint("Нет сопряжённых устройств"), dp(6));
+                addWithTopMargin(parent, makeEmptyHint("Нет сопряжённых устройств"), dp(8));
             } else {
-                ScrollView scroller = makeBoundedScrollView(dp(340));
+                ScrollView scroller = makeBoundedScrollView(dp(480));
                 LinearLayout list = new LinearLayout(safeContext);
                 list.setOrientation(LinearLayout.VERTICAL);
                 for (int i = 0; i < devices.size(); i++) {
                     View row = makeBtDeviceRow(devices.get(i));
-                    if (i > 0) addWithTopMargin(list, row, dp(6));
+                    if (i > 0) addWithTopMargin(list, row, dp(10));
                     else list.addView(row);
                 }
                 scroller.addView(list);
-                addWithTopMargin(parent, scroller, dp(8));
+                addWithTopMargin(parent, scroller, dp(10));
             }
         }
 
         addWithTopMargin(parent, makeFooterButton("Все настройки Bluetooth", () -> {
             dismiss();
             SystemActions.openSettings(safeContext, Settings.ACTION_BLUETOOTH_SETTINGS);
-        }), dp(14));
+        }), dp(18));
     }
 
     private View makeBtDeviceRow(ConnectivityHelper.BtDeviceItem item) {
         LinearLayout row = new LinearLayout(safeContext);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        row.setPadding(dp(18), dp(16), dp(18), dp(16));
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14));
+        bg.setCornerRadius(dp(18));
         if (item.connected) {
             bg.setColor(selectedTileBgColor());
             bg.setStroke(Math.max(1, dp(1)), accentColor());
@@ -596,13 +598,13 @@ final class ConnectivityPopupController {
         icon.setSignalState(true, item.connected ? 1 : 0, item.connected, okColor());
         ImageView img = new ImageView(safeContext);
         img.setImageDrawable(icon);
-        row.addView(img, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        row.addView(img, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
         LinearLayout texts = new LinearLayout(safeContext);
         texts.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(safeContext);
         name.setText(item.name);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23);
         name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         name.setTextColor(primaryTextColor());
         name.setSingleLine(true);
@@ -611,13 +613,13 @@ final class ConnectivityPopupController {
 
         TextView sub = new TextView(safeContext);
         sub.setText(item.connected ? "Подключено • нажать для отключения" : "Сопряжено • нажать для подключения");
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         sub.setTextColor(item.connected ? okColor() : mutedTextColor());
         sub.setSingleLine(true);
         texts.addView(sub);
 
         LinearLayout.LayoutParams txtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        txtLp.leftMargin = dp(12);
+        txtLp.leftMargin = dp(16);
         row.addView(texts, txtLp);
 
         if (projectionController != null) {
@@ -644,8 +646,8 @@ final class ConnectivityPopupController {
                             }
                             return true;
                         });
-                LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(dp(40), dp(40));
-                cpLp.leftMargin = dp(8);
+                LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+                cpLp.leftMargin = dp(10);
                 row.addView(cpBtn, cpLp);
             }
             if (showAa) {
@@ -663,8 +665,8 @@ final class ConnectivityPopupController {
                             }
                             return true;
                         });
-                LinearLayout.LayoutParams aaLp = new LinearLayout.LayoutParams(dp(40), dp(40));
-                aaLp.leftMargin = dp(6);
+                LinearLayout.LayoutParams aaLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+                aaLp.leftMargin = dp(8);
                 row.addView(aaBtn, aaLp);
             }
         }
@@ -723,7 +725,7 @@ final class ConnectivityPopupController {
                     }
                 });
         LinearLayout.LayoutParams aaLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        aaLp.leftMargin = dp(8);
+        aaLp.leftMargin = dp(12);
         row.addView(aaTile, aaLp);
         return row;
     }
@@ -733,9 +735,9 @@ final class ConnectivityPopupController {
         LinearLayout tile = new LinearLayout(safeContext);
         tile.setOrientation(LinearLayout.HORIZONTAL);
         tile.setGravity(Gravity.CENTER_VERTICAL);
-        tile.setPadding(dp(12), dp(10), dp(12), dp(10));
+        tile.setPadding(dp(16), dp(14), dp(16), dp(14));
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14));
+        bg.setCornerRadius(dp(18));
         bg.setColor(active ? selectedTileBgColor() : tileBgColor());
         if (active) {
             bg.setStroke(Math.max(1, dp(1)), activeBorderColor);
@@ -746,13 +748,13 @@ final class ConnectivityPopupController {
         badge.setSignalState(active, active ? 1 : 0, false, 0);
         ImageView img = new ImageView(safeContext);
         img.setImageDrawable(badge);
-        tile.addView(img, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        tile.addView(img, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         LinearLayout texts = new LinearLayout(safeContext);
         texts.setOrientation(LinearLayout.VERTICAL);
         TextView titleView = new TextView(safeContext);
         titleView.setText(title);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         titleView.setTextColor(primaryTextColor());
         titleView.setSingleLine(true);
@@ -760,14 +762,14 @@ final class ConnectivityPopupController {
 
         TextView subView = new TextView(safeContext);
         subView.setText(subtitle);
-        subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         subView.setTextColor(active ? okColor() : mutedTextColor());
         subView.setSingleLine(true);
         subView.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(subView);
 
         LinearLayout.LayoutParams txtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        txtLp.leftMargin = dp(10);
+        txtLp.leftMargin = dp(14);
         tile.addView(texts, txtLp);
 
         tile.setOnClickListener(v -> onTap.run());
@@ -817,10 +819,10 @@ final class ConnectivityPopupController {
         // Details card
         LinearLayout infoBox = new LinearLayout(safeContext);
         infoBox.setOrientation(LinearLayout.VERTICAL);
-        infoBox.setPadding(dp(16), dp(14), dp(16), dp(14));
+        infoBox.setPadding(dp(22), dp(18), dp(22), dp(18));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(tileBgColor());
-        bg.setCornerRadius(dp(16));
+        bg.setCornerRadius(dp(20));
         infoBox.setBackground(bg);
 
         infoBox.addView(makeInfoLine("Состояние", gps.statusLabel(), statusColor));
@@ -828,19 +830,19 @@ final class ConnectivityPopupController {
                 : gps.hasSatelliteInfo
                 ? (gps.usedSatellites + " в работе / " + gps.totalSatellites + " видно")
                 : "ожидание данных…";
-        addWithTopMargin(infoBox, makeInfoLine("Спутники", satText, primaryTextColor()), dp(8));
+        addWithTopMargin(infoBox, makeInfoLine("Спутники", satText, primaryTextColor()), dp(12));
 
         String accText = !gps.enabled || !gps.hasFix ? "—"
                 : gps.hasAccuracy ? String.format(Locale.getDefault(), "±%.0f м", gps.accuracyMeters)
                 : "есть фикс";
-        addWithTopMargin(infoBox, makeInfoLine("Точность", accText, primaryTextColor()), dp(8));
+        addWithTopMargin(infoBox, makeInfoLine("Точность", accText, primaryTextColor()), dp(12));
 
-        addWithTopMargin(parent, infoBox, dp(12));
+        addWithTopMargin(parent, infoBox, dp(16));
 
         addWithTopMargin(parent, makeFooterButton("Настройки геолокации", () -> {
             dismiss();
             SystemActions.openSettings(safeContext, Settings.ACTION_LOCATION_SOURCE_SETTINGS);
-        }), dp(14));
+        }), dp(18));
     }
 
     // ---- Reusable UI pieces ----
@@ -850,24 +852,24 @@ final class ConnectivityPopupController {
         LinearLayout row = new LinearLayout(safeContext);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(14), dp(14), dp(14));
+        row.setPadding(dp(22), dp(18), dp(18), dp(18));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(tileBgColor());
-        bg.setCornerRadius(dp(16));
+        bg.setCornerRadius(dp(20));
         row.setBackground(bg);
 
         LinearLayout texts = new LinearLayout(safeContext);
         texts.setOrientation(LinearLayout.VERTICAL);
         TextView titleView = new TextView(safeContext);
         titleView.setText(title);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 25);
         titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         titleView.setTextColor(primaryTextColor());
         texts.addView(titleView);
 
         TextView subView = new TextView(safeContext);
         subView.setText(subtitle);
-        subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         subView.setTextColor(subtitleColor);
         subView.setSingleLine(true);
         subView.setEllipsize(TextUtils.TruncateAt.END);
@@ -877,12 +879,12 @@ final class ConnectivityPopupController {
 
         TextView pill = new TextView(safeContext);
         pill.setText(busy ? "…" : isOn ? "Вкл" : "Выкл");
-        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         pill.setGravity(Gravity.CENTER);
-        pill.setPadding(dp(18), dp(10), dp(18), dp(10));
+        pill.setPadding(dp(22), dp(14), dp(22), dp(14));
         GradientDrawable pillBg = new GradientDrawable();
-        pillBg.setCornerRadius(dp(14));
+        pillBg.setCornerRadius(dp(18));
         if (isOn) {
             pillBg.setColor(accentColor());
             pill.setTextColor(Color.WHITE);
@@ -891,8 +893,8 @@ final class ConnectivityPopupController {
             pill.setTextColor(primaryTextColor());
         }
         pill.setBackground(pillBg);
-        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT);
-        pillLp.leftMargin = dp(12);
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(dp(116), ViewGroup.LayoutParams.WRAP_CONTENT);
+        pillLp.leftMargin = dp(16);
         row.addView(pill, pillLp);
 
         if (!busy && onToggle != null) {
@@ -907,13 +909,13 @@ final class ConnectivityPopupController {
         line.setGravity(Gravity.CENTER_VERTICAL);
         TextView left = new TextView(safeContext);
         left.setText(label);
-        left.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        left.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         left.setTextColor(mutedTextColor());
         line.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView right = new TextView(safeContext);
         right.setText(value);
-        right.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        right.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         right.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         right.setTextColor(valueColor);
         line.addView(right);
@@ -923,23 +925,23 @@ final class ConnectivityPopupController {
     private TextView makeEmptyHint(String text) {
         TextView tv = new TextView(safeContext);
         tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         tv.setTextColor(mutedTextColor());
-        tv.setPadding(dp(4), dp(10), dp(4), dp(10));
+        tv.setPadding(dp(6), dp(14), dp(6), dp(14));
         return tv;
     }
 
     private TextView makeFooterButton(String label, Runnable onClick) {
         TextView btn = new TextView(safeContext);
         btn.setText(label);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         btn.setTextColor(accentColor());
         btn.setGravity(Gravity.CENTER);
-        btn.setPadding(dp(16), dp(13), dp(16), dp(13));
+        btn.setPadding(dp(20), dp(18), dp(20), dp(18));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(tileBgColor());
-        bg.setCornerRadius(dp(14));
+        bg.setCornerRadius(dp(18));
         btn.setBackground(bg);
         btn.setOnClickListener(v -> onClick.run());
         return btn;
