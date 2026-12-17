@@ -142,32 +142,54 @@ final class BarIcons {
                     break;
 
                 case CAR_SETTINGS:
-                    // Sleek modern crossover side-profile silhouette (clean continuous curves + wheels)
-                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));
+                    // Stock OneOS front-facing Geely car silhouette (ic_mycar):
+                    // trapezoidal windshield, side mirror tabs, sculpted lower bumper & angled headlights.
+                    strokePaint.setStrokeWidth(Math.max(1.5f, 1.7f * u));
                     path.reset();
-                    // Front bumper -> hood -> windshield -> arched roof -> rear tailgate -> rear wheel
-                    path.moveTo(4.75f * u, 15.6f * u);
-                    path.lineTo(3.6f * u, 15.6f * u);
-                    path.quadTo(2.3f * u, 15.6f * u, 2.4f * u, 14.1f * u);
-                    path.lineTo(2.6f * u, 12.7f * u);
-                    path.quadTo(2.8f * u, 11.0f * u, 4.7f * u, 10.6f * u);
-                    path.lineTo(6.7f * u, 10.2f * u);
-                    path.lineTo(8.9f * u, 7.2f * u);
-                    path.quadTo(9.6f * u, 6.3f * u, 11.1f * u, 6.3f * u);
-                    path.lineTo(15.3f * u, 6.3f * u);
-                    path.quadTo(16.7f * u, 6.3f * u, 17.6f * u, 7.3f * u);
-                    path.lineTo(19.6f * u, 10.3f * u);
-                    path.quadTo(21.5f * u, 10.7f * u, 21.6f * u, 12.4f * u);
-                    path.lineTo(21.6f * u, 14.2f * u);
-                    path.quadTo(21.6f * u, 15.6f * u, 20.2f * u, 15.6f * u);
-                    path.lineTo(19.25f * u, 15.6f * u);
-                    // Lower sill between wheels
-                    path.moveTo(9.55f * u, 15.6f * u);
-                    path.lineTo(14.45f * u, 15.6f * u);
+                    // Continuous outer silhouette: left A-pillar -> roof -> right A-pillar -> right fender
+                    // -> sculpted raised center bumper -> left fender -> beltline
+                    path.moveTo(4.0f * u, 9.85f * u);
+                    path.lineTo(5.8f * u, 6.6f * u);
+                    path.quadTo(6.5f * u, 5.3f * u, 8.0f * u, 5.3f * u);
+                    path.lineTo(16.0f * u, 5.3f * u);
+                    path.quadTo(17.5f * u, 5.3f * u, 18.2f * u, 6.6f * u);
+                    path.lineTo(20.0f * u, 9.85f * u);
+                    path.quadTo(21.7f * u, 10.4f * u, 21.7f * u, 12.2f * u);
+                    path.lineTo(21.7f * u, 17.55f * u);
+                    path.quadTo(21.7f * u, 18.7f * u, 20.55f * u, 18.7f * u);
+                    path.lineTo(19.45f * u, 18.7f * u);
+                    path.quadTo(18.55f * u, 18.7f * u, 17.95f * u, 17.95f * u);
+                    path.quadTo(17.25f * u, 17.1f * u, 16.2f * u, 17.1f * u);
+                    path.lineTo(7.8f * u, 17.1f * u);
+                    path.quadTo(6.75f * u, 17.1f * u, 6.05f * u, 17.95f * u);
+                    path.quadTo(5.45f * u, 18.7f * u, 4.55f * u, 18.7f * u);
+                    path.lineTo(3.45f * u, 18.7f * u);
+                    path.quadTo(2.3f * u, 18.7f * u, 2.3f * u, 17.55f * u);
+                    path.lineTo(2.3f * u, 12.2f * u);
+                    path.quadTo(2.3f * u, 10.4f * u, 4.0f * u, 9.85f * u);
+                    path.close();
+                    // Horizontal hood / beltline + wing mirror stubs
+                    path.moveTo(1.55f * u, 9.45f * u);
+                    path.lineTo(4.0f * u, 9.85f * u);
+                    path.lineTo(20.0f * u, 9.85f * u);
+                    path.lineTo(22.45f * u, 9.45f * u);
                     canvas.drawPath(path, strokePaint);
-                    // Clean round wheels
-                    canvas.drawCircle(7.15f * u, 15.6f * u, 2.3f * u, strokePaint);
-                    canvas.drawCircle(16.85f * u, 15.6f * u, 2.3f * u, strokePaint);
+                    // Left angled headlight swoosh
+                    path.reset();
+                    path.moveTo(4.45f * u, 11.9f * u);
+                    path.quadTo(5.85f * u, 13.15f * u, 8.2f * u, 13.85f * u);
+                    path.quadTo(8.5f * u, 14.4f * u, 7.65f * u, 14.75f * u);
+                    path.quadTo(5.65f * u, 14.65f * u, 4.5f * u, 13.7f * u);
+                    path.close();
+                    canvas.drawPath(path, fillPaint);
+                    // Right angled headlight swoosh (mirror)
+                    path.reset();
+                    path.moveTo(19.55f * u, 11.9f * u);
+                    path.quadTo(18.15f * u, 13.15f * u, 15.8f * u, 13.85f * u);
+                    path.quadTo(15.5f * u, 14.4f * u, 16.35f * u, 14.75f * u);
+                    path.quadTo(18.35f * u, 14.65f * u, 19.5f * u, 13.7f * u);
+                    path.close();
+                    canvas.drawPath(path, fillPaint);
                     break;
 
                 case NAV:
