@@ -21,6 +21,10 @@ final class BarIcons {
         HOME,
         RECENTS,
         ALL_APPS,
+        CAR_SETTINGS,
+        NAV,
+        MUSIC,
+        SHORTCUT,
         CLIMATE,
         VOL_DOWN,
         VOL_UP,
@@ -129,6 +133,61 @@ final class BarIcons {
                             canvas.drawCircle((6f + col * 6f) * u, (6f + row * 6f) * u, r, fillPaint);
                         }
                     }
+                    break;
+
+                case CAR_SETTINGS:
+                    // Clean front-view car silhouette (matches OneOS dock car settings button)
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.9f * u));
+                    path.reset();
+                    path.moveTo(5.2f * u, 11.2f * u);
+                    path.lineTo(7.2f * u, 6.2f * u);
+                    path.lineTo(16.8f * u, 6.2f * u);
+                    path.lineTo(18.8f * u, 11.2f * u);
+                    canvas.drawPath(path, strokePaint);
+                    rect.set(3.8f * u, 11.2f * u, 20.2f * u, 17f * u);
+                    canvas.drawRoundRect(rect, 2.2f * u, 2.2f * u, strokePaint);
+                    canvas.drawLine(6.2f * u, 17f * u, 6.2f * u, 19.2f * u, strokePaint);
+                    canvas.drawLine(17.8f * u, 17f * u, 17.8f * u, 19.2f * u, strokePaint);
+                    canvas.drawCircle(7.4f * u, 14.1f * u, 1.25f * u, fillPaint);
+                    canvas.drawCircle(16.6f * u, 14.1f * u, 1.25f * u, fillPaint);
+                    break;
+
+                case NAV:
+                    // Navigation arrow
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 2f * u));
+                    path.reset();
+                    path.moveTo(12f * u, 4.2f * u);
+                    path.lineTo(19f * u, 19.2f * u);
+                    path.lineTo(12f * u, 15.6f * u);
+                    path.lineTo(5f * u, 19.2f * u);
+                    path.close();
+                    canvas.drawPath(path, strokePaint);
+                    break;
+
+                case MUSIC:
+                    // Beamed musical note
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.9f * u));
+                    path.reset();
+                    path.moveTo(9.5f * u, 16.5f * u);
+                    path.lineTo(9.5f * u, 7f * u);
+                    path.lineTo(18.5f * u, 5.2f * u);
+                    path.lineTo(18.5f * u, 14.8f * u);
+                    canvas.drawPath(path, strokePaint);
+                    canvas.drawCircle(7.5f * u, 17f * u, 2.2f * u, fillPaint);
+                    canvas.drawCircle(16.5f * u, 15.2f * u, 2.2f * u, fillPaint);
+                    break;
+
+                case SHORTCUT:
+                    // 4-point star badge for custom app shortcut
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.9f * u));
+                    path.reset();
+                    path.moveTo(12f * u, 4.2f * u);
+                    path.quadTo(12f * u, 12f * u, 19.8f * u, 12f * u);
+                    path.quadTo(12f * u, 12f * u, 12f * u, 19.8f * u);
+                    path.quadTo(12f * u, 12f * u, 4.2f * u, 12f * u);
+                    path.quadTo(12f * u, 12f * u, 12f * u, 4.2f * u);
+                    path.close();
+                    canvas.drawPath(path, strokePaint);
                     break;
 
                 case CLIMATE:

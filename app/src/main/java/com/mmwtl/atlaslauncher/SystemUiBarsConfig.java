@@ -9,8 +9,8 @@ import android.os.Bundle;
 
 /**
  * SharedPreferences keys, defaults, and IPC serialization for the custom OneOS SystemUI top and
- * bottom bar elements. Served to {@code com.android.systemui} via {@link ThemeProvider} and live
- * change broadcasts.
+ * bottom bar elements. Served to {@code com.android.systemui} (and debug preview overlay) via
+ * {@link ThemeProvider} and live change broadcasts.
  */
 final class SystemUiBarsConfig {
     static final String BARS_PATH = "bars";
@@ -33,12 +33,22 @@ final class SystemUiBarsConfig {
     static final String BOTTOM_HOME = "sysui_bar_bottom_home";
     static final String BOTTOM_RECENTS = "sysui_bar_bottom_recents";
     static final String BOTTOM_ALL_APPS = "sysui_bar_bottom_all_apps";
+    static final String BOTTOM_CAR_SETTINGS = "sysui_bar_bottom_car_settings";
     static final String BOTTOM_TEMP_LEFT = "sysui_bar_bottom_temp_left";
     static final String BOTTOM_CLIMATE = "sysui_bar_bottom_climate";
     static final String BOTTOM_TEMP_RIGHT = "sysui_bar_bottom_temp_right";
     static final String BOTTOM_VOLUME = "sysui_bar_bottom_volume";
+    static final String BOTTOM_SHORTCUT_NAV = "sysui_bar_bottom_shortcut_nav";
+    static final String BOTTOM_SHORTCUT_MUSIC = "sysui_bar_bottom_shortcut_music";
+    static final String BOTTOM_SHORTCUT_CUSTOM = "sysui_bar_bottom_shortcut_custom";
 
-    static final String[] ALL_KEYS = {
+    // Custom target keys (empty = default/unset; otherwise APP:<component> or SHORTCUT:<json>)
+    static final String BOTTOM_CLIMATE_TARGET = "sysui_bar_bottom_climate_target";
+    static final String BOTTOM_SHORTCUT_NAV_TARGET = "sysui_bar_bottom_shortcut_nav_target";
+    static final String BOTTOM_SHORTCUT_MUSIC_TARGET = "sysui_bar_bottom_shortcut_music_target";
+    static final String BOTTOM_SHORTCUT_CUSTOM_TARGET = "sysui_bar_bottom_shortcut_custom_target";
+
+    static final String[] BOOL_KEYS = {
             TOP_CLOCK,
             TOP_DATE,
             TOP_APP_CHIP,
@@ -51,34 +61,72 @@ final class SystemUiBarsConfig {
             BOTTOM_HOME,
             BOTTOM_RECENTS,
             BOTTOM_ALL_APPS,
+            BOTTOM_CAR_SETTINGS,
             BOTTOM_TEMP_LEFT,
             BOTTOM_CLIMATE,
             BOTTOM_TEMP_RIGHT,
-            BOTTOM_VOLUME
+            BOTTOM_VOLUME,
+            BOTTOM_SHORTCUT_NAV,
+            BOTTOM_SHORTCUT_MUSIC,
+            BOTTOM_SHORTCUT_CUSTOM
     };
+
+    static final String[] STRING_KEYS = {
+            BOTTOM_CLIMATE_TARGET,
+            BOTTOM_SHORTCUT_NAV_TARGET,
+            BOTTOM_SHORTCUT_MUSIC_TARGET,
+            BOTTOM_SHORTCUT_CUSTOM_TARGET
+    };
+
+    private static final String[] CURSOR_COLUMNS;
+    static {
+        CURSOR_COLUMNS = new String[BOOL_KEYS.length + STRING_KEYS.length];
+        System.arraycopy(BOOL_KEYS, 0, CURSOR_COLUMNS, 0, BOOL_KEYS.length);
+        System.arraycopy(STRING_KEYS, 0, CURSOR_COLUMNS, BOOL_KEYS.length, STRING_KEYS.length);
+    }
 
     private SystemUiBarsConfig() {
     }
 
+    static boolean defaultBool(String key) {
+        return !(BOTTOM_TEMP_RIGHT.equals(key)
+                || BOTTOM_SHORTCUT_NAV.equals(key)
+                || BOTTOM_SHORTCUT_MUSIC.equals(key)
+                || BOTTOM_SHORTCUT_CUSTOM.equals(key));
+    }
+
     static boolean isEnabled(SharedPreferences prefs, String key) {
-        return prefs == null || prefs.getBoolean(key, true);
+        boolean def = defaultBool(key);
+        return prefs == null ? def : prefs.getBoolean(key, def);
+    }
+
+    static String getTarget(SharedPreferences prefs, String key) {
+        if (prefs == null) return "";
+        String value = prefs.getString(key, "");
+        return value == null ? "" : value;
     }
 
     static Bundle toBundle(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
-        Bundle bundle = new Bundle(ALL_KEYS.length);
-        for (String key : ALL_KEYS) {
+        Bundle bundle = new Bundle(CURSOR_COLUMNS.length);
+        for (String key : BOOL_KEYS) {
             bundle.putBoolean(key, isEnabled(prefs, key));
+        }
+        for (String key : STRING_KEYS) {
+            bundle.putString(key, getTarget(prefs, key));
         }
         return bundle;
     }
 
     static MatrixCursor toCursor(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
-        MatrixCursor cursor = new MatrixCursor(ALL_KEYS, 1);
-        Object[] row = new Object[ALL_KEYS.length];
-        for (int i = 0; i < ALL_KEYS.length; i++) {
-            row[i] = isEnabled(prefs, ALL_KEYS[i]) ? 1 : 0;
+        MatrixCursor cursor = new MatrixCursor(CURSOR_COLUMNS, 1);
+        Object[] row = new Object[CURSOR_COLUMNS.length];
+        for (int i = 0; i < BOOL_KEYS.length; i++) {
+            row[i] = isEnabled(prefs, BOOL_KEYS[i]) ? 1 : 0;
+        }
+        for (int i = 0; i < STRING_KEYS.length; i++) {
+            row[BOOL_KEYS.length + i] = getTarget(prefs, STRING_KEYS[i]);
         }
         cursor.addRow(row);
         return cursor;

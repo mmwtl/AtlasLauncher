@@ -7,8 +7,8 @@ import android.os.Bundle;
 import android.util.Log;
 
 /**
- * Immutable visibility configuration for the custom top status bar and bottom navigation bar,
- * fetched from AtlasLauncher's {@code ThemeProvider} ({@code content://com.geely.atlaslauncher.theme/bars})
+ * Immutable visibility and target configuration for the custom top status bar and bottom navigation
+ * bar, fetched from AtlasLauncher's {@code ThemeProvider} ({@code content://com.geely.atlaslauncher.theme/bars})
  * or received via {@link #ACTION_CONFIG_CHANGED} broadcast.
  */
 final class BarConfig {
@@ -30,14 +30,25 @@ final class BarConfig {
     static final String BOTTOM_HOME = "sysui_bar_bottom_home";
     static final String BOTTOM_RECENTS = "sysui_bar_bottom_recents";
     static final String BOTTOM_ALL_APPS = "sysui_bar_bottom_all_apps";
+    static final String BOTTOM_CAR_SETTINGS = "sysui_bar_bottom_car_settings";
     static final String BOTTOM_TEMP_LEFT = "sysui_bar_bottom_temp_left";
     static final String BOTTOM_CLIMATE = "sysui_bar_bottom_climate";
     static final String BOTTOM_TEMP_RIGHT = "sysui_bar_bottom_temp_right";
     static final String BOTTOM_VOLUME = "sysui_bar_bottom_volume";
+    static final String BOTTOM_SHORTCUT_NAV = "sysui_bar_bottom_shortcut_nav";
+    static final String BOTTOM_SHORTCUT_MUSIC = "sysui_bar_bottom_shortcut_music";
+    static final String BOTTOM_SHORTCUT_CUSTOM = "sysui_bar_bottom_shortcut_custom";
+
+    static final String BOTTOM_CLIMATE_TARGET = "sysui_bar_bottom_climate_target";
+    static final String BOTTOM_SHORTCUT_NAV_TARGET = "sysui_bar_bottom_shortcut_nav_target";
+    static final String BOTTOM_SHORTCUT_MUSIC_TARGET = "sysui_bar_bottom_shortcut_music_target";
+    static final String BOTTOM_SHORTCUT_CUSTOM_TARGET = "sysui_bar_bottom_shortcut_custom_target";
 
     static final BarConfig DEFAULT = new BarConfig(
             true, true, true, true, true, true, true, true,
-            true, true, true, true, true, true, true, true
+            true, true, true, true, true, true, true, false, true,
+            false, false, false,
+            "", "", "", ""
     );
 
     final boolean topClock;
@@ -53,15 +64,28 @@ final class BarConfig {
     final boolean bottomHome;
     final boolean bottomRecents;
     final boolean bottomAllApps;
+    final boolean bottomCarSettings;
     final boolean bottomTempLeft;
     final boolean bottomClimate;
     final boolean bottomTempRight;
     final boolean bottomVolume;
+    final boolean bottomShortcutNav;
+    final boolean bottomShortcutMusic;
+    final boolean bottomShortcutCustom;
+
+    final String bottomClimateTarget;
+    final String bottomShortcutNavTarget;
+    final String bottomShortcutMusicTarget;
+    final String bottomShortcutCustomTarget;
 
     BarConfig(boolean topClock, boolean topDate, boolean topAppChip, boolean topVolume,
               boolean topWifi, boolean topBluetooth, boolean topNetwork, boolean topSettings,
               boolean bottomBack, boolean bottomHome, boolean bottomRecents, boolean bottomAllApps,
-              boolean bottomTempLeft, boolean bottomClimate, boolean bottomTempRight, boolean bottomVolume) {
+              boolean bottomCarSettings, boolean bottomTempLeft, boolean bottomClimate,
+              boolean bottomTempRight, boolean bottomVolume,
+              boolean bottomShortcutNav, boolean bottomShortcutMusic, boolean bottomShortcutCustom,
+              String bottomClimateTarget, String bottomShortcutNavTarget,
+              String bottomShortcutMusicTarget, String bottomShortcutCustomTarget) {
         this.topClock = topClock;
         this.topDate = topDate;
         this.topAppChip = topAppChip;
@@ -74,10 +98,18 @@ final class BarConfig {
         this.bottomHome = bottomHome;
         this.bottomRecents = bottomRecents;
         this.bottomAllApps = bottomAllApps;
+        this.bottomCarSettings = bottomCarSettings;
         this.bottomTempLeft = bottomTempLeft;
         this.bottomClimate = bottomClimate;
         this.bottomTempRight = bottomTempRight;
         this.bottomVolume = bottomVolume;
+        this.bottomShortcutNav = bottomShortcutNav;
+        this.bottomShortcutMusic = bottomShortcutMusic;
+        this.bottomShortcutCustom = bottomShortcutCustom;
+        this.bottomClimateTarget = safe(bottomClimateTarget);
+        this.bottomShortcutNavTarget = safe(bottomShortcutNavTarget);
+        this.bottomShortcutMusicTarget = safe(bottomShortcutMusicTarget);
+        this.bottomShortcutCustomTarget = safe(bottomShortcutCustomTarget);
     }
 
     static BarConfig fromBundle(Bundle b) {
@@ -95,10 +127,18 @@ final class BarConfig {
                 b.getBoolean(BOTTOM_HOME, true),
                 b.getBoolean(BOTTOM_RECENTS, true),
                 b.getBoolean(BOTTOM_ALL_APPS, true),
+                b.getBoolean(BOTTOM_CAR_SETTINGS, true),
                 b.getBoolean(BOTTOM_TEMP_LEFT, true),
                 b.getBoolean(BOTTOM_CLIMATE, true),
-                b.getBoolean(BOTTOM_TEMP_RIGHT, true),
-                b.getBoolean(BOTTOM_VOLUME, true)
+                b.getBoolean(BOTTOM_TEMP_RIGHT, false),
+                b.getBoolean(BOTTOM_VOLUME, true),
+                b.getBoolean(BOTTOM_SHORTCUT_NAV, false),
+                b.getBoolean(BOTTOM_SHORTCUT_MUSIC, false),
+                b.getBoolean(BOTTOM_SHORTCUT_CUSTOM, false),
+                b.getString(BOTTOM_CLIMATE_TARGET, ""),
+                b.getString(BOTTOM_SHORTCUT_NAV_TARGET, ""),
+                b.getString(BOTTOM_SHORTCUT_MUSIC_TARGET, ""),
+                b.getString(BOTTOM_SHORTCUT_CUSTOM_TARGET, "")
         );
     }
 
@@ -115,22 +155,30 @@ final class BarConfig {
         try (Cursor c = context.getContentResolver().query(BARS_URI, null, null, null, null)) {
             if (c != null && c.moveToFirst()) {
                 return new BarConfig(
-                        col(c, TOP_CLOCK),
-                        col(c, TOP_DATE),
-                        col(c, TOP_APP_CHIP),
-                        col(c, TOP_VOLUME),
-                        col(c, TOP_WIFI),
-                        col(c, TOP_BLUETOOTH),
-                        col(c, TOP_NETWORK),
-                        col(c, TOP_SETTINGS),
-                        col(c, BOTTOM_BACK),
-                        col(c, BOTTOM_HOME),
-                        col(c, BOTTOM_RECENTS),
-                        col(c, BOTTOM_ALL_APPS),
-                        col(c, BOTTOM_TEMP_LEFT),
-                        col(c, BOTTOM_CLIMATE),
-                        col(c, BOTTOM_TEMP_RIGHT),
-                        col(c, BOTTOM_VOLUME)
+                        colBool(c, TOP_CLOCK, true),
+                        colBool(c, TOP_DATE, true),
+                        colBool(c, TOP_APP_CHIP, true),
+                        colBool(c, TOP_VOLUME, true),
+                        colBool(c, TOP_WIFI, true),
+                        colBool(c, TOP_BLUETOOTH, true),
+                        colBool(c, TOP_NETWORK, true),
+                        colBool(c, TOP_SETTINGS, true),
+                        colBool(c, BOTTOM_BACK, true),
+                        colBool(c, BOTTOM_HOME, true),
+                        colBool(c, BOTTOM_RECENTS, true),
+                        colBool(c, BOTTOM_ALL_APPS, true),
+                        colBool(c, BOTTOM_CAR_SETTINGS, true),
+                        colBool(c, BOTTOM_TEMP_LEFT, true),
+                        colBool(c, BOTTOM_CLIMATE, true),
+                        colBool(c, BOTTOM_TEMP_RIGHT, false),
+                        colBool(c, BOTTOM_VOLUME, true),
+                        colBool(c, BOTTOM_SHORTCUT_NAV, false),
+                        colBool(c, BOTTOM_SHORTCUT_MUSIC, false),
+                        colBool(c, BOTTOM_SHORTCUT_CUSTOM, false),
+                        colStr(c, BOTTOM_CLIMATE_TARGET),
+                        colStr(c, BOTTOM_SHORTCUT_NAV_TARGET),
+                        colStr(c, BOTTOM_SHORTCUT_MUSIC_TARGET),
+                        colStr(c, BOTTOM_SHORTCUT_CUSTOM_TARGET)
                 );
             }
         } catch (Throwable t) {
@@ -139,8 +187,17 @@ final class BarConfig {
         return DEFAULT;
     }
 
-    private static boolean col(Cursor c, String name) {
+    private static boolean colBool(Cursor c, String name, boolean def) {
         int idx = c.getColumnIndex(name);
-        return idx < 0 || c.getInt(idx) != 0;
+        return idx < 0 ? def : c.getInt(idx) != 0;
+    }
+
+    private static String colStr(Cursor c, String name) {
+        int idx = c.getColumnIndex(name);
+        return idx < 0 ? "" : safe(c.getString(idx));
+    }
+
+    private static String safe(String s) {
+        return s == null ? "" : s;
     }
 }

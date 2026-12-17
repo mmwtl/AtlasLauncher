@@ -9,6 +9,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.database.Cursor;
+import android.graphics.drawable.Drawable;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -22,6 +23,8 @@ import android.view.InputEvent;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.widget.Toast;
+
+import org.json.JSONArray;
 
 import java.lang.reflect.Method;
 import java.util.HashMap;
@@ -38,6 +41,10 @@ final class SystemActions {
     static final String ATLAS_ALL_APPS_ACTIVITY = "com.mmwtl.atlaslauncher.AllAppsActivity";
     static final String HVAC_PACKAGE = "com.geely.hvac";
     static final String HVAC_MAIN_ACTIVITY = "com.geely.hvac.activity.GlyMainActivity";
+    static final String CAR_SETTINGS_PACKAGE = "com.geely.settings";
+    static final String CAR_SETTINGS_ACTIVITY = "com.geely.settings.GlySettingsActivity";
+    static final String APP_PREFIX = "APP:";
+    static final String SHORTCUT_PREFIX = "SHORTCUT:";
     private static final Uri HVAC_QUERY_URI = Uri.parse("content://com.geely.hvac/hvac/query");
     private static final String ACTION_GESTURE_HVAC = "com.geely.screengestureservice.GESTURE_HVAC";
     static final String CAR_MEDIA_VOLUME_KEY = "android.car.VOLUME_GROUP/0";
@@ -256,6 +263,103 @@ final class SystemActions {
             Log.w(TAG, "Failed to open HVAC", t);
             toast(context, "Не удалось открыть климат");
         }
+    }
+
+    static void openCarSettings(Context context) {
+        if (context == null) return;
+        Bundle options = defaultDisplayOptions();
+        try {
+            Intent car = new Intent("com.geely.setting.ACTION_SETTING_SEARCH")
+                    .setComponent(new ComponentName(CAR_SETTINGS_PACKAGE, CAR_SETTINGS_ACTIVITY))
+                    .putExtra("ext1", 0)
+                    .putExtra("ext2", "")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (car.resolveActivity(context.getPackageManager()) != null) {
+                context.startActivity(car, options);
+                return;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Direct GlySettingsActivity launch failed", t);
+        }
+        for (String pkg : new String[]{CAR_SETTINGS_PACKAGE, "com.android.car.settings"}) {
+            try {
+                Intent launch = context.getPackageManager().getLaunchIntentForPackage(pkg);
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(launch, options);
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        openSettings(context, Settings.ACTION_SETTINGS);
+    }
+
+    static boolean launchTarget(Context context, String target) {
+        if (context == null || target == null || target.isEmpty()) return false;
+        Bundle options = defaultDisplayOptions();
+        try {
+            Intent intent = parseTargetIntent(target);
+            if (intent == null) return false;
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent, options);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to launch target: " + target, t);
+            toast(context, "Не удалось открыть приложение");
+            return false;
+        }
+    }
+
+    static Drawable loadTargetIcon(Context context, String target) {
+        if (context == null || target == null || target.isEmpty()) return null;
+        try {
+            PackageManager pm = context.getPackageManager();
+            Intent intent = parseTargetIntent(target);
+            if (intent == null) return null;
+            ComponentName cn = intent.getComponent();
+            if (cn != null) {
+                try {
+                    return pm.getActivityIcon(cn);
+                } catch (Throwable ignored) {
+                }
+                try {
+                    return pm.getApplicationIcon(cn.getPackageName());
+                } catch (Throwable ignored) {
+                }
+            }
+            try {
+                return pm.getActivityIcon(intent);
+            } catch (Throwable ignored) {
+            }
+            String pkg = intent.getPackage();
+            if (pkg != null && !pkg.isEmpty()) {
+                return pm.getApplicationIcon(pkg);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static Intent parseTargetIntent(String target) {
+        try {
+            if (target.startsWith(APP_PREFIX)) {
+                ComponentName cn = ComponentName.unflattenFromString(target.substring(APP_PREFIX.length()));
+                if (cn == null) return null;
+                return new Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setComponent(cn);
+            }
+            if (target.startsWith(SHORTCUT_PREFIX)) {
+                JSONArray arr = new JSONArray(target.substring(SHORTCUT_PREFIX.length()));
+                String uri = arr.optString(1, "");
+                if (uri.isEmpty()) return null;
+                return Intent.parseUri(uri, Intent.URI_INTENT_SCHEME);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to parse target intent: " + target, t);
+        }
+        return null;
     }
 
     static void openSettings(Context context, String action) {

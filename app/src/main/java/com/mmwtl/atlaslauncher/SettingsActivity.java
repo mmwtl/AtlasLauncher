@@ -102,6 +102,8 @@ public final class SettingsActivity extends ScaledActivity {
     private static final String THEME_DRAFT = "theme_draft";
     private static final String GESTURE_FINGERS = "gesture_fingers";
     private static final String SHORTCUT_GESTURE = "shortcut_gesture";
+    private static final String BAR_SHORTCUT_KEY = "bar_shortcut_key";
+    private static final String BAR_SHORTCUT_TOGGLE_KEY = "bar_shortcut_toggle_key";
     private static final int[] TAB_LABELS = {R.string.settings_tab_appearance, R.string.settings_tab_desktop,
             R.string.settings_tab_gestures, R.string.settings_tab_system, R.string.settings_tab_bars};
     private static final String GIB_LAUNCHER = "com.salat.gbinder/com.salat.gbinder.AppLauncher";
@@ -127,6 +129,7 @@ public final class SettingsActivity extends ScaledActivity {
     private static final int PICK_GESTURE_SHORTCUT = 5;
     private static final int PICK_SHORTCUT_ICON = 6;
     private static final int PICK_CLOCK_FONT = 7;
+    private static final int PICK_BAR_SHORTCUT = 8;
     private static final int BACKUP_MAX_BYTES = 256 * 1024;
     private static final int LOCATION_PERMISSION = 4;
     private static final int BOTTOM_MARGIN_STEP_PX = 10;
@@ -164,6 +167,9 @@ public final class SettingsActivity extends ScaledActivity {
     private Runnable shortcutChanged;
     private String shortcutComponent;
     private SystemUiBarsController.Listener barsListener;
+    private String pendingBarTargetKey;
+    private String pendingBarToggleKey;
+    private Runnable refreshBarTargets;
 
     static void open(Context context, int page) {
         open(context, page, 0);
@@ -207,6 +213,8 @@ public final class SettingsActivity extends ScaledActivity {
             gestureFingers = savedInstanceState.getInt(GESTURE_FINGERS);
             String gesture = savedInstanceState.getString(SHORTCUT_GESTURE);
             if (gesture != null) shortcutGesture = GestureMap.Gesture.valueOf(gesture);
+            pendingBarTargetKey = savedInstanceState.getString(BAR_SHORTCUT_KEY);
+            pendingBarToggleKey = savedInstanceState.getString(BAR_SHORTCUT_TOGGLE_KEY);
         }
 
         LinearLayout root = column();
@@ -257,6 +265,8 @@ public final class SettingsActivity extends ScaledActivity {
         state.putBoolean(EDIT_NIGHT, editNight);
         state.putInt(GESTURE_FINGERS, gestureFingers);
         if (shortcutGesture != null) state.putString(SHORTCUT_GESTURE, shortcutGesture.name());
+        if (pendingBarTargetKey != null) state.putString(BAR_SHORTCUT_KEY, pendingBarTargetKey);
+        if (pendingBarToggleKey != null) state.putString(BAR_SHORTCUT_TOGGLE_KEY, pendingBarToggleKey);
         if (themeDraft != null) state.putBundle(THEME_DRAFT, themeDraft.saveState());
         if (shortcutComponent != null) state.putString(EXTRA_COMPONENT, shortcutComponent);
     }
@@ -2117,27 +2127,201 @@ public final class SettingsActivity extends ScaledActivity {
         toggle(topCard, "Настройки", SystemUiBarsConfig.TOP_SETTINGS, true, notify);
 
         LinearLayout bottomCard = card(content, "Нижний бар (навигация и климат)",
-                "Выберите элементы нижней панели. Повторное нажатие на «Климат» или температуру закрывает панель климата.");
+                "Выберите элементы нижней панели. По умолчанию показана одна зона температуры (водитель).");
         toggle(bottomCard, "Назад", SystemUiBarsConfig.BOTTOM_BACK, true, notify);
         toggle(bottomCard, "Домой", SystemUiBarsConfig.BOTTOM_HOME, true, notify);
         toggle(bottomCard, "Недавние", SystemUiBarsConfig.BOTTOM_RECENTS, true, notify);
         toggle(bottomCard, "Все приложения", SystemUiBarsConfig.BOTTOM_ALL_APPS, true, notify);
+        toggle(bottomCard, "Настройки авто", SystemUiBarsConfig.BOTTOM_CAR_SETTINGS, true, notify);
         toggle(bottomCard, "Температура водителя", SystemUiBarsConfig.BOTTOM_TEMP_LEFT, true, notify);
         toggle(bottomCard, "Климат", SystemUiBarsConfig.BOTTOM_CLIMATE, true, notify);
-        toggle(bottomCard, "Температура пассажира", SystemUiBarsConfig.BOTTOM_TEMP_RIGHT, true, notify);
+        Button climateTargetBtn = action(bottomCard, "", null);
+        toggle(bottomCard, "Температура пассажира", SystemUiBarsConfig.BOTTOM_TEMP_RIGHT, false, notify);
         toggle(bottomCard, "Громкость", SystemUiBarsConfig.BOTTOM_VOLUME, true, notify);
 
+        LinearLayout shortcutsCard = card(content, "Ярлыки на нижнем баре",
+                "Добавьте быстрый запуск навигатора, музыки или своего приложения/ярлыка на нижнюю панель.");
+        Switch navSwitch = toggle(shortcutsCard, "Навигатор", SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV, false, notify);
+        Button navTargetBtn = action(shortcutsCard, "", null);
+        Switch musicSwitch = toggle(shortcutsCard, "Музыка", SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC, false, notify);
+        Button musicTargetBtn = action(shortcutsCard, "", null);
+        Switch customSwitch = toggle(shortcutsCard, "Своё приложение", SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM, false, notify);
+        Button customTargetBtn = action(shortcutsCard, "", null);
+
+        refreshBarTargets = () -> {
+            climateTargetBtn.setText("Действие «Климат»: "
+                    + describeBarTarget(SystemUiBarsConfig.getTarget(prefs, SystemUiBarsConfig.BOTTOM_CLIMATE_TARGET),
+                    "Штатный климат OneOS"));
+            navTargetBtn.setText("Навигатор: "
+                    + describeBarTarget(SystemUiBarsConfig.getTarget(prefs, SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV_TARGET),
+                    "Не выбрано"));
+            musicTargetBtn.setText("Музыка: "
+                    + describeBarTarget(SystemUiBarsConfig.getTarget(prefs, SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC_TARGET),
+                    "Не выбрано"));
+            customTargetBtn.setText("Своё приложение: "
+                    + describeBarTarget(SystemUiBarsConfig.getTarget(prefs, SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM_TARGET),
+                    "Не выбрано"));
+            navSwitch.setChecked(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV));
+            musicSwitch.setChecked(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC));
+            customSwitch.setChecked(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM));
+        };
+        climateTargetBtn.setOnClickListener(v -> chooseBarTarget(
+                "Действие кнопки «Климат»", SystemUiBarsConfig.BOTTOM_CLIMATE_TARGET, null,
+                "Штатный климат OneOS"));
+        navTargetBtn.setOnClickListener(v -> chooseBarTarget(
+                "Ярлык «Навигатор»", SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV_TARGET,
+                SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV, "Очистить"));
+        musicTargetBtn.setOnClickListener(v -> chooseBarTarget(
+                "Ярлык «Музыка»", SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC_TARGET,
+                SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC, "Очистить"));
+        customTargetBtn.setOnClickListener(v -> chooseBarTarget(
+                "Своё приложение", SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM_TARGET,
+                SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM, "Очистить"));
+        refreshBarTargets.run();
+
         LinearLayout actionsCard = card(content, "Сброс",
-                "Вернуть отображение всех элементов на верхнем и нижнем барах.");
-        action(actionsCard, "Включить все элементы", () -> {
+                "Вернуть настройки элементов верхнего и нижнего баров по умолчанию.");
+        action(actionsCard, "Сбросить настройки баров", () -> {
             SharedPreferences.Editor editor = prefs.edit();
-            for (String key : SystemUiBarsConfig.ALL_KEYS) {
-                editor.putBoolean(key, true);
+            for (String key : SystemUiBarsConfig.BOOL_KEYS) {
+                editor.putBoolean(key, SystemUiBarsConfig.defaultBool(key));
+            }
+            for (String key : SystemUiBarsConfig.STRING_KEYS) {
+                editor.remove(key);
             }
             editor.apply();
             SystemUiBarsConfig.notifyChanged(this);
             recreate();
         });
+    }
+
+    private void chooseBarTarget(String title, String targetKey, String toggleKey, String resetLabel) {
+        String[] options = {resetLabel, "Выбрать приложение…", "Выбрать ярлык…"};
+        show(new AlertDialog.Builder(this).setTitle(title).setItems(options, (dialog, which) -> {
+            if (which == 0) {
+                prefs.edit().remove(targetKey).apply();
+                SystemUiBarsConfig.notifyChanged(this);
+                if (refreshBarTargets != null) refreshBarTargets.run();
+            } else if (which == 1) {
+                chooseBarApp(title, targetKey, toggleKey);
+            } else {
+                chooseBarShortcut(targetKey, toggleKey);
+            }
+        }));
+    }
+
+    private void chooseBarApp(String title, String targetKey, String toggleKey) {
+        List<HomeActivity.AppEntry> entries = apps();
+        if (entries.isEmpty()) {
+            Toast.makeText(this, "Приложения не найдены", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        CharSequence[] titles = new CharSequence[entries.size()];
+        for (int i = 0; i < entries.size(); i++) titles[i] = entries.get(i).label;
+        show(new AlertDialog.Builder(this).setTitle(title).setItems(titles, (dialog, which) -> {
+            SharedPreferences.Editor editor = prefs.edit()
+                    .putString(targetKey, GestureMap.APP_PREFIX + entries.get(which).component.flattenToString());
+            if (toggleKey != null) editor.putBoolean(toggleKey, true);
+            editor.apply();
+            SystemUiBarsConfig.notifyChanged(this);
+            if (refreshBarTargets != null) refreshBarTargets.run();
+        }));
+    }
+
+    private void chooseBarShortcut(String targetKey, String toggleKey) {
+        PackageManager pm = getPackageManager();
+        Intent pick = new Intent(Intent.ACTION_CREATE_SHORTCUT);
+        List<ResolveInfo> shortcuts = GestureShortcut.providers(this);
+        if (shortcuts.isEmpty()) {
+            Toast.makeText(this, "Нет доступных ярлыков", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        LinearLayout list = column();
+        list.setPadding(dp(24), dp(8), dp(24), dp(16));
+        int maxListHeight = Math.min(dp(560), scroll.getHeight() * 2 / 3);
+        ScrollView scroller = new ScrollView(this) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int height = MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED ? maxListHeight
+                        : Math.min(MeasureSpec.getSize(heightSpec), maxListHeight);
+                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
+            }
+        };
+        scroller.addView(list);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Выберите ярлык").setView(scroller)
+                .setNegativeButton("Отмена", null).create();
+        int iconSize = dp(36);
+        for (ResolveInfo shortcut : shortcuts) {
+            ActivityInfo activity = shortcut.activityInfo;
+            String label = shortcut.loadLabel(pm).toString();
+            String app = activity.applicationInfo.loadLabel(pm).toString();
+            Button row = actionOption(label, false, v -> {
+                dialog.dismiss();
+                try {
+                    pendingBarTargetKey = targetKey;
+                    pendingBarToggleKey = toggleKey;
+                    startActivityForResult(new Intent(pick).setClassName(activity.packageName, activity.name),
+                            PICK_BAR_SHORTCUT);
+                } catch (ActivityNotFoundException | SecurityException error) {
+                    pendingBarTargetKey = null;
+                    pendingBarToggleKey = null;
+                    Toast.makeText(this, "Ярлык недоступен", Toast.LENGTH_SHORT).show();
+                }
+            });
+            if (!app.equals(label)) {
+                SpannableString text = new SpannableString(label + "\n" + app);
+                int subtitle = label.length() + 1;
+                text.setSpan(new ForegroundColorSpan(Ui.TEXT_SECONDARY), subtitle, text.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                text.setSpan(new RelativeSizeSpan(0.85f), subtitle, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                row.setText(text);
+            }
+            Drawable icon = shortcut.loadIcon(pm);
+            icon.setBounds(0, 0, iconSize, iconSize);
+            row.setCompoundDrawablesRelative(icon, null, null, null);
+            row.setCompoundDrawablePadding(dp(12));
+            list.addView(row, margin(6, -2));
+        }
+        dialog.show();
+        sized(dialog);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void saveBarShortcut(String targetKey, String toggleKey, Intent result) {
+        Intent intent = result.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT);
+        if (intent == null) {
+            Toast.makeText(this, "Приложение не вернуло ярлык для запуска", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String label = result.getStringExtra(Intent.EXTRA_SHORTCUT_NAME);
+        String actionValue = new GestureShortcut(TextUtils.isEmpty(label) ? "Ярлык" : label, intent).toAction();
+        SharedPreferences.Editor editor = prefs.edit().putString(targetKey, actionValue);
+        if (toggleKey != null) editor.putBoolean(toggleKey, true);
+        editor.apply();
+        SystemUiBarsConfig.notifyChanged(this);
+        if (refreshBarTargets != null) refreshBarTargets.run();
+    }
+
+    private String describeBarTarget(String target, String emptyLabel) {
+        if (target == null || target.isEmpty()) return emptyLabel;
+        if (GestureShortcut.isShortcut(target)) {
+            GestureShortcut shortcut = GestureShortcut.fromAction(target);
+            return shortcut != null && !TextUtils.isEmpty(shortcut.label) ? shortcut.label : "Ярлык";
+        }
+        if (target.startsWith(GestureMap.APP_PREFIX)) {
+            ComponentName cn = ComponentName.unflattenFromString(target.substring(GestureMap.APP_PREFIX.length()));
+            if (cn != null) {
+                try {
+                    PackageManager pm = getPackageManager();
+                    ActivityInfo info = pm.getActivityInfo(cn, 0);
+                    CharSequence label = info.loadLabel(pm);
+                    if (!TextUtils.isEmpty(label)) return label.toString();
+                } catch (PackageManager.NameNotFoundException ignored) {
+                }
+                return cn.getPackageName();
+            }
+        }
+        return emptyLabel;
     }
 
     private void editFuelFormula(Runnable onSaved) {
@@ -2541,6 +2725,16 @@ public final class SettingsActivity extends ScaledActivity {
             GestureMap.Gesture gesture = shortcutGesture;
             shortcutGesture = null;
             if (gesture != null && result == RESULT_OK && data != null) saveGestureShortcut(gesture, data);
+            return;
+        }
+        if (request == PICK_BAR_SHORTCUT) {
+            String targetKey = pendingBarTargetKey;
+            String toggleKey = pendingBarToggleKey;
+            pendingBarTargetKey = null;
+            pendingBarToggleKey = null;
+            if (targetKey != null && result == RESULT_OK && data != null) {
+                saveBarShortcut(targetKey, toggleKey, data);
+            }
             return;
         }
         if (result != RESULT_OK || data == null) return;

@@ -87,11 +87,22 @@ final class NavBarController {
     private View btnHome;
     private View btnRecents;
     private View btnAllApps;
-    private View dividerNavToClimate;
+    private View btnCarSettings;
+    private View dividerAfterNav;
+    private View btnShortcutNav;
+    private ImageView shortcutNavImg;
+    private BarIcons.IconDrawable shortcutNavFallback;
+    private View btnShortcutMusic;
+    private ImageView shortcutMusicImg;
+    private BarIcons.IconDrawable shortcutMusicFallback;
+    private View btnShortcutCustom;
+    private ImageView shortcutCustomImg;
+    private BarIcons.IconDrawable shortcutCustomFallback;
+    private View dividerAfterShortcuts;
     private View tempLeftGroup;
     private View btnClimate;
     private View tempRightGroup;
-    private View dividerClimateToVol;
+    private View dividerAfterClimate;
     private View volGroupView;
     private TextView tempLeftView;
     private TextView tempRightView;
@@ -269,11 +280,22 @@ final class NavBarController {
         btnHome = null;
         btnRecents = null;
         btnAllApps = null;
-        dividerNavToClimate = null;
+        btnCarSettings = null;
+        dividerAfterNav = null;
+        btnShortcutNav = null;
+        shortcutNavImg = null;
+        shortcutNavFallback = null;
+        btnShortcutMusic = null;
+        shortcutMusicImg = null;
+        shortcutMusicFallback = null;
+        btnShortcutCustom = null;
+        shortcutCustomImg = null;
+        shortcutCustomFallback = null;
+        dividerAfterShortcuts = null;
         tempLeftGroup = null;
         btnClimate = null;
         tempRightGroup = null;
-        dividerClimateToVol = null;
+        dividerAfterClimate = null;
         volGroupView = null;
         tempLeftView = null;
         tempRightView = null;
@@ -399,6 +421,7 @@ final class NavBarController {
     void applyConfig(BarConfig newConfig) {
         this.config = newConfig != null ? newConfig : BarConfig.DEFAULT;
         applyElementVisibility();
+        refreshShortcutIcons();
         if (navWindowRoot != null && (config.bottomTempLeft || config.bottomTempRight)) {
             hvacControl.refreshAsync();
         }
@@ -461,7 +484,7 @@ final class NavBarController {
             topDividerView = topDivider;
         }
 
-        // Primary navigation buttons: Back, Home, Recents, All Apps (48dp icons)
+        // Primary navigation buttons: Back, Home, Recents, All Apps, Car Settings (48dp icons)
         View back = addNavButton(context, row, BarIcons.Kind.BACK, "Назад", 0.85f, 48, bindLiveRefs,
                 v -> SystemActions.pressBack(), null);
         View home = addNavButton(context, row, BarIcons.Kind.HOME, "Домой", 0.85f, 48, bindLiveRefs,
@@ -474,17 +497,37 @@ final class NavBarController {
                 v -> SystemActions.toggleRecents(), null);
         View allApps = addNavButton(context, row, BarIcons.Kind.ALL_APPS, "Приложения", 0.85f, 48, bindLiveRefs,
                 v -> SystemActions.openAllApps(safeContext), null);
+        View carSettings = addNavButton(context, row, BarIcons.Kind.CAR_SETTINGS, "Настройки авто", 0.85f, 48, bindLiveRefs,
+                v -> SystemActions.openCarSettings(safeContext), null);
 
-        View div1 = addDivider(context, row, bindLiveRefs);
+        View divNav = addDivider(context, row, bindLiveRefs);
 
-        // Climate cluster: [Driver Temp] [Climate toggle] [Passenger Temp]
+        // Customizable app shortcut slots: Navigator, Music, Custom App
+        ImageView[] navImgOut = new ImageView[1];
+        BarIcons.IconDrawable[] navFbOut = new BarIcons.IconDrawable[1];
+        View scNav = addShortcutButton(context, row, BarIcons.Kind.NAV, "Навигатор",
+                navImgOut, navFbOut, bindLiveRefs, () -> launchShortcutSlot(config.bottomShortcutNavTarget));
+
+        ImageView[] musicImgOut = new ImageView[1];
+        BarIcons.IconDrawable[] musicFbOut = new BarIcons.IconDrawable[1];
+        View scMusic = addShortcutButton(context, row, BarIcons.Kind.MUSIC, "Музыка",
+                musicImgOut, musicFbOut, bindLiveRefs, () -> launchShortcutSlot(config.bottomShortcutMusicTarget));
+
+        ImageView[] customImgOut = new ImageView[1];
+        BarIcons.IconDrawable[] customFbOut = new BarIcons.IconDrawable[1];
+        View scCustom = addShortcutButton(context, row, BarIcons.Kind.SHORTCUT, "Своё приложение",
+                customImgOut, customFbOut, bindLiveRefs, () -> launchShortcutSlot(config.bottomShortcutCustomTarget));
+
+        View divShortcuts = addDivider(context, row, bindLiveRefs);
+
+        // Climate cluster: [Driver Temp] [Climate button] [Passenger Temp]
         TextView[] leftTempHolder = new TextView[1];
         LinearLayout leftTemp = buildTempGroup(context, HvacControl.AREA_DRIVER, "Температура водителя",
                 leftTempHolder, bindLiveRefs);
         row.addView(leftTemp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.2f));
 
         View climate = addNavButton(context, row, BarIcons.Kind.CLIMATE, "Климат", 0.85f, 48, bindLiveRefs,
-                v -> SystemActions.toggleClimate(safeContext, lastWindowState),
+                v -> triggerClimateAction(),
                 v -> {
                     showDiagnostics();
                     return true;
@@ -495,7 +538,7 @@ final class NavBarController {
                 rightTempHolder, bindLiveRefs);
         row.addView(rightTemp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.2f));
 
-        View div2 = addDivider(context, row, bindLiveRefs);
+        View divClimate = addDivider(context, row, bindLiveRefs);
 
         // Volume group: [-] [Mute / Level] [+]
         LinearLayout volGroup = new LinearLayout(context);
@@ -552,11 +595,22 @@ final class NavBarController {
             btnHome = home;
             btnRecents = recents;
             btnAllApps = allApps;
-            dividerNavToClimate = div1;
+            btnCarSettings = carSettings;
+            dividerAfterNav = divNav;
+            btnShortcutNav = scNav;
+            shortcutNavImg = navImgOut[0];
+            shortcutNavFallback = navFbOut[0];
+            btnShortcutMusic = scMusic;
+            shortcutMusicImg = musicImgOut[0];
+            shortcutMusicFallback = musicFbOut[0];
+            btnShortcutCustom = scCustom;
+            shortcutCustomImg = customImgOut[0];
+            shortcutCustomFallback = customFbOut[0];
+            dividerAfterShortcuts = divShortcuts;
             tempLeftGroup = leftTemp;
             btnClimate = climate;
             tempRightGroup = rightTemp;
-            dividerClimateToVol = div2;
+            dividerAfterClimate = divClimate;
             volGroupView = volGroup;
             tempLeftView = leftTempHolder[0];
             tempRightView = rightTempHolder[0];
@@ -570,11 +624,74 @@ final class NavBarController {
             rippleButtons.add(muteBtn);
 
             applyElementVisibility();
+            refreshShortcutIcons();
             applyTheme(lightStyle);
             refreshVolumeDisplay();
             updateTemperatureViews(hvacControl.getDriverTemp(), hvacControl.getPassengerTemp());
         }
         return root;
+    }
+
+    private void triggerClimateAction() {
+        if (config != null && !config.bottomClimateTarget.isEmpty()) {
+            SystemActions.launchTarget(safeContext, config.bottomClimateTarget);
+        } else {
+            SystemActions.toggleClimate(safeContext, lastWindowState);
+        }
+    }
+
+    private void launchShortcutSlot(String target) {
+        if (target == null || target.isEmpty()) {
+            SystemActions.toast(safeContext, "Назначьте приложение в настройках «Бары»");
+            return;
+        }
+        SystemActions.launchTarget(safeContext, target);
+    }
+
+    private View addShortcutButton(Context context, LinearLayout parent, BarIcons.Kind fallbackKind,
+                                   String contentDesc, ImageView[] imgOut, BarIcons.IconDrawable[] fbOut,
+                                   boolean bindLiveRefs, Runnable onClick) {
+        FrameLayout btn = new FrameLayout(context);
+        btn.setContentDescription(contentDesc);
+        btn.setOnClickListener(v -> onClick.run());
+
+        BarIcons.IconDrawable fallback = BarIcons.of(fallbackKind, Color.WHITE);
+        ImageView img = new ImageView(context);
+        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        img.setImageDrawable(fallback);
+        btn.addView(img, new FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER));
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
+        lp.leftMargin = dp(2);
+        lp.rightMargin = dp(2);
+        parent.addView(btn, lp);
+
+        imgOut[0] = img;
+        fbOut[0] = fallback;
+        if (bindLiveRefs) {
+            themedIcons.add(fallback);
+            rippleButtons.add(btn);
+        }
+        return btn;
+    }
+
+    private void refreshShortcutIcons() {
+        updateShortcutIcon(shortcutNavImg, shortcutNavFallback, config.bottomShortcutNavTarget);
+        updateShortcutIcon(shortcutMusicImg, shortcutMusicFallback, config.bottomShortcutMusicTarget);
+        updateShortcutIcon(shortcutCustomImg, shortcutCustomFallback, config.bottomShortcutCustomTarget);
+    }
+
+    private void updateShortcutIcon(ImageView img, BarIcons.IconDrawable fallback, String target) {
+        if (img == null) return;
+        Drawable appIcon = SystemActions.loadTargetIcon(safeContext, target);
+        int size = dp(appIcon != null ? 54 : 46);
+        ViewGroup.LayoutParams lp = img.getLayoutParams();
+        if (lp != null && (lp.width != size || lp.height != size)) {
+            lp.width = size;
+            lp.height = size;
+            img.setLayoutParams(lp);
+        }
+        img.setImageDrawable(appIcon != null ? appIcon : fallback);
     }
 
     private LinearLayout buildTempGroup(Context context, int area, String labelDesc,
@@ -588,7 +705,7 @@ final class NavBarController {
 
         FrameLayout valBtn = new FrameLayout(context);
         valBtn.setContentDescription(labelDesc);
-        valBtn.setOnClickListener(v -> SystemActions.toggleClimate(safeContext, lastWindowState));
+        valBtn.setOnClickListener(v -> triggerClimateAction());
 
         TextView value = new TextView(context);
         value.setText("--°");
@@ -617,17 +734,24 @@ final class NavBarController {
         setVisible(btnHome, config.bottomHome);
         setVisible(btnRecents, config.bottomRecents);
         setVisible(btnAllApps, config.bottomAllApps);
+        setVisible(btnCarSettings, config.bottomCarSettings);
+        setVisible(btnShortcutNav, config.bottomShortcutNav);
+        setVisible(btnShortcutMusic, config.bottomShortcutMusic);
+        setVisible(btnShortcutCustom, config.bottomShortcutCustom);
         setVisible(tempLeftGroup, config.bottomTempLeft);
         setVisible(btnClimate, config.bottomClimate);
         setVisible(tempRightGroup, config.bottomTempRight);
         setVisible(volGroupView, config.bottomVolume);
 
-        boolean hasNav = config.bottomBack || config.bottomHome || config.bottomRecents || config.bottomAllApps;
+        boolean hasNav = config.bottomBack || config.bottomHome || config.bottomRecents
+                || config.bottomAllApps || config.bottomCarSettings;
+        boolean hasShortcuts = config.bottomShortcutNav || config.bottomShortcutMusic || config.bottomShortcutCustom;
         boolean hasClimate = config.bottomTempLeft || config.bottomClimate || config.bottomTempRight;
         boolean hasVol = config.bottomVolume;
 
-        setVisible(dividerNavToClimate, hasNav && (hasClimate || hasVol));
-        setVisible(dividerClimateToVol, hasClimate && hasVol);
+        setVisible(dividerAfterNav, hasNav && (hasShortcuts || hasClimate || hasVol));
+        setVisible(dividerAfterShortcuts, hasShortcuts && (hasClimate || hasVol));
+        setVisible(dividerAfterClimate, hasClimate && hasVol);
     }
 
     private static void setVisible(View view, boolean visible) {
