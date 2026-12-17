@@ -93,15 +93,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Called by OneOS SystemUI / XCHiBoard when opening the top shade to dismiss transient status bar
+     * popups (Wi-Fi/BT/User popups in the stock plugin). Must NOT detach the bottom navigation bar.
+     */
     public static void closeAllWindow() {
         try {
-            Log.i(SystemActions.TAG, "closeAllWindow called");
+            Log.i(SystemActions.TAG, "closeAllWindow called -> dismissing popups only");
             runOnMain(() -> {
                 try {
                     NavBarController nav = navBarController;
-                    if (nav != null) nav.detachAll();
+                    if (nav != null) nav.dismissDiagnostics();
                 } catch (Throwable t) {
-                    Log.w(SystemActions.TAG, "closeAllWindow detach failed", t);
+                    Log.w(SystemActions.TAG, "closeAllWindow dismissDiagnostics failed", t);
                 }
             });
         } catch (Throwable t) {
