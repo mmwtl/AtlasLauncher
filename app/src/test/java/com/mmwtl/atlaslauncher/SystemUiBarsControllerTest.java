@@ -156,5 +156,21 @@ public class SystemUiBarsControllerTest {
         assertEquals("climate", custom.get(1));
         assertEquals("back", custom.get(2));
         assertTrue(SystemUiBarsConfig.serializeOrder(custom).startsWith("volume,climate,back,"));
+        assertTrue(custom.contains("shortcut_custom2"));
+        assertTrue(custom.contains("shortcut_custom3"));
+    }
+
+    @Test
+    public void normalizesShortcutIconsAndSlotDefaults() {
+        assertFalse(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM2));
+        assertFalse(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM3));
+        assertEquals("nav", SystemUiBarsConfig.defaultShortcutIcon(SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV_ICON));
+        assertEquals("music", SystemUiBarsConfig.defaultShortcutIcon(SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC_ICON));
+        assertEquals("star", SystemUiBarsConfig.defaultShortcutIcon(SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM_ICON));
+        assertEquals("phone", SystemUiBarsConfig.defaultShortcutIcon(SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM2_ICON));
+        assertEquals("camera", SystemUiBarsConfig.defaultShortcutIcon(SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM3_ICON));
+        assertEquals("radio", BarShortcutIcons.normalize("radio", "star"));
+        assertEquals("phone", BarShortcutIcons.normalize("nonexistent", "phone"));
+        assertEquals("camera", BarShortcutIcons.normalize("", "camera"));
     }
 }

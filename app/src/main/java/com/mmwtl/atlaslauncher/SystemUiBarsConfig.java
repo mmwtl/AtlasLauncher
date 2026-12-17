@@ -49,6 +49,8 @@ final class SystemUiBarsConfig {
     static final String BOTTOM_SHORTCUT_NAV = "sysui_bar_bottom_shortcut_nav";
     static final String BOTTOM_SHORTCUT_MUSIC = "sysui_bar_bottom_shortcut_music";
     static final String BOTTOM_SHORTCUT_CUSTOM = "sysui_bar_bottom_shortcut_custom";
+    static final String BOTTOM_SHORTCUT_CUSTOM2 = "sysui_bar_bottom_shortcut_custom2";
+    static final String BOTTOM_SHORTCUT_CUSTOM3 = "sysui_bar_bottom_shortcut_custom3";
     static final String BOTTOM_SHORTCUTS_MONOCHROME = "sysui_bar_bottom_shortcuts_monochrome";
 
     // Custom target keys (empty = default/unset; otherwise app:<component> or shortcut:<json>)
@@ -56,6 +58,15 @@ final class SystemUiBarsConfig {
     static final String BOTTOM_SHORTCUT_NAV_TARGET = "sysui_bar_bottom_shortcut_nav_target";
     static final String BOTTOM_SHORTCUT_MUSIC_TARGET = "sysui_bar_bottom_shortcut_music_target";
     static final String BOTTOM_SHORTCUT_CUSTOM_TARGET = "sysui_bar_bottom_shortcut_custom_target";
+    static final String BOTTOM_SHORTCUT_CUSTOM2_TARGET = "sysui_bar_bottom_shortcut_custom2_target";
+    static final String BOTTOM_SHORTCUT_CUSTOM3_TARGET = "sysui_bar_bottom_shortcut_custom3_target";
+
+    // Monochrome icon IDs for bottom shortcut slots
+    static final String BOTTOM_SHORTCUT_NAV_ICON = "sysui_bar_bottom_shortcut_nav_icon";
+    static final String BOTTOM_SHORTCUT_MUSIC_ICON = "sysui_bar_bottom_shortcut_music_icon";
+    static final String BOTTOM_SHORTCUT_CUSTOM_ICON = "sysui_bar_bottom_shortcut_custom_icon";
+    static final String BOTTOM_SHORTCUT_CUSTOM2_ICON = "sysui_bar_bottom_shortcut_custom2_icon";
+    static final String BOTTOM_SHORTCUT_CUSTOM3_ICON = "sysui_bar_bottom_shortcut_custom3_icon";
 
     // Element order keys (comma-separated element IDs)
     static final String TOP_ORDER = "sysui_bar_top_order";
@@ -68,7 +79,7 @@ final class SystemUiBarsConfig {
 
     static final String[] DEFAULT_BOTTOM_ORDER = {
             "back", "home", "recents", "all_apps", "car_settings",
-            "shortcut_nav", "shortcut_music", "shortcut_custom",
+            "shortcut_nav", "shortcut_music", "shortcut_custom", "shortcut_custom2", "shortcut_custom3",
             "temp_left", "climate", "temp_right", "volume"
     };
 
@@ -109,6 +120,8 @@ final class SystemUiBarsConfig {
             BOTTOM_SHORTCUT_NAV,
             BOTTOM_SHORTCUT_MUSIC,
             BOTTOM_SHORTCUT_CUSTOM,
+            BOTTOM_SHORTCUT_CUSTOM2,
+            BOTTOM_SHORTCUT_CUSTOM3,
             BOTTOM_SHORTCUTS_MONOCHROME
     };
 
@@ -117,6 +130,13 @@ final class SystemUiBarsConfig {
             BOTTOM_SHORTCUT_NAV_TARGET,
             BOTTOM_SHORTCUT_MUSIC_TARGET,
             BOTTOM_SHORTCUT_CUSTOM_TARGET,
+            BOTTOM_SHORTCUT_CUSTOM2_TARGET,
+            BOTTOM_SHORTCUT_CUSTOM3_TARGET,
+            BOTTOM_SHORTCUT_NAV_ICON,
+            BOTTOM_SHORTCUT_MUSIC_ICON,
+            BOTTOM_SHORTCUT_CUSTOM_ICON,
+            BOTTOM_SHORTCUT_CUSTOM2_ICON,
+            BOTTOM_SHORTCUT_CUSTOM3_ICON,
             TOP_ORDER,
             BOTTOM_ORDER
     };
@@ -142,7 +162,23 @@ final class SystemUiBarsConfig {
                 || BOTTOM_SHORTCUT_NAV.equals(key)
                 || BOTTOM_SHORTCUT_MUSIC.equals(key)
                 || BOTTOM_SHORTCUT_CUSTOM.equals(key)
+                || BOTTOM_SHORTCUT_CUSTOM2.equals(key)
+                || BOTTOM_SHORTCUT_CUSTOM3.equals(key)
                 || BOTTOM_SHORTCUTS_MONOCHROME.equals(key));
+    }
+
+    static String defaultShortcutIcon(String iconKey) {
+        if (BOTTOM_SHORTCUT_NAV_ICON.equals(iconKey)) return "nav";
+        if (BOTTOM_SHORTCUT_MUSIC_ICON.equals(iconKey)) return "music";
+        if (BOTTOM_SHORTCUT_CUSTOM2_ICON.equals(iconKey)) return "phone";
+        if (BOTTOM_SHORTCUT_CUSTOM3_ICON.equals(iconKey)) return "camera";
+        return "star";
+    }
+
+    static String getShortcutIcon(SharedPreferences prefs, String iconKey) {
+        String def = defaultShortcutIcon(iconKey);
+        String raw = prefs == null ? "" : prefs.getString(iconKey, "");
+        return BarShortcutIcons.normalize(raw, def);
     }
 
     static List<String> getOrder(SharedPreferences prefs, String key, String[] defaults) {

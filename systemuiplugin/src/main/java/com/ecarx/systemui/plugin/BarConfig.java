@@ -47,12 +47,22 @@ final class BarConfig {
     static final String BOTTOM_SHORTCUT_NAV = "sysui_bar_bottom_shortcut_nav";
     static final String BOTTOM_SHORTCUT_MUSIC = "sysui_bar_bottom_shortcut_music";
     static final String BOTTOM_SHORTCUT_CUSTOM = "sysui_bar_bottom_shortcut_custom";
+    static final String BOTTOM_SHORTCUT_CUSTOM2 = "sysui_bar_bottom_shortcut_custom2";
+    static final String BOTTOM_SHORTCUT_CUSTOM3 = "sysui_bar_bottom_shortcut_custom3";
     static final String BOTTOM_SHORTCUTS_MONOCHROME = "sysui_bar_bottom_shortcuts_monochrome";
 
     static final String BOTTOM_CLIMATE_TARGET = "sysui_bar_bottom_climate_target";
     static final String BOTTOM_SHORTCUT_NAV_TARGET = "sysui_bar_bottom_shortcut_nav_target";
     static final String BOTTOM_SHORTCUT_MUSIC_TARGET = "sysui_bar_bottom_shortcut_music_target";
     static final String BOTTOM_SHORTCUT_CUSTOM_TARGET = "sysui_bar_bottom_shortcut_custom_target";
+    static final String BOTTOM_SHORTCUT_CUSTOM2_TARGET = "sysui_bar_bottom_shortcut_custom2_target";
+    static final String BOTTOM_SHORTCUT_CUSTOM3_TARGET = "sysui_bar_bottom_shortcut_custom3_target";
+
+    static final String BOTTOM_SHORTCUT_NAV_ICON = "sysui_bar_bottom_shortcut_nav_icon";
+    static final String BOTTOM_SHORTCUT_MUSIC_ICON = "sysui_bar_bottom_shortcut_music_icon";
+    static final String BOTTOM_SHORTCUT_CUSTOM_ICON = "sysui_bar_bottom_shortcut_custom_icon";
+    static final String BOTTOM_SHORTCUT_CUSTOM2_ICON = "sysui_bar_bottom_shortcut_custom2_icon";
+    static final String BOTTOM_SHORTCUT_CUSTOM3_ICON = "sysui_bar_bottom_shortcut_custom3_icon";
 
     static final String TOP_ORDER = "sysui_bar_top_order";
     static final String BOTTOM_ORDER = "sysui_bar_bottom_order";
@@ -64,7 +74,7 @@ final class BarConfig {
 
     static final String[] DEFAULT_BOTTOM_ORDER = {
             "back", "home", "recents", "all_apps", "car_settings",
-            "shortcut_nav", "shortcut_music", "shortcut_custom",
+            "shortcut_nav", "shortcut_music", "shortcut_custom", "shortcut_custom2", "shortcut_custom3",
             "temp_left", "climate", "temp_right", "volume"
     };
 
@@ -76,8 +86,9 @@ final class BarConfig {
     static final BarConfig DEFAULT = new BarConfig(
             true, true, true, true, true, true, true, true, true, true, true,
             true, true, true, true, true, true, true, false, true,
-            false, false, false, false,
-            "", "", "", "",
+            false, false, false, false, false, false,
+            "", "", "", "", "", "",
+            "nav", "music", "star", "phone", "camera",
             "", "",
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP
     );
@@ -106,12 +117,22 @@ final class BarConfig {
     final boolean bottomShortcutNav;
     final boolean bottomShortcutMusic;
     final boolean bottomShortcutCustom;
+    final boolean bottomShortcutCustom2;
+    final boolean bottomShortcutCustom3;
     final boolean bottomShortcutsMonochrome;
 
     final String bottomClimateTarget;
     final String bottomShortcutNavTarget;
     final String bottomShortcutMusicTarget;
     final String bottomShortcutCustomTarget;
+    final String bottomShortcutCustom2Target;
+    final String bottomShortcutCustom3Target;
+
+    final String bottomShortcutNavIcon;
+    final String bottomShortcutMusicIcon;
+    final String bottomShortcutCustomIcon;
+    final String bottomShortcutCustom2Icon;
+    final String bottomShortcutCustom3Icon;
 
     final List<String> topOrder;
     final List<String> bottomOrder;
@@ -126,9 +147,14 @@ final class BarConfig {
               boolean bottomCarSettings, boolean bottomTempLeft, boolean bottomClimate,
               boolean bottomTempRight, boolean bottomVolume,
               boolean bottomShortcutNav, boolean bottomShortcutMusic, boolean bottomShortcutCustom,
+              boolean bottomShortcutCustom2, boolean bottomShortcutCustom3,
               boolean bottomShortcutsMonochrome,
               String bottomClimateTarget, String bottomShortcutNavTarget,
               String bottomShortcutMusicTarget, String bottomShortcutCustomTarget,
+              String bottomShortcutCustom2Target, String bottomShortcutCustom3Target,
+              String bottomShortcutNavIcon, String bottomShortcutMusicIcon,
+              String bottomShortcutCustomIcon, String bottomShortcutCustom2Icon,
+              String bottomShortcutCustom3Icon,
               String topOrderRaw, String bottomOrderRaw,
               int topHeightDp, int bottomHeightDp) {
         this.topClock = topClock;
@@ -154,11 +180,20 @@ final class BarConfig {
         this.bottomShortcutNav = bottomShortcutNav;
         this.bottomShortcutMusic = bottomShortcutMusic;
         this.bottomShortcutCustom = bottomShortcutCustom;
+        this.bottomShortcutCustom2 = bottomShortcutCustom2;
+        this.bottomShortcutCustom3 = bottomShortcutCustom3;
         this.bottomShortcutsMonochrome = bottomShortcutsMonochrome;
         this.bottomClimateTarget = safe(bottomClimateTarget);
         this.bottomShortcutNavTarget = safe(bottomShortcutNavTarget);
         this.bottomShortcutMusicTarget = safe(bottomShortcutMusicTarget);
         this.bottomShortcutCustomTarget = safe(bottomShortcutCustomTarget);
+        this.bottomShortcutCustom2Target = safe(bottomShortcutCustom2Target);
+        this.bottomShortcutCustom3Target = safe(bottomShortcutCustom3Target);
+        this.bottomShortcutNavIcon = safeDefault(bottomShortcutNavIcon, "nav");
+        this.bottomShortcutMusicIcon = safeDefault(bottomShortcutMusicIcon, "music");
+        this.bottomShortcutCustomIcon = safeDefault(bottomShortcutCustomIcon, "star");
+        this.bottomShortcutCustom2Icon = safeDefault(bottomShortcutCustom2Icon, "phone");
+        this.bottomShortcutCustom3Icon = safeDefault(bottomShortcutCustom3Icon, "camera");
         this.topOrder = normalizeOrder(topOrderRaw, DEFAULT_TOP_ORDER);
         this.bottomOrder = normalizeOrder(bottomOrderRaw, DEFAULT_BOTTOM_ORDER);
         this.topHeightDp = clamp(topHeightDp, 56, 120);
@@ -191,11 +226,20 @@ final class BarConfig {
                 b.getBoolean(BOTTOM_SHORTCUT_NAV, false),
                 b.getBoolean(BOTTOM_SHORTCUT_MUSIC, false),
                 b.getBoolean(BOTTOM_SHORTCUT_CUSTOM, false),
+                b.getBoolean(BOTTOM_SHORTCUT_CUSTOM2, false),
+                b.getBoolean(BOTTOM_SHORTCUT_CUSTOM3, false),
                 b.getBoolean(BOTTOM_SHORTCUTS_MONOCHROME, false),
                 b.getString(BOTTOM_CLIMATE_TARGET, ""),
                 b.getString(BOTTOM_SHORTCUT_NAV_TARGET, ""),
                 b.getString(BOTTOM_SHORTCUT_MUSIC_TARGET, ""),
                 b.getString(BOTTOM_SHORTCUT_CUSTOM_TARGET, ""),
+                b.getString(BOTTOM_SHORTCUT_CUSTOM2_TARGET, ""),
+                b.getString(BOTTOM_SHORTCUT_CUSTOM3_TARGET, ""),
+                b.getString(BOTTOM_SHORTCUT_NAV_ICON, "nav"),
+                b.getString(BOTTOM_SHORTCUT_MUSIC_ICON, "music"),
+                b.getString(BOTTOM_SHORTCUT_CUSTOM_ICON, "star"),
+                b.getString(BOTTOM_SHORTCUT_CUSTOM2_ICON, "phone"),
+                b.getString(BOTTOM_SHORTCUT_CUSTOM3_ICON, "camera"),
                 b.getString(TOP_ORDER, ""),
                 b.getString(BOTTOM_ORDER, ""),
                 b.getInt(TOP_HEIGHT_DP, DEFAULT_TOP_HEIGHT_DP),
@@ -239,11 +283,20 @@ final class BarConfig {
                         colBool(c, BOTTOM_SHORTCUT_NAV, false),
                         colBool(c, BOTTOM_SHORTCUT_MUSIC, false),
                         colBool(c, BOTTOM_SHORTCUT_CUSTOM, false),
+                        colBool(c, BOTTOM_SHORTCUT_CUSTOM2, false),
+                        colBool(c, BOTTOM_SHORTCUT_CUSTOM3, false),
                         colBool(c, BOTTOM_SHORTCUTS_MONOCHROME, false),
                         colStr(c, BOTTOM_CLIMATE_TARGET),
                         colStr(c, BOTTOM_SHORTCUT_NAV_TARGET),
                         colStr(c, BOTTOM_SHORTCUT_MUSIC_TARGET),
                         colStr(c, BOTTOM_SHORTCUT_CUSTOM_TARGET),
+                        colStr(c, BOTTOM_SHORTCUT_CUSTOM2_TARGET),
+                        colStr(c, BOTTOM_SHORTCUT_CUSTOM3_TARGET),
+                        colStr(c, BOTTOM_SHORTCUT_NAV_ICON),
+                        colStr(c, BOTTOM_SHORTCUT_MUSIC_ICON),
+                        colStr(c, BOTTOM_SHORTCUT_CUSTOM_ICON),
+                        colStr(c, BOTTOM_SHORTCUT_CUSTOM2_ICON),
+                        colStr(c, BOTTOM_SHORTCUT_CUSTOM3_ICON),
                         colStr(c, TOP_ORDER),
                         colStr(c, BOTTOM_ORDER),
                         colInt(c, TOP_HEIGHT_DP, DEFAULT_TOP_HEIGHT_DP),
@@ -298,5 +351,9 @@ final class BarConfig {
 
     private static String safe(String s) {
         return s == null ? "" : s;
+    }
+
+    private static String safeDefault(String s, String fallback) {
+        return (s == null || s.trim().isEmpty()) ? fallback : s.trim();
     }
 }

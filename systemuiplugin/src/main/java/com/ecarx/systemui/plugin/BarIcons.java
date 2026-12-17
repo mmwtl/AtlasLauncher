@@ -25,6 +25,15 @@ final class BarIcons {
         NAV,
         MUSIC,
         SHORTCUT,
+        PHONE,
+        RADIO,
+        CAMERA,
+        VIDEO,
+        MESSAGES,
+        BROWSER,
+        MAP,
+        BOLT,
+        MIC,
         CLIMATE,
         VOL_DOWN,
         VOL_UP,
@@ -49,8 +58,27 @@ final class BarIcons {
         return new IconDrawable(kind, color);
     }
 
+    static Kind shortcutKind(String iconId, Kind fallback) {
+        if (iconId == null || iconId.isEmpty()) return fallback;
+        switch (iconId) {
+            case "nav": return Kind.NAV;
+            case "music": return Kind.MUSIC;
+            case "phone": return Kind.PHONE;
+            case "radio": return Kind.RADIO;
+            case "camera": return Kind.CAMERA;
+            case "video": return Kind.VIDEO;
+            case "messages": return Kind.MESSAGES;
+            case "browser": return Kind.BROWSER;
+            case "map": return Kind.MAP;
+            case "bolt": return Kind.BOLT;
+            case "mic": return Kind.MIC;
+            case "star": return Kind.SHORTCUT;
+            default: return fallback;
+        }
+    }
+
     static final class IconDrawable extends Drawable {
-        private final Kind kind;
+        private Kind kind;
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
@@ -73,6 +101,13 @@ final class BarIcons {
         void setIconColor(int color) {
             if (this.color != color) {
                 this.color = color;
+                invalidateSelf();
+            }
+        }
+
+        void setKind(Kind newKind) {
+            if (newKind != null && this.kind != newKind) {
+                this.kind = newKind;
                 invalidateSelf();
             }
         }
@@ -228,6 +263,137 @@ final class BarIcons {
                     path.quadTo(12f * u, 12f * u, 12f * u, 4.2f * u);
                     path.close();
                     canvas.drawPath(path, strokePaint);
+                    break;
+
+                case PHONE:
+                    // Classic handset silhouette
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));
+                    path.reset();
+                    path.moveTo(6.6f * u, 4.6f * u);
+                    path.lineTo(9.4f * u, 4.6f * u);
+                    path.lineTo(10.5f * u, 8.7f * u);
+                    path.lineTo(8.5f * u, 10.3f * u);
+                    path.quadTo(9.9f * u, 13.7f * u, 13.7f * u, 15.5f * u);
+                    path.lineTo(15.3f * u, 13.5f * u);
+                    path.lineTo(19.4f * u, 14.6f * u);
+                    path.lineTo(19.4f * u, 17.4f * u);
+                    path.quadTo(19.4f * u, 19.4f * u, 17.2f * u, 19.4f * u);
+                    path.cubicTo(10.4f * u, 19.1f * u, 4.9f * u, 13.6f * u, 4.6f * u, 6.8f * u);
+                    path.quadTo(4.6f * u, 4.6f * u, 6.6f * u, 4.6f * u);
+                    path.close();
+                    canvas.drawPath(path, strokePaint);
+                    break;
+
+                case RADIO:
+                    // Compact radio tuner: tilted antenna + rounded body + dial + speaker bars
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));
+                    canvas.drawLine(6.2f * u, 9.2f * u, 16.5f * u, 4.6f * u, strokePaint);
+                    rect.set(4.2f * u, 9.2f * u, 19.8f * u, 19.2f * u);
+                    canvas.drawRoundRect(rect, 2.5f * u, 2.5f * u, strokePaint);
+                    canvas.drawCircle(8.6f * u, 14.2f * u, 2.2f * u, strokePaint);
+                    canvas.drawLine(13.2f * u, 12.6f * u, 16.8f * u, 12.6f * u, strokePaint);
+                    canvas.drawLine(13.2f * u, 15.8f * u, 16.8f * u, 15.8f * u, strokePaint);
+                    break;
+
+                case CAMERA:
+                    // Dashcam / 360 camera: body + top hump + central lens
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));
+                    path.reset();
+                    path.moveTo(4.0f * u, 9.4f * u);
+                    path.quadTo(4.0f * u, 7.8f * u, 5.6f * u, 7.8f * u);
+                    path.lineTo(8.0f * u, 7.8f * u);
+                    path.lineTo(9.4f * u, 5.6f * u);
+                    path.lineTo(14.6f * u, 5.6f * u);
+                    path.lineTo(16.0f * u, 7.8f * u);
+                    path.lineTo(18.4f * u, 7.8f * u);
+                    path.quadTo(20.0f * u, 7.8f * u, 20.0f * u, 9.4f * u);
+                    path.lineTo(20.0f * u, 17.2f * u);
+                    path.quadTo(20.0f * u, 18.8f * u, 18.4f * u, 18.8f * u);
+                    path.lineTo(5.6f * u, 18.8f * u);
+                    path.quadTo(4.0f * u, 18.8f * u, 4.0f * u, 17.2f * u);
+                    path.close();
+                    canvas.drawPath(path, strokePaint);
+                    canvas.drawCircle(12f * u, 13.3f * u, 3.0f * u, strokePaint);
+                    break;
+
+                case VIDEO:
+                    // Rounded media player frame + play triangle
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));
+                    rect.set(4.0f * u, 5.6f * u, 20.0f * u, 18.4f * u);
+                    canvas.drawRoundRect(rect, 3.0f * u, 3.0f * u, strokePaint);
+                    path.reset();
+                    path.moveTo(10.0f * u, 9.2f * u);
+                    path.lineTo(15.6f * u, 12.0f * u);
+                    path.lineTo(10.0f * u, 14.8f * u);
+                    path.close();
+                    canvas.drawPath(path, fillPaint);
+                    break;
+
+                case MESSAGES:
+                    // Clean speech bubble with bottom-left tail
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));
+                    path.reset();
+                    path.moveTo(6.4f * u, 5.2f * u);
+                    path.lineTo(17.6f * u, 5.2f * u);
+                    path.quadTo(19.8f * u, 5.2f * u, 19.8f * u, 7.4f * u);
+                    path.lineTo(19.8f * u, 14.4f * u);
+                    path.quadTo(19.8f * u, 16.6f * u, 17.6f * u, 16.6f * u);
+                    path.lineTo(9.8f * u, 16.6f * u);
+                    path.lineTo(5.2f * u, 19.4f * u);
+                    path.lineTo(6.2f * u, 16.4f * u);
+                    path.quadTo(4.2f * u, 16.0f * u, 4.2f * u, 14.2f * u);
+                    path.lineTo(4.2f * u, 7.4f * u);
+                    path.quadTo(4.2f * u, 5.2f * u, 6.4f * u, 5.2f * u);
+                    path.close();
+                    canvas.drawPath(path, strokePaint);
+                    break;
+
+                case BROWSER:
+                    // Globe with meridian ellipse and equator line
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.8f * u));
+                    canvas.drawCircle(12f * u, 12f * u, 7.6f * u, strokePaint);
+                    rect.set(8.4f * u, 4.4f * u, 15.6f * u, 19.6f * u);
+                    canvas.drawOval(rect, strokePaint);
+                    canvas.drawLine(4.6f * u, 12f * u, 19.4f * u, 12f * u, strokePaint);
+                    break;
+
+                case MAP:
+                    // Location teardrop pin + inner dot
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));
+                    path.reset();
+                    path.moveTo(12f * u, 19.8f * u);
+                    path.cubicTo(12f * u, 19.8f * u, 18.2f * u, 14.2f * u, 18.2f * u, 10.0f * u);
+                    path.cubicTo(18.2f * u, 6.5f * u, 15.4f * u, 4.0f * u, 12f * u, 4.0f * u);
+                    path.cubicTo(8.6f * u, 4.0f * u, 5.8f * u, 6.5f * u, 5.8f * u, 10.0f * u);
+                    path.cubicTo(5.8f * u, 14.2f * u, 12f * u, 19.8f * u, 12f * u, 19.8f * u);
+                    path.close();
+                    canvas.drawPath(path, strokePaint);
+                    canvas.drawCircle(12f * u, 10.0f * u, 2.2f * u, strokePaint);
+                    break;
+
+                case BOLT:
+                    // Crisp lightning bolt
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));
+                    path.reset();
+                    path.moveTo(13.4f * u, 4.0f * u);
+                    path.lineTo(6.4f * u, 13.0f * u);
+                    path.lineTo(11.6f * u, 13.0f * u);
+                    path.lineTo(10.6f * u, 20.0f * u);
+                    path.lineTo(17.6f * u, 11.0f * u);
+                    path.lineTo(12.4f * u, 11.0f * u);
+                    path.close();
+                    canvas.drawPath(path, strokePaint);
+                    break;
+
+                case MIC:
+                    // Voice assistant microphone capsule + U-cradle + stand
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));
+                    rect.set(9.2f * u, 4.2f * u, 14.8f * u, 13.0f * u);
+                    canvas.drawRoundRect(rect, 2.8f * u, 2.8f * u, strokePaint);
+                    rect.set(6.4f * u, 7.6f * u, 17.6f * u, 16.0f * u);
+                    canvas.drawArc(rect, 0f, 180f, false, strokePaint);
+                    canvas.drawLine(12f * u, 16.0f * u, 12f * u, 19.6f * u, strokePaint);
+                    canvas.drawLine(8.8f * u, 19.6f * u, 15.2f * u, 19.6f * u, strokePaint);
                     break;
 
                 case CLIMATE:

@@ -92,6 +92,10 @@ final class NavBarController {
     private BarIcons.IconDrawable shortcutMusicFallback;
     private ImageView shortcutCustomImg;
     private BarIcons.IconDrawable shortcutCustomFallback;
+    private ImageView shortcutCustom2Img;
+    private BarIcons.IconDrawable shortcutCustom2Fallback;
+    private ImageView shortcutCustom3Img;
+    private BarIcons.IconDrawable shortcutCustom3Fallback;
     private TextView tempLeftView;
     private TextView tempRightView;
     private TextView volLevelView;
@@ -250,6 +254,10 @@ final class NavBarController {
         shortcutMusicFallback = null;
         shortcutCustomImg = null;
         shortcutCustomFallback = null;
+        shortcutCustom2Img = null;
+        shortcutCustom2Fallback = null;
+        shortcutCustom3Img = null;
+        shortcutCustom3Fallback = null;
         tempLeftView = null;
         tempRightView = null;
         volLevelView = null;
@@ -401,7 +409,7 @@ final class NavBarController {
         View carSettings = addNavButton(context, row, BarIcons.Kind.CAR_SETTINGS, "Настройки авто", 0.82f, navIconDp, bindLiveRefs,
                 v -> SystemActions.openCarSettings(safeContext), null);
 
-        // Customizable app shortcut slots: Navigator, Music, Custom App
+        // Customizable app shortcut slots: Navigator, Music, Custom App 1..3
         ImageView[] navImgOut = new ImageView[1];
         BarIcons.IconDrawable[] navFbOut = new BarIcons.IconDrawable[1];
         View scNav = addShortcutButton(context, row, BarIcons.Kind.NAV, "Навигатор",
@@ -414,8 +422,18 @@ final class NavBarController {
 
         ImageView[] customImgOut = new ImageView[1];
         BarIcons.IconDrawable[] customFbOut = new BarIcons.IconDrawable[1];
-        View scCustom = addShortcutButton(context, row, BarIcons.Kind.SHORTCUT, "Своё приложение",
+        View scCustom = addShortcutButton(context, row, BarIcons.Kind.SHORTCUT, "Своё приложение 1",
                 customImgOut, customFbOut, bindLiveRefs, () -> launchShortcutSlot(config.bottomShortcutCustomTarget));
+
+        ImageView[] custom2ImgOut = new ImageView[1];
+        BarIcons.IconDrawable[] custom2FbOut = new BarIcons.IconDrawable[1];
+        View scCustom2 = addShortcutButton(context, row, BarIcons.Kind.PHONE, "Своё приложение 2",
+                custom2ImgOut, custom2FbOut, bindLiveRefs, () -> launchShortcutSlot(config.bottomShortcutCustom2Target));
+
+        ImageView[] custom3ImgOut = new ImageView[1];
+        BarIcons.IconDrawable[] custom3FbOut = new BarIcons.IconDrawable[1];
+        View scCustom3 = addShortcutButton(context, row, BarIcons.Kind.CAMERA, "Своё приложение 3",
+                custom3ImgOut, custom3FbOut, bindLiveRefs, () -> launchShortcutSlot(config.bottomShortcutCustom3Target));
 
         // Climate cluster: [Driver Temp] [Climate button] [Passenger Temp]
         TextView[] leftTempHolder = new TextView[1];
@@ -496,6 +514,8 @@ final class NavBarController {
             bottomElements.put("shortcut_nav", scNav);
             bottomElements.put("shortcut_music", scMusic);
             bottomElements.put("shortcut_custom", scCustom);
+            bottomElements.put("shortcut_custom2", scCustom2);
+            bottomElements.put("shortcut_custom3", scCustom3);
             bottomElements.put("temp_left", leftTemp);
             bottomElements.put("climate", climate);
             bottomElements.put("temp_right", rightTemp);
@@ -507,6 +527,10 @@ final class NavBarController {
             shortcutMusicFallback = musicFbOut[0];
             shortcutCustomImg = customImgOut[0];
             shortcutCustomFallback = customFbOut[0];
+            shortcutCustom2Img = custom2ImgOut[0];
+            shortcutCustom2Fallback = custom2FbOut[0];
+            shortcutCustom3Img = custom3ImgOut[0];
+            shortcutCustom3Fallback = custom3FbOut[0];
             tempLeftView = leftTempHolder[0];
             tempRightView = rightTempHolder[0];
             volSpeakerIcon = speaker;
@@ -572,13 +596,24 @@ final class NavBarController {
     }
 
     private void refreshShortcutIcons() {
-        updateShortcutIcon(shortcutNavImg, shortcutNavFallback, config.bottomShortcutNavTarget);
-        updateShortcutIcon(shortcutMusicImg, shortcutMusicFallback, config.bottomShortcutMusicTarget);
-        updateShortcutIcon(shortcutCustomImg, shortcutCustomFallback, config.bottomShortcutCustomTarget);
+        updateShortcutIcon(shortcutNavImg, shortcutNavFallback, config.bottomShortcutNavTarget,
+                config.bottomShortcutNavIcon, BarIcons.Kind.NAV);
+        updateShortcutIcon(shortcutMusicImg, shortcutMusicFallback, config.bottomShortcutMusicTarget,
+                config.bottomShortcutMusicIcon, BarIcons.Kind.MUSIC);
+        updateShortcutIcon(shortcutCustomImg, shortcutCustomFallback, config.bottomShortcutCustomTarget,
+                config.bottomShortcutCustomIcon, BarIcons.Kind.SHORTCUT);
+        updateShortcutIcon(shortcutCustom2Img, shortcutCustom2Fallback, config.bottomShortcutCustom2Target,
+                config.bottomShortcutCustom2Icon, BarIcons.Kind.PHONE);
+        updateShortcutIcon(shortcutCustom3Img, shortcutCustom3Fallback, config.bottomShortcutCustom3Target,
+                config.bottomShortcutCustom3Icon, BarIcons.Kind.CAMERA);
     }
 
-    private void updateShortcutIcon(ImageView img, BarIcons.IconDrawable fallback, String target) {
+    private void updateShortcutIcon(ImageView img, BarIcons.IconDrawable fallback, String target,
+                                    String iconId, BarIcons.Kind defaultKind) {
         if (img == null) return;
+        if (fallback != null) {
+            fallback.setKind(BarIcons.shortcutKind(iconId, defaultKind));
+        }
         Drawable appIcon = (config != null && config.bottomShortcutsMonochrome)
                 ? null
                 : SystemActions.loadTargetIcon(safeContext, target);
@@ -662,6 +697,8 @@ final class NavBarController {
             case "shortcut_nav": return config.bottomShortcutNav;
             case "shortcut_music": return config.bottomShortcutMusic;
             case "shortcut_custom": return config.bottomShortcutCustom;
+            case "shortcut_custom2": return config.bottomShortcutCustom2;
+            case "shortcut_custom3": return config.bottomShortcutCustom3;
             case "temp_left": return config.bottomTempLeft;
             case "climate": return config.bottomClimate;
             case "temp_right": return config.bottomTempRight;
@@ -675,6 +712,8 @@ final class NavBarController {
             case "shortcut_nav":
             case "shortcut_music":
             case "shortcut_custom":
+            case "shortcut_custom2":
+            case "shortcut_custom3":
                 return "SHORTCUT";
             case "temp_left":
             case "climate":

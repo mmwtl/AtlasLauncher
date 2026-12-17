@@ -2225,42 +2225,80 @@ public final class SettingsActivity extends ScaledActivity {
         rebuildBottom[0].run();
 
         LinearLayout shortcutsCard = card(content, "Ярлыки и действия нижнего бара",
-                "Назначьте приложения или ярлыки для кнопки «Климат» и слотов быстрого запуска.");
+                "Назначьте приложения или ярлыки для кнопки «Климат» и 5 слотов быстрого запуска. "
+                        + "Справа от каждого слота можно выбрать монохромную иконку.");
         toggle(shortcutsCard, "Монохромные иконки ярлыков",
                 SystemUiBarsConfig.BOTTOM_SHORTCUTS_MONOCHROME, false, notify);
-        shortcutsCard.addView(hint("Если включено, на нижнем баре остаются монохромные иконки в стиле панели даже для выбранных приложений."));
+        shortcutsCard.addView(hint("Если включено, на нижнем баре остаются выбранные монохромные иконки в стиле панели даже для назначенных приложений."));
         Button climateTargetBtn = action(shortcutsCard, "", null);
-        Button navTargetBtn = action(shortcutsCard, "", null);
-        Button musicTargetBtn = action(shortcutsCard, "", null);
-        Button customTargetBtn = action(shortcutsCard, "", null);
+
+        String[][] shortcutSlots = {
+                {"Навигатор", SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV_TARGET,
+                        SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV, SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV_ICON},
+                {"Музыка", SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC_TARGET,
+                        SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC, SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC_ICON},
+                {"Своё приложение 1", SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM_TARGET,
+                        SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM, SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM_ICON},
+                {"Своё приложение 2", SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM2_TARGET,
+                        SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM2, SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM2_ICON},
+                {"Своё приложение 3", SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM3_TARGET,
+                        SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM3, SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM3_ICON}
+        };
+        Button[] slotTargetBtns = new Button[shortcutSlots.length];
+        ImageView[] slotIconViews = new ImageView[shortcutSlots.length];
+        for (int i = 0; i < shortcutSlots.length; i++) {
+            String slotTitle = shortcutSlots[i][0];
+            String targetKey = shortcutSlots[i][1];
+            String toggleKey = shortcutSlots[i][2];
+            String iconKey = shortcutSlots[i][3];
+
+            LinearLayout slotRow = new LinearLayout(this);
+            slotRow.setOrientation(LinearLayout.HORIZONTAL);
+            slotRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            Button targetBtn = Ui.button(this, "");
+            targetBtn.setOnClickListener(v -> chooseBarTarget(slotTitle, targetKey, toggleKey, "Очистить"));
+            slotRow.addView(targetBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            FrameLayout iconBtn = new FrameLayout(this);
+            GradientDrawable iconBtnBg = new GradientDrawable();
+            iconBtnBg.setColor(Ui.SURFACE_RAISED);
+            iconBtnBg.setCornerRadius(dp(12));
+            iconBtnBg.setStroke(Math.max(1, dp(1)), 0x26FFFFFF);
+            iconBtn.setBackground(iconBtnBg);
+            iconBtn.setContentDescription("Иконка: " + slotTitle);
+            ImageView iconPreview = new ImageView(this);
+            iconPreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iconBtn.addView(iconPreview, new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER));
+            iconBtn.setOnClickListener(v -> chooseBarShortcutIcon("Иконка — " + slotTitle, iconKey, notify));
+
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.MATCH_PARENT);
+            iconLp.leftMargin = dp(8);
+            slotRow.addView(iconBtn, iconLp);
+
+            shortcutsCard.addView(slotRow, margin(10, -2));
+            slotTargetBtns[i] = targetBtn;
+            slotIconViews[i] = iconPreview;
+        }
 
         refreshBarTargets = () -> {
             climateTargetBtn.setText("Действие «Климат»: "
                     + describeBarTarget(SystemUiBarsConfig.getTarget(prefs, SystemUiBarsConfig.BOTTOM_CLIMATE_TARGET),
                     "Штатный климат OneOS"));
-            navTargetBtn.setText("Навигатор: "
-                    + describeBarTarget(SystemUiBarsConfig.getTarget(prefs, SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV_TARGET),
-                    "Не выбрано"));
-            musicTargetBtn.setText("Музыка: "
-                    + describeBarTarget(SystemUiBarsConfig.getTarget(prefs, SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC_TARGET),
-                    "Не выбрано"));
-            customTargetBtn.setText("Своё приложение: "
-                    + describeBarTarget(SystemUiBarsConfig.getTarget(prefs, SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM_TARGET),
-                    "Не выбрано"));
+            for (int i = 0; i < shortcutSlots.length; i++) {
+                String slotTitle = shortcutSlots[i][0];
+                String targetKey = shortcutSlots[i][1];
+                String iconKey = shortcutSlots[i][3];
+                slotTargetBtns[i].setText(slotTitle + ": "
+                        + describeBarTarget(SystemUiBarsConfig.getTarget(prefs, targetKey), "Не выбрано"));
+                String iconId = SystemUiBarsConfig.getShortcutIcon(prefs, iconKey);
+                slotIconViews[i].setImageDrawable(BarShortcutIcons.preview(iconId, Ui.TEXT));
+            }
             rebuildBottom[0].run();
         };
         climateTargetBtn.setOnClickListener(v -> chooseBarTarget(
                 "Действие кнопки «Климат»", SystemUiBarsConfig.BOTTOM_CLIMATE_TARGET, null,
                 "Штатный климат OneOS"));
-        navTargetBtn.setOnClickListener(v -> chooseBarTarget(
-                "Ярлык «Навигатор»", SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV_TARGET,
-                SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV, "Очистить"));
-        musicTargetBtn.setOnClickListener(v -> chooseBarTarget(
-                "Ярлык «Музыка»", SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC_TARGET,
-                SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC, "Очистить"));
-        customTargetBtn.setOnClickListener(v -> chooseBarTarget(
-                "Своё приложение", SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM_TARGET,
-                SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM, "Очистить"));
         refreshBarTargets.run();
 
         LinearLayout actionsCard = card(content, "Сброс",
@@ -2479,6 +2517,8 @@ public final class SettingsActivity extends ScaledActivity {
             case "shortcut_nav": return SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV;
             case "shortcut_music": return SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC;
             case "shortcut_custom": return SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM;
+            case "shortcut_custom2": return SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM2;
+            case "shortcut_custom3": return SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM3;
             case "temp_left": return SystemUiBarsConfig.BOTTOM_TEMP_LEFT;
             case "climate": return SystemUiBarsConfig.BOTTOM_CLIMATE;
             case "temp_right": return SystemUiBarsConfig.BOTTOM_TEMP_RIGHT;
@@ -2512,7 +2552,9 @@ public final class SettingsActivity extends ScaledActivity {
             case "car_settings": return "Настройки авто";
             case "shortcut_nav": return "Навигатор";
             case "shortcut_music": return "Музыка";
-            case "shortcut_custom": return "Своё приложение";
+            case "shortcut_custom": return "Своё приложение 1";
+            case "shortcut_custom2": return "Своё приложение 2";
+            case "shortcut_custom3": return "Своё приложение 3";
             case "temp_left": return "Температура водителя";
             case "climate": return "Климат";
             case "temp_right": return "Температура пассажира";
@@ -2585,6 +2627,75 @@ public final class SettingsActivity extends ScaledActivity {
                     };
                     controller.disableNavBarInset(onError);
                 }));
+    }
+
+    private void chooseBarShortcutIcon(String title, String iconKey, Runnable notify) {
+        String current = SystemUiBarsConfig.getShortcutIcon(prefs, iconKey);
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        AlertDialog[] dialogRef = new AlertDialog[1];
+        int cols = 3;
+        BarShortcutIcons.Option[] options = BarShortcutIcons.OPTIONS;
+        for (int rowStart = 0; rowStart < options.length; rowStart += cols) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < cols; c++) {
+                int idx = rowStart + c;
+                if (idx >= options.length) {
+                    row.addView(new View(this), new LinearLayout.LayoutParams(0, dp(1), 1f));
+                    continue;
+                }
+                BarShortcutIcons.Option opt = options[idx];
+                boolean selected = opt.id.equals(current);
+
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setGravity(Gravity.CENTER);
+                cell.setPadding(dp(8), dp(12), dp(8), dp(10));
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(selected ? Ui.SURFACE_RAISED : Ui.SURFACE);
+                bg.setCornerRadius(dp(12));
+                bg.setStroke(selected ? dp(2) : Math.max(1, dp(1)), selected ? Ui.ACCENT : 0x26FFFFFF);
+                cell.setBackground(bg);
+
+                ImageView icon = new ImageView(this);
+                icon.setImageDrawable(BarShortcutIcons.preview(opt.id, selected ? Ui.ACCENT : Ui.TEXT));
+                cell.addView(icon, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+                TextView label = Ui.text(this, opt.label, 13, selected ? Ui.ACCENT : Ui.TEXT);
+                label.setGravity(Gravity.CENTER);
+                label.setSingleLine(true);
+                LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lblLp.topMargin = dp(6);
+                cell.addView(label, lblLp);
+
+                cell.setOnClickListener(v -> {
+                    prefs.edit().putString(iconKey, opt.id).apply();
+                    notify.run();
+                    if (refreshBarTargets != null) refreshBarTargets.run();
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                });
+
+                LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                int m = dp(4);
+                cellLp.setMargins(m, m, m, m);
+                row.addView(cell, cellLp);
+            }
+            container.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(container)
+                .setNegativeButton("Отмена", null)
+                .create();
+        dialogRef[0] = dialog;
+        dialog.show();
+        sized(dialog);
     }
 
     private void chooseBarTarget(String title, String targetKey, String toggleKey, String resetLabel) {
