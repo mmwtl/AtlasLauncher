@@ -231,16 +231,18 @@ final class BarIcons {
                     break;
 
                 case CLIMATE:
-                    // Clean fan / HVAC glyph: central hub + 4 curved blades
-                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.9f * u));
-                    canvas.drawCircle(12f * u, 12f * u, 2.2f * u, fillPaint);
+                    // Stock OneOS outlined 4-blade HVAC fan (ic_fan_light_normal):
+                    // hollow center hub ring + 4 wide sweeping blades with 90-degree symmetry.
+                    strokePaint.setStrokeWidth(Math.max(1.45f, 1.55f * u));
+                    canvas.drawCircle(12f * u, 12f * u, 2.55f * u, strokePaint);
                     for (int i = 0; i < 4; i++) {
                         canvas.save();
                         canvas.rotate(i * 90f, 12f * u, 12f * u);
                         path.reset();
-                        path.moveTo(12f * u, 9.8f * u);
-                        path.cubicTo(12f * u, 4.5f * u, 17.5f * u, 4.5f * u, 16.5f * u, 8.8f * u);
-                        path.cubicTo(16f * u, 10.6f * u, 13.8f * u, 10.6f * u, 12f * u, 9.8f * u);
+                        path.moveTo(11.35f * u, 9.5f * u);
+                        path.cubicTo(11.45f * u, 6.7f * u, 12.95f * u, 4.7f * u, 12.4f * u, 3.55f * u);
+                        path.cubicTo(11.8f * u, 2.35f * u, 8.6f * u, 2.65f * u, 6.15f * u, 5.05f * u);
+                        path.cubicTo(3.85f * u, 7.35f * u, 4.75f * u, 10.65f * u, 9.5f * u, 11.4f * u);
                         canvas.drawPath(path, strokePaint);
                         canvas.restore();
                     }
