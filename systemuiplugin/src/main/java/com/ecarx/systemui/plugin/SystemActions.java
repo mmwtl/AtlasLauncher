@@ -35,7 +35,36 @@ final class SystemActions {
     static final String ATLAS_HOME_ACTIVITY = "com.mmwtl.atlaslauncher.HomeActivity";
     static final String ATLAS_ALL_APPS_ACTIVITY = "com.mmwtl.atlaslauncher.AllAppsActivity";
     static final String HVAC_PACKAGE = "com.geely.hvac";
+    static final String CAR_MEDIA_VOLUME_KEY = "android.car.VOLUME_GROUP/0";
+    static final String CAR_MEDIA_MUTE_KEY = "android.car.VOLUME_GROUP_MUTE/0";
+    static final int CAR_VOLUME_MAX = 39;
     private static final String EXTRA_OPEN_ALL_APPS = "open_all_apps";
+
+    static final class VolumeState {
+        final int level;
+        final int max;
+        final boolean muted;
+        final boolean carScale;
+
+        VolumeState(int level, int max, boolean muted, boolean carScale) {
+            this.level = level;
+            this.max = Math.max(1, max);
+            this.muted = muted;
+            this.carScale = carScale;
+        }
+
+        boolean isLoud() {
+            return !muted && level * 2 >= max;
+        }
+
+        String label() {
+            if (carScale) {
+                return muted ? "0" : String.valueOf(level);
+            }
+            if (muted) return "0%";
+            return Math.round(level * 100f / max) + "%";
+        }
+    }
 
     private static final Map<String, String> LABEL_CACHE = new HashMap<>();
 
@@ -186,6 +215,36 @@ final class SystemActions {
         } catch (Throwable t) {
             Log.w(TAG, "adjustVolume failed", t);
         }
+    }
+
+    /**
+     * Reads media volume from OneOS {@code CarAudioService} ({@code android.car.VOLUME_GROUP/0}, 0..39)
+     * when present, falling back to Android {@link AudioManager#STREAM_MUSIC} off the car.
+     */
+    static VolumeState readVolume(Context context) {
+        if (context == null) return new VolumeState(0, 100, true, false);
+        try {
+            int carVol = Settings.System.getInt(context.getContentResolver(), CAR_MEDIA_VOLUME_KEY, -1);
+            if (carVol >= 0) {
+                int carMute = Settings.System.getInt(context.getContentResolver(), CAR_MEDIA_MUTE_KEY, 0);
+                boolean muted = carMute != 0 || carVol == 0;
+                return new VolumeState(Math.min(carVol, CAR_VOLUME_MAX), CAR_VOLUME_MAX, muted, true);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Reading CarAudio volume setting failed", t);
+        }
+        try {
+            AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (audio != null) {
+                int max = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                int cur = Math.max(0, audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+                boolean muted = cur == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC);
+                return new VolumeState(cur, max, muted, false);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Reading AudioManager volume failed", t);
+        }
+        return new VolumeState(0, 100, true, false);
     }
 
     static int getNavigationBarHeightPx() {

@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
+import android.database.ContentObserver;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -70,7 +71,15 @@ final class StatusBarView extends LinearLayout {
 
     private boolean lightStyle;
     private boolean receiverRegistered;
+    private boolean volumeObserverRegistered;
     private WindowState lastWindowState = new WindowState(0, 0, "", "", 0);
+
+    private final ContentObserver volumeObserver = new ContentObserver(handler) {
+        @Override
+        public void onChange(boolean selfChange) {
+            refreshVolume();
+        }
+    };
 
     private final Runnable periodicRefresh = new Runnable() {
         @Override
@@ -328,34 +337,54 @@ final class StatusBarView extends LinearLayout {
 
     @SuppressWarnings("deprecation")
     private void registerReceivers() {
-        if (receiverRegistered) return;
-        try {
-            IntentFilter filter = new IntentFilter();
-            filter.addAction(Intent.ACTION_TIME_TICK);
-            filter.addAction(Intent.ACTION_TIME_CHANGED);
-            filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
-            filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
-            filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
-            filter.addAction(WifiManager.RSSI_CHANGED_ACTION);
-            filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
-            filter.addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED);
-            filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
-            filter.addAction(ACTION_VOLUME_CHANGED);
-            filter.addAction(ACTION_STREAM_MUTE_CHANGED);
-            safeContext.registerReceiver(statusReceiver, filter);
-            receiverRegistered = true;
-        } catch (Throwable t) {
-            Log.w(SystemActions.TAG, "Failed to register StatusBar receiver", t);
+        if (!receiverRegistered) {
+            try {
+                IntentFilter filter = new IntentFilter();
+                filter.addAction(Intent.ACTION_TIME_TICK);
+                filter.addAction(Intent.ACTION_TIME_CHANGED);
+                filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+                filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+                filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
+                filter.addAction(WifiManager.RSSI_CHANGED_ACTION);
+                filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
+                filter.addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED);
+                filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
+                filter.addAction(ACTION_VOLUME_CHANGED);
+                filter.addAction(ACTION_STREAM_MUTE_CHANGED);
+                safeContext.registerReceiver(statusReceiver, filter);
+                receiverRegistered = true;
+            } catch (Throwable t) {
+                Log.w(SystemActions.TAG, "Failed to register StatusBar receiver", t);
+            }
+        }
+        if (!volumeObserverRegistered) {
+            try {
+                safeContext.getContentResolver().registerContentObserver(
+                        Settings.System.getUriFor(SystemActions.CAR_MEDIA_VOLUME_KEY), false, volumeObserver);
+                safeContext.getContentResolver().registerContentObserver(
+                        Settings.System.getUriFor(SystemActions.CAR_MEDIA_MUTE_KEY), false, volumeObserver);
+                volumeObserverRegistered = true;
+            } catch (Throwable t) {
+                Log.w(SystemActions.TAG, "Failed to register StatusBar volume observer", t);
+            }
         }
     }
 
     private void unregisterReceivers() {
-        if (!receiverRegistered) return;
-        try {
-            safeContext.unregisterReceiver(statusReceiver);
-        } catch (Throwable ignored) {
+        if (receiverRegistered) {
+            try {
+                safeContext.unregisterReceiver(statusReceiver);
+            } catch (Throwable ignored) {
+            }
+            receiverRegistered = false;
         }
-        receiverRegistered = false;
+        if (volumeObserverRegistered) {
+            try {
+                safeContext.getContentResolver().unregisterContentObserver(volumeObserver);
+            } catch (Throwable ignored) {
+            }
+            volumeObserverRegistered = false;
+        }
     }
 
     void refreshAll() {
@@ -386,20 +415,14 @@ final class StatusBarView extends LinearLayout {
 
     void refreshVolume() {
         try {
-            AudioManager audio = (AudioManager) safeContext.getSystemService(Context.AUDIO_SERVICE);
-            if (audio == null) return;
-            int max = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
-            int cur = Math.max(0, audio.getStreamVolume(AudioManager.STREAM_MUSIC));
-            boolean muted = cur == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC);
-            int pct = Math.round(cur * 100f / max);
-            if (muted) {
+            SystemActions.VolumeState vol = SystemActions.readVolume(safeContext);
+            if (vol.muted) {
                 volumeIconView.setImageDrawable(volumeMuteIcon);
-                volumeTextView.setText("0%");
             } else {
-                volumeIcon.setSignalState(true, pct > 45 ? 2 : 1, false, 0);
+                volumeIcon.setSignalState(true, vol.isLoud() ? 2 : 1, false, 0);
                 volumeIconView.setImageDrawable(volumeIcon);
-                volumeTextView.setText(pct + "%");
             }
+            volumeTextView.setText(vol.label());
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "refreshVolume failed", t);
         }

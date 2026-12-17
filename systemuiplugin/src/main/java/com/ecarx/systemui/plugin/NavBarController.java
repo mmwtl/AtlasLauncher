@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.database.ContentObserver;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
@@ -18,6 +19,7 @@ import android.os.Binder;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
+import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.TypedValue;
@@ -81,6 +83,14 @@ final class NavBarController {
     private BarIcons.IconDrawable volSpeakerIcon;
     private BarIcons.IconDrawable volMuteIcon;
     private boolean volumeReceiverRegistered;
+    private boolean volumeObserverRegistered;
+
+    private final ContentObserver volumeObserver = new ContentObserver(handler) {
+        @Override
+        public void onChange(boolean selfChange) {
+            refreshVolumeDisplay();
+        }
+    };
 
     private final BroadcastReceiver volumeReceiver = new BroadcastReceiver() {
         @Override
@@ -434,45 +444,59 @@ final class NavBarController {
     void refreshVolumeDisplay() {
         try {
             if (volLevelView == null || muteIconView == null) return;
-            AudioManager audio = (AudioManager) safeContext.getSystemService(Context.AUDIO_SERVICE);
-            if (audio == null) return;
-            int max = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
-            int cur = Math.max(0, audio.getStreamVolume(AudioManager.STREAM_MUSIC));
-            boolean muted = cur == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC);
-            int pct = Math.round(cur * 100f / max);
-            if (muted) {
+            SystemActions.VolumeState vol = SystemActions.readVolume(safeContext);
+            if (vol.muted) {
                 muteIconView.setImageDrawable(volMuteIcon);
-                volLevelView.setText("0%");
             } else {
-                if (volSpeakerIcon != null) volSpeakerIcon.setSignalState(true, pct > 45 ? 2 : 1, false, 0);
+                if (volSpeakerIcon != null) volSpeakerIcon.setSignalState(true, vol.isLoud() ? 2 : 1, false, 0);
                 muteIconView.setImageDrawable(volSpeakerIcon);
-                volLevelView.setText(pct + "%");
             }
+            volLevelView.setText(vol.label());
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "NavBar refreshVolumeDisplay failed", t);
         }
     }
 
     private void registerVolumeReceiver() {
-        if (volumeReceiverRegistered) return;
-        try {
-            IntentFilter filter = new IntentFilter();
-            filter.addAction(ACTION_VOLUME_CHANGED);
-            filter.addAction(ACTION_STREAM_MUTE_CHANGED);
-            safeContext.registerReceiver(volumeReceiver, filter);
-            volumeReceiverRegistered = true;
-        } catch (Throwable t) {
-            Log.w(SystemActions.TAG, "NavBar failed to register volume receiver", t);
+        if (!volumeReceiverRegistered) {
+            try {
+                IntentFilter filter = new IntentFilter();
+                filter.addAction(ACTION_VOLUME_CHANGED);
+                filter.addAction(ACTION_STREAM_MUTE_CHANGED);
+                safeContext.registerReceiver(volumeReceiver, filter);
+                volumeReceiverRegistered = true;
+            } catch (Throwable t) {
+                Log.w(SystemActions.TAG, "NavBar failed to register volume receiver", t);
+            }
+        }
+        if (!volumeObserverRegistered) {
+            try {
+                safeContext.getContentResolver().registerContentObserver(
+                        Settings.System.getUriFor(SystemActions.CAR_MEDIA_VOLUME_KEY), false, volumeObserver);
+                safeContext.getContentResolver().registerContentObserver(
+                        Settings.System.getUriFor(SystemActions.CAR_MEDIA_MUTE_KEY), false, volumeObserver);
+                volumeObserverRegistered = true;
+            } catch (Throwable t) {
+                Log.w(SystemActions.TAG, "NavBar failed to register volume observer", t);
+            }
         }
     }
 
     private void unregisterVolumeReceiver() {
-        if (!volumeReceiverRegistered) return;
-        try {
-            safeContext.unregisterReceiver(volumeReceiver);
-        } catch (Throwable ignored) {
+        if (volumeReceiverRegistered) {
+            try {
+                safeContext.unregisterReceiver(volumeReceiver);
+            } catch (Throwable ignored) {
+            }
+            volumeReceiverRegistered = false;
         }
-        volumeReceiverRegistered = false;
+        if (volumeObserverRegistered) {
+            try {
+                safeContext.getContentResolver().unregisterContentObserver(volumeObserver);
+            } catch (Throwable ignored) {
+            }
+            volumeObserverRegistered = false;
+        }
     }
 
     String buildDiagnosticsText() {
