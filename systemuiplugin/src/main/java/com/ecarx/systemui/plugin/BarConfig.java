@@ -21,6 +21,8 @@ final class BarConfig {
     static final String TOP_DATE = "sysui_bar_top_date";
     static final String TOP_APP_CHIP = "sysui_bar_top_app_chip";
     static final String TOP_VOLUME = "sysui_bar_top_volume";
+    static final String TOP_GPS = "sysui_bar_top_gps";
+    static final String TOP_HOTSPOT = "sysui_bar_top_hotspot";
     static final String TOP_WIFI = "sysui_bar_top_wifi";
     static final String TOP_BLUETOOTH = "sysui_bar_top_bluetooth";
     static final String TOP_NETWORK = "sysui_bar_top_network";
@@ -50,7 +52,7 @@ final class BarConfig {
     static final int DEFAULT_BOTTOM_HEIGHT_DP = 120;
 
     static final BarConfig DEFAULT = new BarConfig(
-            true, true, true, true, true, true, true, true,
+            true, true, true, true, true, true, true, true, true, true,
             true, true, true, true, true, true, true, false, true,
             false, false, false,
             "", "", "", "",
@@ -61,6 +63,8 @@ final class BarConfig {
     final boolean topDate;
     final boolean topAppChip;
     final boolean topVolume;
+    final boolean topGps;
+    final boolean topHotspot;
     final boolean topWifi;
     final boolean topBluetooth;
     final boolean topNetwork;
@@ -88,6 +92,7 @@ final class BarConfig {
     final int bottomHeightDp;
 
     BarConfig(boolean topClock, boolean topDate, boolean topAppChip, boolean topVolume,
+              boolean topGps, boolean topHotspot,
               boolean topWifi, boolean topBluetooth, boolean topNetwork, boolean topSettings,
               boolean bottomBack, boolean bottomHome, boolean bottomRecents, boolean bottomAllApps,
               boolean bottomCarSettings, boolean bottomTempLeft, boolean bottomClimate,
@@ -100,6 +105,8 @@ final class BarConfig {
         this.topDate = topDate;
         this.topAppChip = topAppChip;
         this.topVolume = topVolume;
+        this.topGps = topGps;
+        this.topHotspot = topHotspot;
         this.topWifi = topWifi;
         this.topBluetooth = topBluetooth;
         this.topNetwork = topNetwork;
@@ -131,6 +138,8 @@ final class BarConfig {
                 b.getBoolean(TOP_DATE, true),
                 b.getBoolean(TOP_APP_CHIP, true),
                 b.getBoolean(TOP_VOLUME, true),
+                b.getBoolean(TOP_GPS, true),
+                b.getBoolean(TOP_HOTSPOT, true),
                 b.getBoolean(TOP_WIFI, true),
                 b.getBoolean(TOP_BLUETOOTH, true),
                 b.getBoolean(TOP_NETWORK, true),
@@ -173,6 +182,8 @@ final class BarConfig {
                         colBool(c, TOP_DATE, true),
                         colBool(c, TOP_APP_CHIP, true),
                         colBool(c, TOP_VOLUME, true),
+                        colBool(c, TOP_GPS, true),
+                        colBool(c, TOP_HOTSPOT, true),
                         colBool(c, TOP_WIFI, true),
                         colBool(c, TOP_BLUETOOTH, true),
                         colBool(c, TOP_NETWORK, true),

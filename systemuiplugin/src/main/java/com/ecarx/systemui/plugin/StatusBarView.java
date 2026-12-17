@@ -1,25 +1,33 @@
 package com.ecarx.systemui.plugin;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothProfile;
+import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.database.ContentObserver;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.location.GnssStatus;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
-import android.net.wifi.WifiInfo;
+import android.net.NetworkRequest;
 import android.net.wifi.WifiManager;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
@@ -49,6 +57,7 @@ final class StatusBarView extends LinearLayout {
     private final Context safeContext;
     private final Runnable onDiagnosticsRequest;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ConnectivityPopupController popupController;
 
     private final TextView clockView;
     private final TextView dateView;
@@ -62,6 +71,10 @@ final class StatusBarView extends LinearLayout {
     private final BarIcons.IconDrawable volumeMuteIcon;
     private final TextView volumeTextView;
 
+    private final BarIcons.IconDrawable gpsIcon;
+    private final ImageView gpsView;
+    private final BarIcons.IconDrawable hotspotIcon;
+    private final ImageView hotspotView;
     private final BarIcons.IconDrawable wifiIcon;
     private final ImageView wifiView;
     private final BarIcons.IconDrawable btIcon;
@@ -75,9 +88,79 @@ final class StatusBarView extends LinearLayout {
 
     private BarConfig config = BarConfig.DEFAULT;
     private boolean lightStyle;
+    private boolean attachedToWindow;
     private boolean receiverRegistered;
     private boolean volumeObserverRegistered;
+    private boolean wifiCallbackRegistered;
+    private boolean locationTracking;
+    private boolean gpsProviderTracking;
+    private boolean gnssCallbackRegistered;
+    private Network activeWifiNetwork;
+    private long nextInternetProbeAt;
+    private boolean internetProbeInFlight;
     private WindowState lastWindowState = new WindowState(0, 0, "", "", 0);
+
+    private final Runnable gpsFixTimeout = this::refreshGps;
+
+    private final ConnectivityManager.NetworkCallback wifiNetworkCallback = new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onAvailable(Network network) {
+            handler.post(() -> {
+                activeWifiNetwork = network;
+                nextInternetProbeAt = 0L;
+                ConnectivityHelper.setLastInternetState(ConnectivityHelper.InternetState.UNKNOWN);
+                triggerInternetProbe(true);
+                refreshWifi();
+                refreshNetwork();
+            });
+        }
+
+        @Override
+        public void onLost(Network network) {
+            handler.post(() -> {
+                if (network != null && network.equals(activeWifiNetwork)) {
+                    activeWifiNetwork = null;
+                    nextInternetProbeAt = 0L;
+                    ConnectivityHelper.setLastInternetState(ConnectivityHelper.InternetState.UNKNOWN);
+                    refreshWifi();
+                    refreshNetwork();
+                }
+            });
+        }
+    };
+
+    private final LocationListener gpsLocationListener = new LocationListener() {
+        @Override
+        public void onLocationChanged(Location location) {
+            boolean changed = ConnectivityHelper.recordLocation(location);
+            scheduleGpsFixTimeout();
+            if (changed) refreshGps();
+        }
+
+        @Override
+        public void onStatusChanged(String provider, int status, Bundle extras) {
+        }
+
+        @Override
+        public void onProviderEnabled(String provider) {
+            refreshGps();
+        }
+
+        @Override
+        public void onProviderDisabled(String provider) {
+            if (LocationManager.GPS_PROVIDER.equals(provider)) {
+                ConnectivityHelper.clearGpsFix();
+                refreshGps();
+            }
+        }
+    };
+
+    private final GnssStatus.Callback gnssStatusCallback = new GnssStatus.Callback() {
+        @Override
+        public void onSatelliteStatusChanged(GnssStatus status) {
+            ConnectivityHelper.recordGnssStatus(status);
+        }
+    };
 
     private final ContentObserver volumeObserver = new ContentObserver(handler) {
         @Override
@@ -114,6 +197,10 @@ final class StatusBarView extends LinearLayout {
         Context app = context.getApplicationContext();
         this.safeContext = app != null ? app : context;
         this.onDiagnosticsRequest = onDiagnosticsRequest;
+        this.popupController = new ConnectivityPopupController(
+                this.safeContext,
+                () -> triggerInternetProbe(true),
+                this::refreshAll);
 
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
@@ -207,21 +294,31 @@ final class StatusBarView extends LinearLayout {
         volPillLp.rightMargin = dp(18);
         addView(volumePill, volPillLp);
 
+        gpsIcon = BarIcons.of(BarIcons.Kind.GPS, Color.WHITE);
+        gpsView = addStatusIcon(gpsIcon, dp(28), dp(12),
+                v -> popupController.toggle(ConnectivityPopupController.Tab.GPS),
+                null);
+
+        hotspotIcon = BarIcons.of(BarIcons.Kind.HOTSPOT, Color.WHITE);
+        hotspotView = addStatusIcon(hotspotIcon, dp(28), dp(12),
+                v -> popupController.toggle(ConnectivityPopupController.Tab.WIFI),
+                null);
+
         wifiIcon = BarIcons.of(BarIcons.Kind.WIFI, Color.WHITE);
-        wifiView = addStatusIcon(wifiIcon, dp(28), dp(16),
-                v -> SystemActions.openSettings(safeContext, Settings.ACTION_WIFI_SETTINGS),
+        wifiView = addStatusIcon(wifiIcon, dp(28), dp(12),
+                v -> popupController.toggle(ConnectivityPopupController.Tab.WIFI),
                 null);
 
         btIcon = BarIcons.of(BarIcons.Kind.BLUETOOTH, Color.WHITE);
-        btView = addStatusIcon(btIcon, dp(28), dp(16),
-                v -> SystemActions.openSettings(safeContext, Settings.ACTION_BLUETOOTH_SETTINGS),
+        btView = addStatusIcon(btIcon, dp(28), dp(12),
+                v -> popupController.toggle(ConnectivityPopupController.Tab.BLUETOOTH),
                 null);
 
-        // Network indicator + compact label (shown for cellular/LAN/offline/limited; hidden on normal Wi-Fi)
+        // Network indicator + compact label (shown for cellular/LAN/offline/whitelist/no-internet)
         netGroup = new LinearLayout(context);
         netGroup.setOrientation(HORIZONTAL);
         netGroup.setGravity(Gravity.CENTER_VERTICAL);
-        netGroup.setOnClickListener(v -> SystemActions.openSettings(safeContext, Settings.ACTION_WIRELESS_SETTINGS));
+        netGroup.setOnClickListener(v -> popupController.toggle(ConnectivityPopupController.Tab.WIFI));
         netIcon = BarIcons.of(BarIcons.Kind.NETWORK, Color.WHITE);
         netImgView = new ImageView(context);
         netImgView.setImageDrawable(netIcon);
@@ -264,12 +361,18 @@ final class StatusBarView extends LinearLayout {
         return img;
     }
 
+    void dismissPopup() {
+        popupController.dismiss();
+    }
+
     void applyConfig(BarConfig newConfig) {
         this.config = newConfig != null ? newConfig : BarConfig.DEFAULT;
         applyHeightScale(this.config.topHeightDp);
         applyElementVisibility();
         applyWindowState(lastWindowState);
-        refreshNetwork();
+        popupController.setAppearance(lightStyle, this.config.topHeightDp);
+        syncLocationTracking();
+        refreshAll();
     }
 
     private void applyHeightScale(int heightDp) {
@@ -293,6 +396,8 @@ final class StatusBarView extends LinearLayout {
 
         int iconSize = dp(Math.max(20, Math.round(28 * scale)));
         int iconPad = dp(Math.max(4, Math.round(8 * scale)));
+        resizeStatusIcon(gpsView, iconSize, iconPad);
+        resizeStatusIcon(hotspotView, iconSize, iconPad);
         resizeStatusIcon(wifiView, iconSize, iconPad);
         resizeStatusIcon(btView, iconSize, iconPad);
         resizeStatusIcon(settingsView, iconSize, iconPad);
@@ -326,6 +431,8 @@ final class StatusBarView extends LinearLayout {
             dateView.setLayoutParams(dateLp);
         }
         volumePill.setVisibility(config.topVolume ? View.VISIBLE : View.GONE);
+        gpsView.setVisibility(config.topGps ? View.VISIBLE : View.GONE);
+        hotspotView.setVisibility(config.topHotspot ? View.VISIBLE : View.GONE);
         wifiView.setVisibility(config.topWifi ? View.VISIBLE : View.GONE);
         btView.setVisibility(config.topBluetooth ? View.VISIBLE : View.GONE);
         if (!config.topNetwork) {
@@ -378,11 +485,14 @@ final class StatusBarView extends LinearLayout {
         volumeIcon.setIconColor(primary);
         volumeMuteIcon.setIconColor(primary);
 
+        gpsIcon.setIconColor(primary);
+        hotspotIcon.setIconColor(primary);
         wifiIcon.setIconColor(primary);
         btIcon.setIconColor(primary);
         netIcon.setIconColor(primary);
         netLabelView.setTextColor(muted);
         settingsIcon.setIconColor(primary);
+        popupController.setAppearance(light, config.topHeightDp);
     }
 
     @Override
@@ -399,19 +509,26 @@ final class StatusBarView extends LinearLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        attachedToWindow = true;
         registerReceivers();
+        syncLocationTracking();
         refreshAll();
+        triggerInternetProbe(false);
         handler.removeCallbacks(periodicRefresh);
         handler.postDelayed(periodicRefresh, TICK_INTERVAL_MS);
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        attachedToWindow = false;
         handler.removeCallbacks(periodicRefresh);
+        popupController.dismiss();
+        stopLocationTracking();
         unregisterReceivers();
         super.onDetachedFromWindow();
     }
 
+    @SuppressLint("MissingPermission")
     @SuppressWarnings("deprecation")
     private void registerReceivers() {
         if (!receiverRegistered) {
@@ -423,8 +540,13 @@ final class StatusBarView extends LinearLayout {
                 filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
                 filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
                 filter.addAction(WifiManager.RSSI_CHANGED_ACTION);
+                filter.addAction(ConnectivityHelper.WIFI_AP_STATE_CHANGED);
                 filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
                 filter.addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED);
+                filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+                filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+                filter.addAction(LocationManager.PROVIDERS_CHANGED_ACTION);
+                filter.addAction(LocationManager.MODE_CHANGED_ACTION);
                 filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
                 filter.addAction(ACTION_VOLUME_CHANGED);
                 filter.addAction(ACTION_STREAM_MUTE_CHANGED);
@@ -445,6 +567,20 @@ final class StatusBarView extends LinearLayout {
                 Log.w(SystemActions.TAG, "Failed to register StatusBar volume observer", t);
             }
         }
+        if (!wifiCallbackRegistered) {
+            try {
+                ConnectivityManager cm = (ConnectivityManager) safeContext.getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) {
+                    NetworkRequest req = new NetworkRequest.Builder()
+                            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                            .build();
+                    cm.registerNetworkCallback(req, wifiNetworkCallback);
+                    wifiCallbackRegistered = true;
+                }
+            } catch (Throwable t) {
+                Log.w(SystemActions.TAG, "Failed to register Wi-Fi NetworkCallback", t);
+            }
+        }
     }
 
     private void unregisterReceivers() {
@@ -462,14 +598,116 @@ final class StatusBarView extends LinearLayout {
             }
             volumeObserverRegistered = false;
         }
+        if (wifiCallbackRegistered) {
+            try {
+                ConnectivityManager cm = (ConnectivityManager) safeContext.getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) cm.unregisterNetworkCallback(wifiNetworkCallback);
+            } catch (Throwable ignored) {
+            }
+            wifiCallbackRegistered = false;
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void syncLocationTracking() {
+        boolean needed = attachedToWindow && config.topGps
+                && safeContext.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+        if (!needed) {
+            stopLocationTracking();
+            return;
+        }
+        LocationManager lm = (LocationManager) safeContext.getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) return;
+        boolean gpsEnabled = ConnectivityHelper.isGpsEnabled(safeContext);
+        if (gpsEnabled && !gpsProviderTracking) {
+            try {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, gpsLocationListener);
+                gpsProviderTracking = true;
+            } catch (Throwable ignored) {
+            }
+        } else if (!gpsEnabled && gpsProviderTracking) {
+            stopLocationTracking();
+        }
+        if (!locationTracking) {
+            try {
+                lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 1_000L, 0f, gpsLocationListener);
+                locationTracking = true;
+            } catch (Throwable ignored) {
+            }
+        }
+        if (gpsEnabled && !gnssCallbackRegistered) {
+            try {
+                lm.registerGnssStatusCallback(gnssStatusCallback, handler);
+                gnssCallbackRegistered = true;
+            } catch (Throwable ignored) {
+            }
+        }
+        scheduleGpsFixTimeout();
+    }
+
+    private void scheduleGpsFixTimeout() {
+        handler.removeCallbacks(gpsFixTimeout);
+        long remaining = ConnectivityHelper.gpsFixRemainingMs();
+        if (remaining > 0L) {
+            handler.postDelayed(gpsFixTimeout, remaining + 120L);
+        }
+    }
+
+    private void stopLocationTracking() {
+        handler.removeCallbacks(gpsFixTimeout);
+        LocationManager lm = (LocationManager) safeContext.getSystemService(Context.LOCATION_SERVICE);
+        if (lm != null) {
+            if (locationTracking || gpsProviderTracking) {
+                try {
+                    lm.removeUpdates(gpsLocationListener);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (gnssCallbackRegistered) {
+                try {
+                    lm.unregisterGnssStatusCallback(gnssStatusCallback);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        locationTracking = false;
+        gpsProviderTracking = false;
+        gnssCallbackRegistered = false;
+    }
+
+    private void triggerInternetProbe(boolean force) {
+        if (!ConnectivityHelper.isWifiConnected(safeContext)) {
+            ConnectivityHelper.setLastInternetState(ConnectivityHelper.InternetState.UNKNOWN);
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (internetProbeInFlight || (!force && now < nextInternetProbeAt)) return;
+        internetProbeInFlight = true;
+        nextInternetProbeAt = now + TICK_INTERVAL_MS;
+        Network target = activeWifiNetwork;
+        ConnectivityHelper.probeInternetAsync(target, result -> {
+            internetProbeInFlight = false;
+            if (!ConnectivityHelper.isWifiConnected(safeContext)) {
+                ConnectivityHelper.setLastInternetState(ConnectivityHelper.InternetState.UNKNOWN);
+            } else {
+                ConnectivityHelper.setLastInternetState(result);
+            }
+            refreshWifi();
+            refreshNetwork();
+        });
     }
 
     void refreshAll() {
         refreshTime();
         refreshVolume();
+        refreshGps();
+        refreshHotspot();
         refreshWifi();
         refreshBluetooth();
         refreshNetwork();
+        syncLocationTracking();
+        triggerInternetProbe(false);
     }
 
     private void refreshTime() {
@@ -505,19 +743,41 @@ final class StatusBarView extends LinearLayout {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    @SuppressWarnings("deprecation")
+    private void refreshGps() {
+        try {
+            ConnectivityHelper.GpsSnapshot gps = ConnectivityHelper.readGpsSnapshot(safeContext);
+            int badge = lightStyle ? 0xFF15803D : 0xFF4ADE80;
+            gpsIcon.setSignalState(gps.enabled, gps.hasFix ? 1 : 0, gps.enabled && gps.hasFix, badge);
+        } catch (Throwable t) {
+            gpsIcon.setSignalState(false, 0, false, 0);
+        }
+    }
+
+    private void refreshHotspot() {
+        try {
+            ConnectivityHelper.HotspotState state = ConnectivityHelper.readHotspotState(safeContext);
+            int badge = lightStyle ? 0xFF0284C7 : 0xFF38BDF8;
+            hotspotIcon.setSignalState(state.isOn(), state.isOn() ? 1 : 0, state.isOn(), badge);
+        } catch (Throwable t) {
+            hotspotIcon.setSignalState(false, 0, false, 0);
+        }
+    }
+
     private void refreshWifi() {
         try {
-            WifiManager wifi = (WifiManager) safeContext.getSystemService(Context.WIFI_SERVICE);
-            if (wifi == null || !wifi.isWifiEnabled()) {
+            if (!ConnectivityHelper.isWifiEnabled(safeContext)) {
                 wifiIcon.setSignalState(false, 0, false, 0);
                 return;
             }
-            WifiInfo info = wifi.getConnectionInfo();
-            if (info != null && info.getNetworkId() != -1) {
-                int level = WifiManager.calculateSignalLevel(info.getRssi(), 4); // 0..3
-                wifiIcon.setSignalState(true, Math.max(1, level), false, 0);
+            if (ConnectivityHelper.isWifiConnected(safeContext)) {
+                int level = ConnectivityHelper.getWifiSignalLevel(safeContext);
+                ConnectivityHelper.InternetState net = ConnectivityHelper.getLastInternetState();
+                boolean showBadge = net == ConnectivityHelper.InternetState.LIMITED
+                        || net == ConnectivityHelper.InternetState.OFFLINE;
+                int badgeColor = net == ConnectivityHelper.InternetState.LIMITED
+                        ? (lightStyle ? 0xFFD97706 : 0xFFFBBF24)
+                        : (lightStyle ? 0xFFDC2626 : 0xFFF87171);
+                wifiIcon.setSignalState(true, Math.max(1, level), showBadge, badgeColor);
             } else {
                 wifiIcon.setSignalState(true, 0, false, 0);
             }
@@ -526,20 +786,13 @@ final class StatusBarView extends LinearLayout {
         }
     }
 
-    @SuppressLint("MissingPermission")
     private void refreshBluetooth() {
         try {
-            BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
-            if (bt == null || !bt.isEnabled()) {
+            if (!ConnectivityHelper.isBluetoothEnabled()) {
                 btIcon.setSignalState(false, 0, false, 0);
                 return;
             }
-            boolean connected = false;
-            try {
-                connected = bt.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED
-                        || bt.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED;
-            } catch (Throwable ignored) {
-            }
+            boolean connected = ConnectivityHelper.isAnyBluetoothConnected();
             int badge = lightStyle ? 0xFF0284C7 : 0xFF38BDF8;
             btIcon.setSignalState(true, connected ? 1 : 0, connected, badge);
         } catch (Throwable t) {
@@ -574,13 +827,17 @@ final class StatusBarView extends LinearLayout {
                 netIcon.setSignalState(true, hasInternet ? 4 : 2, false, 0);
                 netLabelView.setText("4G");
             } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                // Wi-Fi icon already shows signal strength; only show extra badge when Wi-Fi has no internet.
-                if (hasInternet) {
-                    netGroup.setVisibility(View.GONE);
-                } else {
+                ConnectivityHelper.InternetState net = ConnectivityHelper.getLastInternetState();
+                if (net == ConnectivityHelper.InternetState.LIMITED) {
                     netGroup.setVisibility(View.VISIBLE);
                     netIcon.setSignalState(true, 2, false, 0);
-                    netLabelView.setText("Лок.");
+                    netLabelView.setText("Бел. сп.");
+                } else if (net == ConnectivityHelper.InternetState.OFFLINE || !hasInternet) {
+                    netGroup.setVisibility(View.VISIBLE);
+                    netIcon.setSignalState(false, 0, false, 0);
+                    netLabelView.setText("Без инета");
+                } else {
+                    netGroup.setVisibility(View.GONE);
                 }
             } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
                 netGroup.setVisibility(View.VISIBLE);

@@ -31,6 +31,8 @@ final class BarIcons {
         VOLUME,
         VOLUME_MUTE,
         WIFI,
+        HOTSPOT,
+        GPS,
         BLUETOOTH,
         NETWORK,
         SETTINGS
@@ -247,6 +249,46 @@ final class BarIcons {
                     canvas.drawCircle(12f * u, 18.8f * u, 1.5f * u, fillPaint);
                     if (!enabled) {
                         strokePaint.setColor(activeColor);
+                        canvas.drawLine(5f * u, 5f * u, 19f * u, 19f * u, strokePaint);
+                    } else if (accentBadge) {
+                        fillPaint.setColor(badgeColor);
+                        canvas.drawCircle(19f * u, 18.5f * u, 2.3f * u, fillPaint);
+                    }
+                    break;
+
+                case HOTSPOT:
+                    // Concentric dual broadcast arcs around a central emitter dot
+                    strokePaint.setStrokeWidth(Math.max(1.3f, 1.85f * u));
+                    int hsArcColor = enabled ? color : mutedColor;
+                    strokePaint.setColor(hsArcColor);
+                    fillPaint.setColor(enabled ? color : activeColor);
+                    canvas.drawCircle(12f * u, 12f * u, 2.0f * u, fillPaint);
+                    for (int ring = 1; ring <= 2; ring++) {
+                        float rad = ring * 3.8f * u + 1.2f * u;
+                        rect.set(12f * u - rad, 12f * u - rad, 12f * u + rad, 12f * u + rad);
+                        canvas.drawArc(rect, -42f, 84f, false, strokePaint);
+                        canvas.drawArc(rect, 138f, 84f, false, strokePaint);
+                    }
+                    if (accentBadge) {
+                        fillPaint.setColor(badgeColor);
+                        canvas.drawCircle(19f * u, 18.5f * u, 2.2f * u, fillPaint);
+                    }
+                    break;
+
+                case GPS:
+                    // Clean satellite crosshair / location target
+                    strokePaint.setStrokeWidth(Math.max(1.3f, 1.85f * u));
+                    int gpsRingColor = enabled ? color : activeColor;
+                    strokePaint.setColor(gpsRingColor);
+                    canvas.drawCircle(12f * u, 12f * u, 5.5f * u, strokePaint);
+                    canvas.drawLine(12f * u, 3.2f * u, 12f * u, 6.2f * u, strokePaint);
+                    canvas.drawLine(12f * u, 17.8f * u, 12f * u, 20.8f * u, strokePaint);
+                    canvas.drawLine(3.2f * u, 12f * u, 6.2f * u, 12f * u, strokePaint);
+                    canvas.drawLine(17.8f * u, 12f * u, 20.8f * u, 12f * u, strokePaint);
+                    if (enabled) {
+                        fillPaint.setColor(accentBadge ? badgeColor : mutedColor);
+                        canvas.drawCircle(12f * u, 12f * u, (accentBadge ? 2.4f : 1.7f) * u, fillPaint);
+                    } else {
                         canvas.drawLine(5f * u, 5f * u, 19f * u, 19f * u, strokePaint);
                     }
                     break;

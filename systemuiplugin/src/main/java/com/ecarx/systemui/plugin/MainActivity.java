@@ -119,6 +119,8 @@ public class MainActivity extends Activity {
             navBarController.detachAll();
             navBarController = null;
         }
+        StatusBarView oldBar = statusBarView;
+        if (oldBar != null) oldBar.dismissPopup();
         View oldTop = previewStatusOverlay;
         previewStatusOverlay = null;
         previewStatusLp = null;
@@ -296,10 +298,12 @@ public class MainActivity extends Activity {
             Log.i(SystemActions.TAG, "closeAllWindow called -> dismissing popups only");
             runOnMain(() -> {
                 try {
+                    StatusBarView bar = statusBarView;
+                    if (bar != null) bar.dismissPopup();
                     NavBarController nav = navBarController;
                     if (nav != null) nav.dismissDiagnostics();
                 } catch (Throwable t) {
-                    Log.w(SystemActions.TAG, "closeAllWindow dismissDiagnostics failed", t);
+                    Log.w(SystemActions.TAG, "closeAllWindow dismiss failed", t);
                 }
             });
         } catch (Throwable t) {
