@@ -103,7 +103,7 @@ public final class SettingsActivity extends ScaledActivity {
     private static final String GESTURE_FINGERS = "gesture_fingers";
     private static final String SHORTCUT_GESTURE = "shortcut_gesture";
     private static final int[] TAB_LABELS = {R.string.settings_tab_appearance, R.string.settings_tab_desktop,
-            R.string.settings_tab_gestures, R.string.settings_tab_system};
+            R.string.settings_tab_gestures, R.string.settings_tab_system, R.string.settings_tab_bars};
     private static final String GIB_LAUNCHER = "com.salat.gbinder/com.salat.gbinder.AppLauncher";
     /** Each entry: section title, then pairs of action and its name. */
     private static final String[][] GESTURE_ACTIONS = {
@@ -163,6 +163,7 @@ public final class SettingsActivity extends ScaledActivity {
     private int widgetId;
     private Runnable shortcutChanged;
     private String shortcutComponent;
+    private SystemUiBarsController.Listener barsListener;
 
     static void open(Context context, int page) {
         open(context, page, 0);
@@ -243,6 +244,7 @@ public final class SettingsActivity extends ScaledActivity {
             buildDesktopTab(page(content));
             buildGesturesTab(page(content));
             buildSystemTab(page(content));
+            buildSystemUiBarsPage(page(content));
             showTab(prefs.getInt(TAB, 0));
         }
         setContentView(root);
@@ -273,6 +275,10 @@ public final class SettingsActivity extends ScaledActivity {
 
     @Override
     protected void onDestroy() {
+        if (barsListener != null) {
+            SystemUiBarsController.get(this).removeListener(barsListener);
+            barsListener = null;
+        }
         imageLoader.shutdownNow();
         super.onDestroy();
     }
@@ -906,11 +912,6 @@ public final class SettingsActivity extends ScaledActivity {
         adbBody.addView(hint("Используется для живых показателей (обороты, ступень передачи). "
                 + "Для одних моточасов всегда используется шаг 30 секунд."));
         syncAdbVisibility.run();
-
-        LinearLayout bars = card(page, "Бары OneOS",
-                "Настройка элементов кастомного верхнего и нижнего баров SystemUI. Изменения применяются сразу.");
-        action(bars, "Элементы верхнего и нижнего баров  →", () ->
-                open(this, PAGE_SYSTEM_UI_BARS));
 
         LinearLayout redirect = card(page, "Панель климата",
                 "«Домой» возвращает на AtlasLauncher, если он выбран домашним экраном. «Все приложения» выполняет "
@@ -2077,6 +2078,32 @@ public final class SettingsActivity extends ScaledActivity {
 
     private void buildSystemUiBarsPage(LinearLayout content) {
         Runnable notify = () -> SystemUiBarsConfig.notifyChanged(this);
+
+        LinearLayout controlCard = card(content, "Бары OneOS",
+                "Подменяет штатный плагин SystemUI через локальный ADB (mount --bind) и перезапускает SystemUI. "
+                        + "Настройки элементов ниже применяются сразу без перезапуска.");
+        TextView statusView = hint("Статус: проверка…");
+        controlCard.addView(statusView);
+        SystemUiBarsController controller = SystemUiBarsController.get(this);
+        Button toggleBtn = action(controlCard, "Включить кастомные бары", controller::toggle);
+        if (barsListener != null) {
+            controller.removeListener(barsListener);
+        }
+        barsListener = snapshot -> {
+            SystemUiBarsController.State state = snapshot == null
+                    ? SystemUiBarsController.State.UNKNOWN : snapshot.state;
+            String msg = snapshot != null && !snapshot.message.isEmpty()
+                    ? snapshot.message : SystemUiBarsWidget.statusText(state);
+            statusView.setText("Статус: " + msg);
+            toggleBtn.setEnabled(state != SystemUiBarsController.State.BUSY);
+            toggleBtn.setText(state == SystemUiBarsController.State.ON
+                    ? "Вернуть штатные бары OneOS"
+                    : state == SystemUiBarsController.State.BUSY
+                    ? "Переключение…"
+                    : "Включить кастомные бары");
+        };
+        controller.addListener(barsListener);
+        controller.refreshStatus();
 
         LinearLayout topCard = card(content, "Верхний бар (строка состояния)",
                 "Выберите элементы, которые будут отображаться в верхней строке состояния.");

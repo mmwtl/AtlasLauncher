@@ -7,6 +7,7 @@
     <string name="settings_tab_desktop">Рабочий стол</string>
     <string name="settings_tab_gestures">Жесты</string>
     <string name="settings_tab_system">Система</string>
+    <string name="settings_tab_bars">Бары</string>
     <string name="settings_dock">Док приложений</string>
     <string name="settings_clock">Часы</string>
     <string name="settings_volume">Громкость</string>
