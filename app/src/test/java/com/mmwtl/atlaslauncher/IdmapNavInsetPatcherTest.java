@@ -88,6 +88,37 @@ public class IdmapNavInsetPatcherTest {
                 missingEntry, 0x010501c0, 0x010501c2, 120));
     }
 
+    @Test
+    public void patchesBothNavBarAndStatusBarHeightsIndependently() throws IOException {
+        byte[] sample = buildSyntheticIdmap(4, new int[][]{
+                {IdmapNavInsetPatcher.DEFAULT_NAV_BAR_HEIGHT_ID, 0x01, 0x7f050021},
+                {IdmapNavInsetPatcher.DEFAULT_NAV_BAR_HEIGHT_LANDSCAPE_ID, 0x01, 0x7f050022},
+                {IdmapNavInsetPatcher.DEFAULT_STATUS_BAR_HEIGHT_ID, 0x01, 0x7f05003b},
+                {IdmapNavInsetPatcher.DEFAULT_STATUS_BAR_HEIGHT_LANDSCAPE_ID, 0x01, 0x7f05003c},
+                {IdmapNavInsetPatcher.DEFAULT_STATUS_BAR_HEIGHT_PORTRAIT_ID, 0x01, 0x7f05003d}
+        });
+
+        byte[] patched = IdmapNavInsetPatcher.patchNavBarHeightDp(
+                sample,
+                IdmapNavInsetPatcher.DEFAULT_NAV_BAR_HEIGHT_ID,
+                IdmapNavInsetPatcher.DEFAULT_NAV_BAR_HEIGHT_LANDSCAPE_ID,
+                96);
+        patched = IdmapNavInsetPatcher.patchDimensDp(
+                patched,
+                new int[]{
+                        IdmapNavInsetPatcher.DEFAULT_STATUS_BAR_HEIGHT_ID,
+                        IdmapNavInsetPatcher.DEFAULT_STATUS_BAR_HEIGHT_LANDSCAPE_ID,
+                        IdmapNavInsetPatcher.DEFAULT_STATUS_BAR_HEIGHT_PORTRAIT_ID
+                },
+                72);
+
+        assertEquals(96, IdmapNavInsetPatcher.readNavBarHeightDp(patched, IdmapNavInsetPatcher.DEFAULT_NAV_BAR_HEIGHT_ID));
+        assertEquals(96, IdmapNavInsetPatcher.readNavBarHeightDp(patched, IdmapNavInsetPatcher.DEFAULT_NAV_BAR_HEIGHT_LANDSCAPE_ID));
+        assertEquals(72, IdmapNavInsetPatcher.readNavBarHeightDp(patched, IdmapNavInsetPatcher.DEFAULT_STATUS_BAR_HEIGHT_ID));
+        assertEquals(72, IdmapNavInsetPatcher.readNavBarHeightDp(patched, IdmapNavInsetPatcher.DEFAULT_STATUS_BAR_HEIGHT_LANDSCAPE_ID));
+        assertEquals(72, IdmapNavInsetPatcher.readNavBarHeightDp(patched, IdmapNavInsetPatcher.DEFAULT_STATUS_BAR_HEIGHT_PORTRAIT_ID));
+    }
+
     private static byte[] buildSyntheticIdmap(int debugLen, int[][] entries) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteBuffer hdr = ByteBuffer.allocate(537 + debugLen + 18).order(ByteOrder.LITTLE_ENDIAN);

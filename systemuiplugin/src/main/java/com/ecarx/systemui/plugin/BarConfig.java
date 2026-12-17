@@ -44,11 +44,17 @@ final class BarConfig {
     static final String BOTTOM_SHORTCUT_MUSIC_TARGET = "sysui_bar_bottom_shortcut_music_target";
     static final String BOTTOM_SHORTCUT_CUSTOM_TARGET = "sysui_bar_bottom_shortcut_custom_target";
 
+    static final String TOP_HEIGHT_DP = "sysui_bar_top_height_dp";
+    static final String BOTTOM_HEIGHT_DP = "sysui_bar_bottom_height_dp";
+    static final int DEFAULT_TOP_HEIGHT_DP = 96;
+    static final int DEFAULT_BOTTOM_HEIGHT_DP = 120;
+
     static final BarConfig DEFAULT = new BarConfig(
             true, true, true, true, true, true, true, true,
             true, true, true, true, true, true, true, false, true,
             false, false, false,
-            "", "", "", ""
+            "", "", "", "",
+            DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP
     );
 
     final boolean topClock;
@@ -78,6 +84,9 @@ final class BarConfig {
     final String bottomShortcutMusicTarget;
     final String bottomShortcutCustomTarget;
 
+    final int topHeightDp;
+    final int bottomHeightDp;
+
     BarConfig(boolean topClock, boolean topDate, boolean topAppChip, boolean topVolume,
               boolean topWifi, boolean topBluetooth, boolean topNetwork, boolean topSettings,
               boolean bottomBack, boolean bottomHome, boolean bottomRecents, boolean bottomAllApps,
@@ -85,7 +94,8 @@ final class BarConfig {
               boolean bottomTempRight, boolean bottomVolume,
               boolean bottomShortcutNav, boolean bottomShortcutMusic, boolean bottomShortcutCustom,
               String bottomClimateTarget, String bottomShortcutNavTarget,
-              String bottomShortcutMusicTarget, String bottomShortcutCustomTarget) {
+              String bottomShortcutMusicTarget, String bottomShortcutCustomTarget,
+              int topHeightDp, int bottomHeightDp) {
         this.topClock = topClock;
         this.topDate = topDate;
         this.topAppChip = topAppChip;
@@ -110,6 +120,8 @@ final class BarConfig {
         this.bottomShortcutNavTarget = safe(bottomShortcutNavTarget);
         this.bottomShortcutMusicTarget = safe(bottomShortcutMusicTarget);
         this.bottomShortcutCustomTarget = safe(bottomShortcutCustomTarget);
+        this.topHeightDp = clamp(topHeightDp, 56, 120);
+        this.bottomHeightDp = clamp(bottomHeightDp, 72, 152);
     }
 
     static BarConfig fromBundle(Bundle b) {
@@ -138,7 +150,9 @@ final class BarConfig {
                 b.getString(BOTTOM_CLIMATE_TARGET, ""),
                 b.getString(BOTTOM_SHORTCUT_NAV_TARGET, ""),
                 b.getString(BOTTOM_SHORTCUT_MUSIC_TARGET, ""),
-                b.getString(BOTTOM_SHORTCUT_CUSTOM_TARGET, "")
+                b.getString(BOTTOM_SHORTCUT_CUSTOM_TARGET, ""),
+                b.getInt(TOP_HEIGHT_DP, DEFAULT_TOP_HEIGHT_DP),
+                b.getInt(BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP)
         );
     }
 
@@ -178,7 +192,9 @@ final class BarConfig {
                         colStr(c, BOTTOM_CLIMATE_TARGET),
                         colStr(c, BOTTOM_SHORTCUT_NAV_TARGET),
                         colStr(c, BOTTOM_SHORTCUT_MUSIC_TARGET),
-                        colStr(c, BOTTOM_SHORTCUT_CUSTOM_TARGET)
+                        colStr(c, BOTTOM_SHORTCUT_CUSTOM_TARGET),
+                        colInt(c, TOP_HEIGHT_DP, DEFAULT_TOP_HEIGHT_DP),
+                        colInt(c, BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP)
                 );
             }
         } catch (Throwable t) {
@@ -192,9 +208,18 @@ final class BarConfig {
         return idx < 0 ? def : c.getInt(idx) != 0;
     }
 
+    private static int colInt(Cursor c, String name, int def) {
+        int idx = c.getColumnIndex(name);
+        return idx < 0 ? def : c.getInt(idx);
+    }
+
     private static String colStr(Cursor c, String name) {
         int idx = c.getColumnIndex(name);
         return idx < 0 ? "" : safe(c.getString(idx));
+    }
+
+    private static int clamp(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
     }
 
     private static String safe(String s) {

@@ -29,6 +29,8 @@ public class MainActivity extends Activity {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static StatusBarView statusBarView;
     private static View previewStatusOverlay;
+    private static WindowManager.LayoutParams previewStatusLp;
+    private static Context previewAppCtx;
     private static NavBarController navBarController;
     private static WindowState lastWindowState = new WindowState(0, 0, "", "", 0);
     private static BarConfig lastConfig = BarConfig.DEFAULT;
@@ -88,7 +90,7 @@ public class MainActivity extends Activity {
 
         WindowManager wm = (WindowManager) appCtx.getSystemService(Context.WINDOW_SERVICE);
         if (wm != null) {
-            int heightPx = Math.round(96 * appCtx.getResources().getDisplayMetrics().density);
+            int heightPx = Math.round(lastConfig.topHeightDp * appCtx.getResources().getDisplayMetrics().density);
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
                     heightPx,
@@ -104,6 +106,8 @@ public class MainActivity extends Activity {
             try {
                 wm.addView(bar, lp);
                 previewStatusOverlay = bar;
+                previewStatusLp = lp;
+                previewAppCtx = appCtx;
             } catch (Throwable t) {
                 Log.e(SystemActions.TAG, "Preview status bar attach failed", t);
             }
@@ -117,6 +121,8 @@ public class MainActivity extends Activity {
         }
         View oldTop = previewStatusOverlay;
         previewStatusOverlay = null;
+        previewStatusLp = null;
+        previewAppCtx = null;
         statusBarView = null;
         if (oldTop != null) {
             try {
@@ -230,6 +236,17 @@ public class MainActivity extends Activity {
             try {
                 StatusBarView bar = statusBarView;
                 if (bar != null) bar.applyConfig(lastConfig);
+                View topOverlay = previewStatusOverlay;
+                WindowManager.LayoutParams topLp = previewStatusLp;
+                Context pCtx = previewAppCtx;
+                if (topOverlay != null && topLp != null && pCtx != null) {
+                    int nextHeight = Math.round(lastConfig.topHeightDp * pCtx.getResources().getDisplayMetrics().density);
+                    if (topLp.height != nextHeight) {
+                        topLp.height = nextHeight;
+                        WindowManager wm = (WindowManager) pCtx.getSystemService(Context.WINDOW_SERVICE);
+                        if (wm != null) wm.updateViewLayout(topOverlay, topLp);
+                    }
+                }
                 NavBarController nav = navBarController;
                 if (nav != null) nav.applyConfig(lastConfig);
             } catch (Throwable t) {

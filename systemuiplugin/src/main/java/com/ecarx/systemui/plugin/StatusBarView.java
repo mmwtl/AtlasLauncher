@@ -67,6 +67,7 @@ final class StatusBarView extends LinearLayout {
     private final BarIcons.IconDrawable btIcon;
     private final ImageView btView;
     private final LinearLayout netGroup;
+    private final ImageView netImgView;
     private final BarIcons.IconDrawable netIcon;
     private final TextView netLabelView;
     private final BarIcons.IconDrawable settingsIcon;
@@ -222,9 +223,9 @@ final class StatusBarView extends LinearLayout {
         netGroup.setGravity(Gravity.CENTER_VERTICAL);
         netGroup.setOnClickListener(v -> SystemActions.openSettings(safeContext, Settings.ACTION_WIRELESS_SETTINGS));
         netIcon = BarIcons.of(BarIcons.Kind.NETWORK, Color.WHITE);
-        ImageView netImg = new ImageView(context);
-        netImg.setImageDrawable(netIcon);
-        netGroup.addView(netImg, new LayoutParams(dp(24), dp(24)));
+        netImgView = new ImageView(context);
+        netImgView.setImageDrawable(netIcon);
+        netGroup.addView(netImgView, new LayoutParams(dp(24), dp(24)));
         netLabelView = new TextView(context);
         netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         netLabelView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -265,9 +266,55 @@ final class StatusBarView extends LinearLayout {
 
     void applyConfig(BarConfig newConfig) {
         this.config = newConfig != null ? newConfig : BarConfig.DEFAULT;
+        applyHeightScale(this.config.topHeightDp);
         applyElementVisibility();
         applyWindowState(lastWindowState);
         refreshNetwork();
+    }
+
+    private void applyHeightScale(int heightDp) {
+        float scale = Math.max(0.72f, Math.min(1.0f, heightDp / (float) BarConfig.DEFAULT_TOP_HEIGHT_DP));
+        int padV = dp(Math.max(2, Math.round(6 * scale)));
+        setPadding(dp(28), padV, dp(24), padV);
+
+        clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f * scale);
+        dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * scale);
+        appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * scale);
+        int pillPadV = dp(Math.max(3, Math.round(6 * scale)));
+        int chipPadH = dp(Math.max(10, Math.round(14 * scale)));
+        appChipView.setPadding(chipPadH, pillPadV, chipPadH, pillPadV);
+        appChipBg.setCornerRadius(dp(Math.max(11, Math.round(16 * scale))));
+
+        volumePill.setPadding(dp(Math.max(8, Math.round(12 * scale))), pillPadV,
+                dp(Math.max(10, Math.round(14 * scale))), pillPadV);
+        volumePillBg.setCornerRadius(dp(Math.max(12, Math.round(18 * scale))));
+        resizeSquare(volumeIconView, dp(Math.max(18, Math.round(24 * scale))));
+        volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * scale);
+
+        int iconSize = dp(Math.max(20, Math.round(28 * scale)));
+        int iconPad = dp(Math.max(4, Math.round(8 * scale)));
+        resizeStatusIcon(wifiView, iconSize, iconPad);
+        resizeStatusIcon(btView, iconSize, iconPad);
+        resizeStatusIcon(settingsView, iconSize, iconPad);
+
+        resizeSquare(netImgView, dp(Math.max(18, Math.round(24 * scale))));
+        netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * scale);
+    }
+
+    private static void resizeSquare(View view, int sizePx) {
+        if (view == null) return;
+        ViewGroup.LayoutParams lp = view.getLayoutParams();
+        if (lp != null && (lp.width != sizePx || lp.height != sizePx)) {
+            lp.width = sizePx;
+            lp.height = sizePx;
+            view.setLayoutParams(lp);
+        }
+    }
+
+    private static void resizeStatusIcon(ImageView view, int iconSizePx, int padPx) {
+        if (view == null) return;
+        view.setPadding(padPx, padPx, padPx, padPx);
+        resizeSquare(view, iconSizePx + padPx * 2);
     }
 
     private void applyElementVisibility() {

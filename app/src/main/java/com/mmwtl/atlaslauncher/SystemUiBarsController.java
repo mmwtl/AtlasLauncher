@@ -207,17 +207,31 @@ final class SystemUiBarsController {
         }
     }
 
+    /** Returns the current system {@code status_bar_height} in physical pixels (96 when stock on OneOS). */
+    @SuppressLint({"DiscouragedApi", "InternalInsetResource"})
+    static int getSystemStatusBarHeightPx() {
+        try {
+            Resources sys = Resources.getSystem();
+            int id = sys.getIdentifier("status_bar_height", "dimen", "android");
+            return id > 0 ? sys.getDimensionPixelSize(id) : 0;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
     /**
      * Patches the cached product RRO {@code @idmap} on RW {@code /data/resource-cache/} so Android
-     * reserves {@code heightDp} at the bottom of the screen, then restarts Android ({@code zygote}).
-     * Never touches read-only {@code /system}, {@code /product}, or {@code /vendor} partitions.
+     * reserves {@code bottomHeightDp} at the bottom (and optionally {@code topHeightDp} at the top),
+     * then restarts Android ({@code zygote}). Never touches read-only partitions.
      */
     @SuppressLint({"DiscouragedApi", "InternalInsetResource"})
-    void enableNavBarInset(int heightDp, Runnable onErrorUi) {
+    void enableBarInsets(int bottomHeightDp, int topHeightDp, Runnable onErrorUi) {
         if (busy) return;
         busy = true;
+        int safeBottom = SystemUiBarsConfig.clampBottomHeightDp(bottomHeightDp);
+        int safeTop = SystemUiBarsConfig.clampTopHeightDp(topHeightDp);
         Snapshot previous = snapshot;
-        publish(State.BUSY, "Применение отступа…");
+        publish(State.BUSY, "Применение отступов…");
         worker.execute(() -> {
             try {
                 Endpoint endpoint = findReachableEndpoint();
@@ -240,24 +254,42 @@ final class SystemUiBarsController {
                 Resources sys = Resources.getSystem();
                 int navHeightId = sys.getIdentifier("navigation_bar_height", "dimen", "android");
                 int navHeightLandId = sys.getIdentifier("navigation_bar_height_landscape", "dimen", "android");
+                int statusHeightId = sys.getIdentifier("status_bar_height", "dimen", "android");
+                int statusHeightLandId = sys.getIdentifier("status_bar_height_landscape", "dimen", "android");
+                int statusHeightPortId = sys.getIdentifier("status_bar_height_portrait", "dimen", "android");
                 if (navHeightId == 0) navHeightId = IdmapNavInsetPatcher.DEFAULT_NAV_BAR_HEIGHT_ID;
                 if (navHeightLandId == 0) navHeightLandId = IdmapNavInsetPatcher.DEFAULT_NAV_BAR_HEIGHT_LANDSCAPE_ID;
+                if (statusHeightId == 0) statusHeightId = IdmapNavInsetPatcher.DEFAULT_STATUS_BAR_HEIGHT_ID;
+                if (statusHeightLandId == 0) statusHeightLandId = IdmapNavInsetPatcher.DEFAULT_STATUS_BAR_HEIGHT_LANDSCAPE_ID;
+                if (statusHeightPortId == 0) statusHeightPortId = IdmapNavInsetPatcher.DEFAULT_STATUS_BAR_HEIGHT_PORTRAIT_ID;
 
-                boolean alreadyPatched = IdmapNavInsetPatcher.readNavBarHeightDp(original, navHeightId) > 0;
+                boolean navAlreadyPatched = IdmapNavInsetPatcher.readNavBarHeightDp(original, navHeightId) > 0;
+                boolean statusAlreadyPatched = IdmapNavInsetPatcher.readNavBarHeightDp(original, statusHeightId) > 0;
+                boolean alreadyPatched = navAlreadyPatched || statusAlreadyPatched;
+
                 byte[] patched = IdmapNavInsetPatcher.patchNavBarHeightDp(
-                        original, navHeightId, navHeightLandId, heightDp);
+                        original, navHeightId, navHeightLandId, safeBottom);
+                if (safeTop != SystemUiBarsConfig.DEFAULT_TOP_HEIGHT_DP || statusAlreadyPatched) {
+                    patched = IdmapNavInsetPatcher.patchDimensDp(
+                            patched,
+                            new int[]{statusHeightId, statusHeightLandId, statusHeightPortId},
+                            safeTop);
+                }
 
                 File staged = writeStagedFile(IDMAP_STAGED_NAME, patched);
                 String installOutput = adb.exec(endpoint.host, endpoint.port,
                         buildInstallIdmapScript(staged.getAbsolutePath(), !alreadyPatched), 10_000);
-                Log.i(TAG, "Enable nav inset output: " + installOutput.trim());
+                Log.i(TAG, "Enable bar insets output: " + installOutput.trim());
                 if (!installOutput.contains(MARKER_IDMAP_OK)) {
                     throw new IOException("Не удалось записать @idmap: " + firstLine(installOutput));
                 }
-                showToast("Системный отступ " + heightDp + " px записан, перезапуск Android…");
+                String label = safeTop != SystemUiBarsConfig.DEFAULT_TOP_HEIGHT_DP
+                        ? "Системные отступы (верх " + safeTop + " px, низ " + safeBottom + " px) записаны, перезапуск Android…"
+                        : "Системный отступ " + safeBottom + " px записан, перезапуск Android…";
+                showToast(label);
                 restartZygote(endpoint);
             } catch (IOException error) {
-                Log.w(TAG, "Enable nav inset failed", error);
+                Log.w(TAG, "Enable bar insets failed", error);
                 String reason = shortError(error);
                 publish(previous.state == State.BUSY ? State.ERROR : previous.state,
                         previous.state == State.BUSY ? reason : previous.message);

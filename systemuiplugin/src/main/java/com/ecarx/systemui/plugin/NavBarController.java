@@ -179,7 +179,7 @@ final class NavBarController {
         }
 
         navBarHeightResPx = SystemActions.getNavigationBarHeightPx();
-        actualBarHeightPx = computeBarHeightPx(navBarHeightResPx);
+        actualBarHeightPx = computeBarHeightPx(config != null ? config.bottomHeightDp : BarConfig.DEFAULT_BOTTOM_HEIGHT_DP);
         fallbackReason = "none";
 
         // OneOS SystemUI keeps its own empty NavigationBar0 window (type=2019) hidden/off-screen.
@@ -319,17 +319,28 @@ final class NavBarController {
         return lp;
     }
 
-    private int computeBarHeightPx(int resHeightPx) {
-        int minPx = dp(108);
-        int maxPx = dp(152);
-        if (resHeightPx >= minPx && resHeightPx <= maxPx) {
-            return resHeightPx;
-        }
-        return dp(120);
+    private int computeBarHeightPx(int configuredHeightDp) {
+        int clamped = Math.max(72, Math.min(152, configuredHeightDp));
+        return dp(clamped);
+    }
+
+    private float heightScale() {
+        float ref = dp(BarConfig.DEFAULT_BOTTOM_HEIGHT_DP);
+        if (ref <= 0f) return 1f;
+        return Math.max(0.65f, Math.min(1.0f, actualBarHeightPx / ref));
+    }
+
+    private int scaledDp(int baseDp) {
+        return Math.max(1, Math.round(baseDp * heightScale()));
     }
 
     void applyConfig(BarConfig newConfig) {
         this.config = newConfig != null ? newConfig : BarConfig.DEFAULT;
+        int desiredHeightPx = computeBarHeightPx(this.config.bottomHeightDp);
+        if (navWindowRoot != null && desiredHeightPx != actualBarHeightPx) {
+            attachOrRecreate();
+            return;
+        }
         applyElementVisibility();
         refreshShortcutIcons();
         if (navWindowRoot != null && (config.bottomTempLeft || config.bottomTempRight)) {
@@ -380,7 +391,8 @@ final class NavBarController {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(6), dp(16), dp(6));
+        int padV = dp(Math.max(2, scaledDp(6)));
+        row.setPadding(dp(16), padV, dp(16), padV);
         root.addView(row, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -393,20 +405,21 @@ final class NavBarController {
             topDividerView = topDivider;
         }
 
-        // Primary navigation buttons: Back, Home, Recents, All Apps, Car Settings (48dp icons)
-        View back = addNavButton(context, row, BarIcons.Kind.BACK, "Назад", 0.85f, 48, bindLiveRefs,
+        int navIconDp = scaledDp(48);
+        // Primary navigation buttons: Back, Home, Recents, All Apps, Car Settings
+        View back = addNavButton(context, row, BarIcons.Kind.BACK, "Назад", 0.85f, navIconDp, bindLiveRefs,
                 v -> SystemActions.pressBack(), null);
-        View home = addNavButton(context, row, BarIcons.Kind.HOME, "Домой", 0.85f, 48, bindLiveRefs,
+        View home = addNavButton(context, row, BarIcons.Kind.HOME, "Домой", 0.85f, navIconDp, bindLiveRefs,
                 v -> SystemActions.goHome(safeContext),
                 v -> {
                     showDiagnostics();
                     return true;
                 });
-        View recents = addNavButton(context, row, BarIcons.Kind.RECENTS, "Недавние", 0.85f, 48, bindLiveRefs,
+        View recents = addNavButton(context, row, BarIcons.Kind.RECENTS, "Недавние", 0.85f, navIconDp, bindLiveRefs,
                 v -> SystemActions.toggleRecents(), null);
-        View allApps = addNavButton(context, row, BarIcons.Kind.ALL_APPS, "Приложения", 0.85f, 48, bindLiveRefs,
+        View allApps = addNavButton(context, row, BarIcons.Kind.ALL_APPS, "Приложения", 0.85f, navIconDp, bindLiveRefs,
                 v -> SystemActions.openAllApps(safeContext), null);
-        View carSettings = addNavButton(context, row, BarIcons.Kind.CAR_SETTINGS, "Настройки авто", 0.85f, 48, bindLiveRefs,
+        View carSettings = addNavButton(context, row, BarIcons.Kind.CAR_SETTINGS, "Настройки авто", 0.85f, navIconDp, bindLiveRefs,
                 v -> SystemActions.openCarSettings(safeContext), null);
 
         View divNav = addDivider(context, row, bindLiveRefs);
@@ -435,7 +448,7 @@ final class NavBarController {
                 leftTempHolder, bindLiveRefs);
         row.addView(leftTemp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.2f));
 
-        View climate = addNavButton(context, row, BarIcons.Kind.CLIMATE, "Климат", 0.85f, 48, bindLiveRefs,
+        View climate = addNavButton(context, row, BarIcons.Kind.CLIMATE, "Климат", 0.85f, navIconDp, bindLiveRefs,
                 v -> triggerClimateAction(),
                 v -> {
                     showDiagnostics();
@@ -455,7 +468,8 @@ final class NavBarController {
         volGroup.setGravity(Gravity.CENTER);
         row.addView(volGroup, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.4f));
 
-        addNavButton(context, volGroup, BarIcons.Kind.VOL_DOWN, "Тише", 0.65f, 40, bindLiveRefs,
+        int volStepIconDp = scaledDp(40);
+        addNavButton(context, volGroup, BarIcons.Kind.VOL_DOWN, "Тише", 0.65f, volStepIconDp, bindLiveRefs,
                 v -> {
                     SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_LOWER);
                     handler.postDelayed(this::refreshVolumeDisplay, 120);
@@ -479,21 +493,22 @@ final class NavBarController {
         BarIcons.IconDrawable mute = BarIcons.of(BarIcons.Kind.VOLUME_MUTE, Color.WHITE);
         ImageView muteImg = new ImageView(context);
         muteImg.setImageDrawable(speaker);
-        muteBtn.addView(muteImg, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        int speakerDp = scaledDp(36);
+        muteBtn.addView(muteImg, new LinearLayout.LayoutParams(dp(speakerDp), dp(speakerDp)));
 
         TextView levelTxt = new TextView(context);
-        levelTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        levelTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(16f, 22f * heightScale()));
         levelTxt.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         levelTxt.setIncludeFontPadding(false);
         levelTxt.setSingleLine(true);
         LinearLayout.LayoutParams lvlLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lvlLp.leftMargin = dp(8);
+        lvlLp.leftMargin = dp(Math.max(4, scaledDp(8)));
         muteBtn.addView(levelTxt, lvlLp);
 
         volGroup.addView(muteBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.15f));
 
-        addNavButton(context, volGroup, BarIcons.Kind.VOL_UP, "Громче", 0.65f, 40, bindLiveRefs,
+        addNavButton(context, volGroup, BarIcons.Kind.VOL_UP, "Громче", 0.65f, volStepIconDp, bindLiveRefs,
                 v -> {
                     SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_RAISE);
                     handler.postDelayed(this::refreshVolumeDisplay, 120);
@@ -568,7 +583,8 @@ final class NavBarController {
         ImageView img = new ImageView(context);
         img.setScaleType(ImageView.ScaleType.FIT_CENTER);
         img.setImageDrawable(fallback);
-        btn.addView(img, new FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER));
+        int fbSize = dp(scaledDp(46));
+        btn.addView(img, new FrameLayout.LayoutParams(fbSize, fbSize, Gravity.CENTER));
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
         lp.leftMargin = dp(2);
@@ -593,7 +609,7 @@ final class NavBarController {
     private void updateShortcutIcon(ImageView img, BarIcons.IconDrawable fallback, String target) {
         if (img == null) return;
         Drawable appIcon = SystemActions.loadTargetIcon(safeContext, target);
-        int size = dp(appIcon != null ? 54 : 46);
+        int size = dp(scaledDp(appIcon != null ? 54 : 46));
         ViewGroup.LayoutParams lp = img.getLayoutParams();
         if (lp != null && (lp.width != size || lp.height != size)) {
             lp.width = size;
@@ -609,7 +625,8 @@ final class NavBarController {
         group.setOrientation(LinearLayout.HORIZONTAL);
         group.setGravity(Gravity.CENTER);
 
-        addNavButton(context, group, BarIcons.Kind.VOL_DOWN, labelDesc + " меньше", 0.65f, 38, bindLiveRefs,
+        int tempIconDp = scaledDp(38);
+        addNavButton(context, group, BarIcons.Kind.VOL_DOWN, labelDesc + " меньше", 0.65f, tempIconDp, bindLiveRefs,
                 v -> hvacControl.stepTemperature(area, -HvacControl.TEMP_STEP), null);
 
         FrameLayout valBtn = new FrameLayout(context);
@@ -618,7 +635,7 @@ final class NavBarController {
 
         TextView value = new TextView(context);
         value.setText("--°");
-        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(17f, 24f * heightScale()));
         value.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         value.setIncludeFontPadding(false);
         value.setSingleLine(true);
@@ -627,7 +644,7 @@ final class NavBarController {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         group.addView(valBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f));
 
-        addNavButton(context, group, BarIcons.Kind.VOL_UP, labelDesc + " больше", 0.65f, 38, bindLiveRefs,
+        addNavButton(context, group, BarIcons.Kind.VOL_UP, labelDesc + " больше", 0.65f, tempIconDp, bindLiveRefs,
                 v -> hvacControl.stepTemperature(area, HvacControl.TEMP_STEP), null);
 
         valueOut[0] = value;
@@ -713,7 +730,7 @@ final class NavBarController {
 
     private View addDivider(Context context, LinearLayout parent, boolean bindLiveRefs) {
         View divider = new View(context);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(50));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(scaledDp(50)));
         lp.leftMargin = dp(6);
         lp.rightMargin = dp(6);
         parent.addView(divider, lp);

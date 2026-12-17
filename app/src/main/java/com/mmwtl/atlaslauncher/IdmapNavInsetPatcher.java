@@ -20,6 +20,9 @@ final class IdmapNavInsetPatcher {
 
     static final int DEFAULT_NAV_BAR_HEIGHT_ID = 0x010501c0;
     static final int DEFAULT_NAV_BAR_HEIGHT_LANDSCAPE_ID = 0x010501c2;
+    static final int DEFAULT_STATUS_BAR_HEIGHT_ID = 0x0105025a;
+    static final int DEFAULT_STATUS_BAR_HEIGHT_LANDSCAPE_ID = 0x0105025b;
+    static final int DEFAULT_STATUS_BAR_HEIGHT_PORTRAIT_ID = 0x0105025c;
 
     // Header layout: magic(4) + version(4) + target_crc(4) + overlay_crc(4) + policies(4)
     // + enforce_overlayable(1) + target_path(256) + overlay_path(256) + debug_info_len(4) = 537 bytes.
@@ -54,10 +57,16 @@ final class IdmapNavInsetPatcher {
      */
     static byte[] patchNavBarHeightDp(byte[] original, int navHeightResId, int navHeightLandscapeResId,
                                       int heightDp) throws IOException {
+        int id = navHeightResId != 0 ? navHeightResId : DEFAULT_NAV_BAR_HEIGHT_ID;
+        return patchDimensDp(original, new int[]{id, navHeightLandscapeResId}, heightDp);
+    }
+
+    /**
+     * Returns a copy of {@code original} with every non-zero entry in {@code resIds} patched to
+     * {@code heightDp} dp. Fails if none of the requested resource IDs exist in the idmap.
+     */
+    static byte[] patchDimensDp(byte[] original, int[] resIds, int heightDp) throws IOException {
         TableBounds bounds = parseBounds(original);
-        if (navHeightResId == 0) {
-            navHeightResId = DEFAULT_NAV_BAR_HEIGHT_ID;
-        }
         int encoded = encodeDipDimension(heightDp);
         byte[] patched = Arrays.copyOf(original, original.length);
         int patchedCount = 0;
@@ -65,17 +74,24 @@ final class IdmapNavInsetPatcher {
         for (int i = 0; i < bounds.targetEntryCount; i++) {
             int offset = bounds.entriesStart + i * TARGET_ENTRY_SIZE;
             int targetId = readIntLe(patched, offset);
-            if (targetId == navHeightResId
-                    || (navHeightLandscapeResId != 0 && targetId == navHeightLandscapeResId)) {
+            if (matchesAny(targetId, resIds)) {
                 patched[offset + 4] = (byte) TYPE_DIMENSION;
                 writeIntLe(patched, offset + 5, encoded);
                 patchedCount++;
             }
         }
         if (patchedCount == 0) {
-            throw new IOException("Ресурс navigation_bar_height не найден в idmap");
+            throw new IOException("Запрошенные ресурсы высоты не найдены в idmap");
         }
         return patched;
+    }
+
+    private static boolean matchesAny(int targetId, int[] resIds) {
+        if (resIds == null) return false;
+        for (int id : resIds) {
+            if (id != 0 && id == targetId) return true;
+        }
+        return false;
     }
 
     /**

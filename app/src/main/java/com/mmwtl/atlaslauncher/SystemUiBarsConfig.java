@@ -48,6 +48,14 @@ final class SystemUiBarsConfig {
     static final String BOTTOM_SHORTCUT_MUSIC_TARGET = "sysui_bar_bottom_shortcut_music_target";
     static final String BOTTOM_SHORTCUT_CUSTOM_TARGET = "sysui_bar_bottom_shortcut_custom_target";
 
+    // Bar height keys (in dp; on OneOS 160 dpi, 1 dp == 1 px)
+    static final String TOP_HEIGHT_DP = "sysui_bar_top_height_dp";
+    static final String BOTTOM_HEIGHT_DP = "sysui_bar_bottom_height_dp";
+    static final int DEFAULT_TOP_HEIGHT_DP = 96;
+    static final int DEFAULT_BOTTOM_HEIGHT_DP = 120;
+    static final int[] TOP_HEIGHT_PRESETS = {64, 72, 84, 96};
+    static final int[] BOTTOM_HEIGHT_PRESETS = {80, 96, 108, 120};
+
     static final String[] BOOL_KEYS = {
             TOP_CLOCK,
             TOP_DATE,
@@ -78,11 +86,17 @@ final class SystemUiBarsConfig {
             BOTTOM_SHORTCUT_CUSTOM_TARGET
     };
 
+    static final String[] INT_KEYS = {
+            TOP_HEIGHT_DP,
+            BOTTOM_HEIGHT_DP
+    };
+
     private static final String[] CURSOR_COLUMNS;
     static {
-        CURSOR_COLUMNS = new String[BOOL_KEYS.length + STRING_KEYS.length];
+        CURSOR_COLUMNS = new String[BOOL_KEYS.length + STRING_KEYS.length + INT_KEYS.length];
         System.arraycopy(BOOL_KEYS, 0, CURSOR_COLUMNS, 0, BOOL_KEYS.length);
         System.arraycopy(STRING_KEYS, 0, CURSOR_COLUMNS, BOOL_KEYS.length, STRING_KEYS.length);
+        System.arraycopy(INT_KEYS, 0, CURSOR_COLUMNS, BOOL_KEYS.length + STRING_KEYS.length, INT_KEYS.length);
     }
 
     private SystemUiBarsConfig() {
@@ -93,6 +107,20 @@ final class SystemUiBarsConfig {
                 || BOTTOM_SHORTCUT_NAV.equals(key)
                 || BOTTOM_SHORTCUT_MUSIC.equals(key)
                 || BOTTOM_SHORTCUT_CUSTOM.equals(key));
+    }
+
+    static int defaultInt(String key) {
+        if (TOP_HEIGHT_DP.equals(key)) return DEFAULT_TOP_HEIGHT_DP;
+        if (BOTTOM_HEIGHT_DP.equals(key)) return DEFAULT_BOTTOM_HEIGHT_DP;
+        return 0;
+    }
+
+    static int clampTopHeightDp(int dp) {
+        return Math.max(56, Math.min(120, dp));
+    }
+
+    static int clampBottomHeightDp(int dp) {
+        return Math.max(72, Math.min(152, dp));
     }
 
     static boolean isEnabled(SharedPreferences prefs, String key) {
@@ -106,6 +134,14 @@ final class SystemUiBarsConfig {
         return value == null ? "" : value;
     }
 
+    static int getInt(SharedPreferences prefs, String key) {
+        int def = defaultInt(key);
+        int raw = prefs == null ? def : prefs.getInt(key, def);
+        if (TOP_HEIGHT_DP.equals(key)) return clampTopHeightDp(raw);
+        if (BOTTOM_HEIGHT_DP.equals(key)) return clampBottomHeightDp(raw);
+        return raw;
+    }
+
     static Bundle toBundle(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
         Bundle bundle = new Bundle(CURSOR_COLUMNS.length);
@@ -114,6 +150,9 @@ final class SystemUiBarsConfig {
         }
         for (String key : STRING_KEYS) {
             bundle.putString(key, getTarget(prefs, key));
+        }
+        for (String key : INT_KEYS) {
+            bundle.putInt(key, getInt(prefs, key));
         }
         return bundle;
     }
@@ -127,6 +166,10 @@ final class SystemUiBarsConfig {
         }
         for (int i = 0; i < STRING_KEYS.length; i++) {
             row[BOOL_KEYS.length + i] = getTarget(prefs, STRING_KEYS[i]);
+        }
+        int intOffset = BOOL_KEYS.length + STRING_KEYS.length;
+        for (int i = 0; i < INT_KEYS.length; i++) {
+            row[intOffset + i] = getInt(prefs, INT_KEYS[i]);
         }
         cursor.addRow(row);
         return cursor;
