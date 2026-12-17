@@ -120,4 +120,24 @@ public class SystemUiBarsControllerTest {
         assertTrue(restoreScript.contains(SystemUiBarsController.MARKER_IDMAP_RESTORED));
         assertFalse("Must never remount RO partitions", restoreScript.contains("remount"));
     }
+
+    @Test
+    public void autoEnableCircuitBreakerTripsAfterTwoFailures() {
+        assertFalse(SystemUiBarsController.shouldAutoEnable(false, 0));
+        assertTrue(SystemUiBarsController.shouldAutoEnable(true, 0));
+        assertTrue(SystemUiBarsController.shouldAutoEnable(true, 1));
+        assertFalse(SystemUiBarsController.shouldAutoEnable(true, 2));
+        assertFalse(SystemUiBarsController.shouldAutoEnable(true, 5));
+    }
+
+    @Test
+    public void systemUiPidStabilityDetectsCrashLoopsAndEmptyOutput() {
+        assertTrue(SystemUiBarsController.isSystemUiPidStable("1423\n", "1423\r\n"));
+        assertTrue(SystemUiBarsController.isSystemUiPidStable(" 1423 ", "1423"));
+        assertFalse(SystemUiBarsController.isSystemUiPidStable("1423\n", "1980\n"));
+        assertFalse(SystemUiBarsController.isSystemUiPidStable("", "1423"));
+        assertFalse(SystemUiBarsController.isSystemUiPidStable("1423", ""));
+        assertFalse(SystemUiBarsController.isSystemUiPidStable(null, "1423"));
+        assertFalse(SystemUiBarsController.isSystemUiPidStable("error", "error"));
+    }
 }

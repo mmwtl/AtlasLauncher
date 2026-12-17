@@ -729,6 +729,7 @@ public final class HomeActivity extends Activity {
         SystemUiBarsController barsController = SystemUiBarsController.get(this);
         barsController.addListener(systemUiBarsListener);
         latestSystemUiBars = barsController.snapshot();
+        barsController.maybeAutoEnableOnStartup();
         EngineHoursService.sync(this);
         getSharedPreferences(PREFS, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener);
         StockHomeRedirectService.onConnected = refreshRecoveryBanner;

@@ -19,11 +19,14 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Manages toggling the custom OneOS SystemUI bars plugin via local ADB root + {@code mount --bind}
  * over {@code /system/priv-app/oneOS_SystemUIPlugin/oneOS_SystemUIPlugin.apk} and restarting
- * {@code com.android.systemui}. Never runs automatically on boot or launcher startup.
+ * {@code com.android.systemui}. Supports an opt-in startup auto-enable with a 2-strike circuit
+ * breaker and automatic rollback to stock OneOS bars if {@code com.android.systemui} fails to
+ * stay stable.
  */
 final class SystemUiBarsController {
     private static final String TAG = "AtlasSystemUiBars";
@@ -46,6 +49,11 @@ final class SystemUiBarsController {
     static final String MARKER_IDMAP_MISSING = "ATLAS_IDMAP_MISSING";
     static final String MARKER_IDMAP_OK = "ATLAS_IDMAP_OK";
     static final String MARKER_IDMAP_RESTORED = "ATLAS_IDMAP_RESTORED";
+    static final int MAX_AUTO_STRIKES = 2;
+    private static final long AUTO_START_INITIAL_DELAY_MS = 3_000L;
+    private static final long AUTO_START_ADB_RETRY_DELAY_MS = 4_000L;
+    private static final long HEALTH_CHECK_FIRST_WAIT_MS = 3_000L;
+    private static final long HEALTH_CHECK_STABILITY_WAIT_MS = 4_000L;
 
     enum State {
         UNKNOWN,
@@ -95,6 +103,7 @@ final class SystemUiBarsController {
         return t;
     });
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
+    private final AtomicBoolean autoStartScheduled = new AtomicBoolean(false);
     private volatile Snapshot snapshot = new Snapshot(State.UNKNOWN, "");
     private volatile boolean busy;
 
@@ -145,6 +154,177 @@ final class SystemUiBarsController {
         });
     }
 
+    static boolean shouldAutoEnable(boolean autoEnabled, int strikes) {
+        return autoEnabled && strikes < MAX_AUTO_STRIKES;
+    }
+
+    static boolean isSystemUiPidStable(String pidFirst, String pidSecond) {
+        String a = normalizePidOutput(pidFirst);
+        String b = normalizePidOutput(pidSecond);
+        return !a.isEmpty() && a.equals(b);
+    }
+
+    private static String normalizePidOutput(String raw) {
+        if (raw == null) return "";
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return "";
+        String[] tokens = trimmed.split("\\s+");
+        StringBuilder sb = new StringBuilder();
+        for (String token : tokens) {
+            if (token.isEmpty()) continue;
+            for (int i = 0; i < token.length(); i++) {
+                if (!Character.isDigit(token.charAt(i))) return "";
+            }
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(token);
+        }
+        return sb.toString();
+    }
+
+    static void resetAutoEnableHealth(SharedPreferences prefs) {
+        if (prefs == null) return;
+        prefs.edit()
+                .putInt(SystemUiBarsConfig.AUTO_STRIKES, 0)
+                .remove(SystemUiBarsConfig.AUTO_DISABLED_REASON)
+                .apply();
+    }
+
+    /**
+     * Runs once per launcher process if the user opted in to {@link SystemUiBarsConfig#AUTO_ENABLE}.
+     * Uses a 2-strike persistent circuit breaker and post-mount {@code com.android.systemui} PID
+     * stability check with automatic rollback to stock OneOS bars on failure.
+     */
+    void maybeAutoEnableOnStartup() {
+        if (!autoStartScheduled.compareAndSet(false, true)) return;
+        SharedPreferences prefs = appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false)) {
+            return;
+        }
+        int strikes = prefs.getInt(SystemUiBarsConfig.AUTO_STRIKES, 0);
+        if (!shouldAutoEnable(true, strikes)) {
+            tripAutoEnableBreaker(prefs, "2 неудачные попытки подряд");
+            return;
+        }
+        main.postDelayed(() -> worker.execute(this::runAutoEnableAttempt), AUTO_START_INITIAL_DELAY_MS);
+    }
+
+    @SuppressLint("ApplySharedPref")
+    private void runAutoEnableAttempt() {
+        SharedPreferences prefs = appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false)) return;
+        int strikes = prefs.getInt(SystemUiBarsConfig.AUTO_STRIKES, 0);
+        if (!shouldAutoEnable(true, strikes)) {
+            tripAutoEnableBreaker(prefs, "2 неудачные попытки подряд");
+            return;
+        }
+        if (busy) return;
+        busy = true;
+        try {
+            // Wait briefly and retry once if adbd is still coming up right after boot.
+            Endpoint endpoint = null;
+            IOException lastConnectErr = null;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    endpoint = findReachableEndpoint();
+                    break;
+                } catch (IOException err) {
+                    lastConnectErr = err;
+                    if (attempt == 0) sleepQuietly(AUTO_START_ADB_RETRY_DELAY_MS);
+                }
+            }
+            if (endpoint == null) {
+                int nextStrikes = strikes + 1;
+                prefs.edit().putInt(SystemUiBarsConfig.AUTO_STRIKES, nextStrikes).commit();
+                String reason = shortError(lastConnectErr);
+                Log.w(TAG, "Auto-enable ADB unavailable (strike " + nextStrikes + "/" + MAX_AUTO_STRIKES + "): " + reason);
+                if (nextStrikes >= MAX_AUTO_STRIKES) {
+                    tripAutoEnableBreaker(prefs, "ADB недоступен (" + MAX_AUTO_STRIKES + " попытки)");
+                }
+                publish(State.OFF, "Штатные");
+                return;
+            }
+
+            // Already mounted (e.g., launcher restarted while custom bars are running): stay healthy.
+            String mounts = adb.exec(endpoint.host, endpoint.port, buildStatusCommand(), 3_000);
+            if (isMountedFromProcMounts(mounts)) {
+                prefs.edit()
+                        .putInt(SystemUiBarsConfig.AUTO_STRIKES, 0)
+                        .remove(SystemUiBarsConfig.AUTO_DISABLED_REASON)
+                        .commit();
+                publish(State.ON, "Активны");
+                return;
+            }
+
+            // Persist strike synchronously BEFORE touching mount --bind so even a hard reboot counts.
+            int nextStrikes = strikes + 1;
+            prefs.edit().putInt(SystemUiBarsConfig.AUTO_STRIKES, nextStrikes).commit();
+
+            publish(State.BUSY, "Автозапуск баров…");
+            adb.ensureRoot(endpoint.host, endpoint.port, 8_000);
+            enableOn(endpoint);
+
+            // Verify com.android.systemui starts and stays alive on a stable PID; otherwise roll back.
+            sleepQuietly(HEALTH_CHECK_FIRST_WAIT_MS);
+            String pid1 = readSystemUiPid(endpoint);
+            sleepQuietly(HEALTH_CHECK_STABILITY_WAIT_MS);
+            String pid2 = readSystemUiPid(endpoint);
+            if (isSystemUiPidStable(pid1, pid2)) {
+                prefs.edit()
+                        .putInt(SystemUiBarsConfig.AUTO_STRIKES, 0)
+                        .remove(SystemUiBarsConfig.AUTO_DISABLED_REASON)
+                        .commit();
+                Log.i(TAG, "Auto-enable verified stable com.android.systemui pid=" + pid2.trim());
+            } else {
+                Log.e(TAG, "Auto-enable health check failed (pid1='" + pid1.trim()
+                        + "', pid2='" + pid2.trim() + "') -> rolling back to stock bars");
+                try {
+                    disableOn(endpoint);
+                } catch (IOException rollbackErr) {
+                    Log.e(TAG, "Auto-enable rollback failed", rollbackErr);
+                }
+                if (nextStrikes >= MAX_AUTO_STRIKES) {
+                    tripAutoEnableBreaker(prefs, "SystemUI не запустился стабильно (" + MAX_AUTO_STRIKES + " попытки)");
+                } else {
+                    showToast("Сбой запуска кастомных баров — выполнен откат на штатные");
+                }
+            }
+        } catch (IOException error) {
+            Log.w(TAG, "Auto-enable failed", error);
+            int currentStrikes = prefs.getInt(SystemUiBarsConfig.AUTO_STRIKES, strikes + 1);
+            if (currentStrikes >= MAX_AUTO_STRIKES) {
+                tripAutoEnableBreaker(prefs, shortError(error));
+            }
+            publish(State.OFF, "Штатные");
+        } finally {
+            busy = false;
+        }
+    }
+
+    private String readSystemUiPid(Endpoint endpoint) {
+        try {
+            return adb.exec(endpoint.host, endpoint.port, "pidof com.android.systemui 2>/dev/null || true", 3_000);
+        } catch (IOException ignored) {
+            return "";
+        }
+    }
+
+    @SuppressLint("ApplySharedPref")
+    private void tripAutoEnableBreaker(SharedPreferences prefs, String reason) {
+        prefs.edit()
+                .putBoolean(SystemUiBarsConfig.AUTO_ENABLE, false)
+                .putString(SystemUiBarsConfig.AUTO_DISABLED_REASON, reason)
+                .commit();
+        showToast("Автозапуск баров отключён (" + reason + "), работают штатные бары OneOS");
+    }
+
+    private static void sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     /** Toggles custom SystemUI bars ON or OFF on a background thread and reports result via Toast and widget state. */
     void toggle() {
         if (busy) return;
@@ -160,6 +340,7 @@ final class SystemUiBarsController {
                     disableOn(endpoint);
                 } else {
                     enableOn(endpoint);
+                    resetAutoEnableHealth(appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE));
                 }
             } catch (IOException error) {
                 Log.w(TAG, "Toggle failed", error);

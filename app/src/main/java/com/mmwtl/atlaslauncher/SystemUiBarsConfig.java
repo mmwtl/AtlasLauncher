@@ -51,6 +51,11 @@ final class SystemUiBarsConfig {
     static final String BOTTOM_SHORTCUT_MUSIC_TARGET = "sysui_bar_bottom_shortcut_music_target";
     static final String BOTTOM_SHORTCUT_CUSTOM_TARGET = "sysui_bar_bottom_shortcut_custom_target";
 
+    // Opt-in autostart state (stored in HomeActivity.PREFS; not sent to SystemUI plugin)
+    static final String AUTO_ENABLE = "sysui_bar_auto_enable";
+    static final String AUTO_STRIKES = "sysui_bar_auto_strikes";
+    static final String AUTO_DISABLED_REASON = "sysui_bar_auto_disabled_reason";
+
     // Bar height keys (in dp; on OneOS 160 dpi, 1 dp == 1 px)
     static final String TOP_HEIGHT_DP = "sysui_bar_top_height_dp";
     static final String BOTTOM_HEIGHT_DP = "sysui_bar_bottom_height_dp";

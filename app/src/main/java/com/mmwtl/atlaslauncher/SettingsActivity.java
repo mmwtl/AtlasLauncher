@@ -2096,6 +2096,27 @@ public final class SettingsActivity extends ScaledActivity {
         controlCard.addView(statusView);
         SystemUiBarsController controller = SystemUiBarsController.get(this);
         Button toggleBtn = action(controlCard, "Включить кастомные бары", controller::toggle);
+        TextView autoHintView = hint("");
+        Runnable refreshAutoHint = () -> {
+            String disabledReason = prefs.getString(SystemUiBarsConfig.AUTO_DISABLED_REASON, "");
+            if (disabledReason != null && !disabledReason.isEmpty()) {
+                autoHintView.setText("Автозапуск был отключён (" + disabledReason
+                        + "). Включите тумблер снова после проверки.");
+            } else {
+                autoHintView.setText("Если 2 попытки подряд не сработают или SystemUI перезапустится со сбоем — "
+                        + "автозапуск отключится и останутся штатные бары OneOS.");
+            }
+        };
+        toggle(controlCard, "Включать автоматически при запуске",
+                prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false), on -> {
+                    prefs.edit().putBoolean(SystemUiBarsConfig.AUTO_ENABLE, on).apply();
+                    if (on) {
+                        SystemUiBarsController.resetAutoEnableHealth(prefs);
+                    }
+                    refreshAutoHint.run();
+                });
+        controlCard.addView(autoHintView);
+        refreshAutoHint.run();
 
         LinearLayout insetCard = card(content, "Высота и отступы баров",
                 "Задаёт высоту баров и системные отступы приложений разом (в кэше /data/resource-cache/, "
