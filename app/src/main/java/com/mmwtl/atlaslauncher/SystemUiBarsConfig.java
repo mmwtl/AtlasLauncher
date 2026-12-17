@@ -42,7 +42,7 @@ final class SystemUiBarsConfig {
     static final String BOTTOM_SHORTCUT_MUSIC = "sysui_bar_bottom_shortcut_music";
     static final String BOTTOM_SHORTCUT_CUSTOM = "sysui_bar_bottom_shortcut_custom";
 
-    // Custom target keys (empty = default/unset; otherwise APP:<component> or SHORTCUT:<json>)
+    // Custom target keys (empty = default/unset; otherwise app:<component> or shortcut:<json>)
     static final String BOTTOM_CLIMATE_TARGET = "sysui_bar_bottom_climate_target";
     static final String BOTTOM_SHORTCUT_NAV_TARGET = "sysui_bar_bottom_shortcut_nav_target";
     static final String BOTTOM_SHORTCUT_MUSIC_TARGET = "sysui_bar_bottom_shortcut_music_target";

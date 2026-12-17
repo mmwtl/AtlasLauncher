@@ -43,8 +43,9 @@ final class SystemActions {
     static final String HVAC_MAIN_ACTIVITY = "com.geely.hvac.activity.GlyMainActivity";
     static final String CAR_SETTINGS_PACKAGE = "com.geely.settings";
     static final String CAR_SETTINGS_ACTIVITY = "com.geely.settings.GlySettingsActivity";
-    static final String APP_PREFIX = "APP:";
-    static final String SHORTCUT_PREFIX = "SHORTCUT:";
+    static final String APP_PREFIX = "app:";
+    static final String ACTIVITY_PREFIX = "activity:";
+    static final String SHORTCUT_PREFIX = "shortcut:";
     private static final Uri HVAC_QUERY_URI = Uri.parse("content://com.geely.hvac/hvac/query");
     private static final String ACTION_GESTURE_HVAC = "com.geely.screengestureservice.GESTURE_HVAC";
     static final String CAR_MEDIA_VOLUME_KEY = "android.car.VOLUME_GROUP/0";
@@ -300,12 +301,16 @@ final class SystemActions {
         Bundle options = defaultDisplayOptions();
         try {
             Intent intent = parseTargetIntent(target);
-            if (intent == null) return false;
+            if (intent == null) {
+                Log.e(TAG, "Failed to parse target: " + target);
+                toast(context, "Ярлык недоступен");
+                return false;
+            }
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(intent, options);
             return true;
         } catch (Throwable t) {
-            Log.w(TAG, "Failed to launch target: " + target, t);
+            Log.e(TAG, "Failed to launch target: " + target, t);
             toast(context, "Не удалось открыть приложение");
             return false;
         }
@@ -341,23 +346,43 @@ final class SystemActions {
         return null;
     }
 
-    private static Intent parseTargetIntent(String target) {
+    static Intent parseTargetIntent(String target) {
+        if (target == null || target.isEmpty()) return null;
         try {
-            if (target.startsWith(APP_PREFIX)) {
-                ComponentName cn = ComponentName.unflattenFromString(target.substring(APP_PREFIX.length()));
+            String appPayload = stripPrefixIgnoreCase(target, APP_PREFIX);
+            if (appPayload != null) {
+                ComponentName cn = ComponentName.unflattenFromString(appPayload);
                 if (cn == null) return null;
                 return new Intent(Intent.ACTION_MAIN)
                         .addCategory(Intent.CATEGORY_LAUNCHER)
-                        .setComponent(cn);
+                        .setComponent(cn)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             }
-            if (target.startsWith(SHORTCUT_PREFIX)) {
-                JSONArray arr = new JSONArray(target.substring(SHORTCUT_PREFIX.length()));
+            String activityPayload = stripPrefixIgnoreCase(target, ACTIVITY_PREFIX);
+            if (activityPayload != null) {
+                ComponentName cn = ComponentName.unflattenFromString(activityPayload);
+                if (cn == null) return null;
+                return new Intent(Intent.ACTION_MAIN)
+                        .setComponent(cn)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            }
+            String shortcutPayload = stripPrefixIgnoreCase(target, SHORTCUT_PREFIX);
+            if (shortcutPayload != null) {
+                JSONArray arr = new JSONArray(shortcutPayload);
                 String uri = arr.optString(1, "");
                 if (uri.isEmpty()) return null;
                 return Intent.parseUri(uri, Intent.URI_INTENT_SCHEME);
             }
         } catch (Throwable t) {
-            Log.w(TAG, "Failed to parse target intent: " + target, t);
+            Log.e(TAG, "Failed to parse target intent: " + target, t);
+        }
+        return null;
+    }
+
+    private static String stripPrefixIgnoreCase(String value, String prefix) {
+        if (value.length() >= prefix.length()
+                && value.regionMatches(true, 0, prefix, 0, prefix.length())) {
+            return value.substring(prefix.length());
         }
         return null;
     }
