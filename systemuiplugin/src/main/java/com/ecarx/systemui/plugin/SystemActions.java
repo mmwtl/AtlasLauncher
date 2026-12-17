@@ -42,6 +42,30 @@ final class SystemActions {
     private SystemActions() {
     }
 
+    /**
+     * Resolves {@code com.android.systemui}'s own {@link android.app.Application} context, matching
+     * stock {@code PluginContext.getHostContext()}. Required on Android 11+ when obtaining a
+     * display-bound {@link android.view.WindowManager} and adding system overlay windows.
+     */
+    static Context getHostContext(Context fallback) {
+        try {
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            Object app = at.getMethod("currentApplication").invoke(null);
+            if (app instanceof Context) {
+                Context appCtx = ((Context) app).getApplicationContext();
+                if (appCtx != null) return appCtx;
+                return (Context) app;
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "ActivityThread.currentApplication() failed", t);
+        }
+        if (fallback != null) {
+            Context app = fallback.getApplicationContext();
+            return app != null ? app : fallback;
+        }
+        return null;
+    }
+
     static void pressBack() {
         injectKey(KeyEvent.KEYCODE_BACK);
     }

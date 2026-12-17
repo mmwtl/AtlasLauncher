@@ -29,16 +29,15 @@ public class MainActivity extends Activity {
                 Log.e(SystemActions.TAG, "createSystemUIWidget received null context");
                 return null;
             }
-            Context app = context.getApplicationContext();
-            Context safeCtx = app != null ? app : context;
+            Context hostCtx = SystemActions.getHostContext(context);
 
             if (navBarController != null) {
                 navBarController.detachAll();
             }
-            NavBarController controller = new NavBarController(safeCtx);
+            NavBarController controller = new NavBarController(hostCtx);
             navBarController = controller;
 
-            StatusBarView bar = new StatusBarView(context, () -> runOnMain(() -> {
+            StatusBarView bar = new StatusBarView(hostCtx, () -> runOnMain(() -> {
                 NavBarController current = navBarController;
                 if (current != null) current.showDiagnostics();
             }));

@@ -11,13 +11,16 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.hardware.display.DisplayManager;
 import android.media.AudioManager;
+import android.os.Binder;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.TypedValue;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -86,9 +89,28 @@ final class NavBarController {
     };
 
     NavBarController(Context context) {
-        Context app = context.getApplicationContext();
-        this.safeContext = app != null ? app : context;
-        this.windowManager = (WindowManager) safeContext.getSystemService(Context.WINDOW_SERVICE);
+        Context host = SystemActions.getHostContext(context);
+        Context displayCtx = createDefaultDisplayContext(host);
+        this.safeContext = displayCtx != null ? displayCtx : host;
+        this.windowManager = this.safeContext != null
+                ? (WindowManager) this.safeContext.getSystemService(Context.WINDOW_SERVICE)
+                : null;
+    }
+
+    private static Context createDefaultDisplayContext(Context base) {
+        if (base == null) return null;
+        try {
+            DisplayManager dm = (DisplayManager) base.getSystemService(Context.DISPLAY_SERVICE);
+            if (dm != null) {
+                Display csd = dm.getDisplay(Display.DEFAULT_DISPLAY);
+                if (csd != null) {
+                    return base.createDisplayContext(csd);
+                }
+            }
+        } catch (Throwable t) {
+            Log.e(SystemActions.TAG, "createDefaultDisplayContext failed", t);
+        }
+        return base;
     }
 
     /** Creates or recreates the WindowManager-attached bottom navigation bar. */
@@ -101,30 +123,36 @@ final class NavBarController {
 
         navBarHeightResPx = SystemActions.getNavigationBarHeightPx();
         actualBarHeightPx = computeBarHeightPx(navBarHeightResPx);
-        View view = buildNavBarView(safeContext, true);
 
-        view.setOnApplyWindowInsetsListener((v, insets) -> {
-            try {
-                lastInsetsLog = describeInsets(insets);
-                Log.i(SystemActions.TAG, "NavBar insets received: " + lastInsetsLog);
-            } catch (Throwable ignored) {
-            }
-            return insets;
-        });
-
-        int requestedType = preferTypeNavBar ? TYPE_NAVIGATION_BAR : TYPE_OEM_DOCK;
+        int[] candidates = preferTypeNavBar
+                ? new int[]{TYPE_NAVIGATION_BAR, TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
+                : new int[]{TYPE_OEM_DOCK, TYPE_NAVIGATION_BAR, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY};
         fallbackReason = "none";
-        if (tryAddNavWindow(view, requestedType)) {
-            activeWindowType = requestedType;
-            navWindowRoot = view;
-        } else if (requestedType == TYPE_NAVIGATION_BAR && tryAddNavWindow(view, TYPE_OEM_DOCK)) {
-            activeWindowType = TYPE_OEM_DOCK;
-            navWindowRoot = view;
-        } else {
+        View attachedView = null;
+        int attachedType = 0;
+        for (int candidateType : candidates) {
+            View candidateView = buildNavBarView(safeContext, true);
+            candidateView.setOnApplyWindowInsetsListener((v, insets) -> {
+                try {
+                    lastInsetsLog = describeInsets(insets);
+                    Log.i(SystemActions.TAG, "NavBar insets received: " + lastInsetsLog);
+                } catch (Throwable ignored) {
+                }
+                return insets;
+            });
+            if (tryAddNavWindow(candidateView, candidateType)) {
+                attachedView = candidateView;
+                attachedType = candidateType;
+                break;
+            }
+        }
+        if (attachedView == null) {
             activeWindowType = 0;
-            Log.e(SystemActions.TAG, "Failed to attach NavBar with both 2019 and 2059");
+            Log.e(SystemActions.TAG, "Failed to attach NavBar (2019, 2059, 2038). Last: " + fallbackReason);
             return;
         }
+        activeWindowType = attachedType;
+        navWindowRoot = attachedView;
 
         registerVolumeReceiver();
         applyWindowState(lastWindowState);
@@ -171,9 +199,14 @@ final class NavBarController {
             windowManager.addView(view, lp);
             return true;
         } catch (Throwable t) {
+            // WindowManagerGlobal may leave the failed view registered in mViews before ViewRootImpl.setView throws.
+            try {
+                windowManager.removeViewImmediate(view);
+            } catch (Throwable ignored) {
+            }
             fallbackReason = "type=" + windowType + " failed: "
                     + t.getClass().getSimpleName() + ": " + t.getMessage();
-            Log.w(SystemActions.TAG, "addView failed for type=" + windowType, t);
+            Log.e(SystemActions.TAG, "addView failed for type=" + windowType, t);
             return false;
         }
     }
@@ -188,6 +221,9 @@ final class NavBarController {
                 PixelFormat.TRANSLUCENT
         );
         lp.gravity = Gravity.BOTTOM;
+        lp.token = new Binder();
+        lp.packageName = "com.android.systemui";
+        lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED;
         lp.setTitle(windowType == TYPE_NAVIGATION_BAR ? "AtlasNavBar" : "geely_dock");
         return lp;
     }
@@ -448,7 +484,8 @@ final class NavBarController {
     }
 
     void logDiagnostics(String reason) {
-        Log.i(SystemActions.TAG, "[" + reason + "]\n" + buildDiagnosticsText());
+        // OneOS sets persist.log.tag=ERROR by default; emit one diagnostic summary at E on attach/request.
+        Log.e(SystemActions.TAG, "[" + reason + "] " + buildDiagnosticsText().replace('\n', ' '));
     }
 
     void showDiagnostics() {
@@ -528,12 +565,14 @@ final class NavBarController {
                         PixelFormat.TRANSLUCENT
                 );
                 lp.gravity = Gravity.CENTER;
+                lp.token = new Binder();
+                lp.packageName = "com.android.systemui";
                 lp.setTitle("AtlasSystemUIDiag");
                 windowManager.addView(card, lp);
                 diagOverlayView = card;
                 return;
             } catch (Throwable t) {
-                Log.w(SystemActions.TAG, "Failed to show diagnostics overlay with type=" + type, t);
+                Log.e(SystemActions.TAG, "Failed to show diagnostics overlay with type=" + type, t);
             }
         }
         SystemActions.toast(safeContext, "UID=" + Process.myUid() + " type=" + activeWindowType
