@@ -26,6 +26,7 @@ final class SystemUiBarsConfig {
     // Top status bar element visibility keys
     static final String TOP_CLOCK = "sysui_bar_top_clock";
     static final String TOP_DATE = "sysui_bar_top_date";
+    static final String TOP_HIDE_CLOCK_ON_HOME = "sysui_bar_top_hide_clock_on_home";
     static final String TOP_APP_CHIP = "sysui_bar_top_app_chip";
     static final String TOP_MEDIA = "sysui_bar_top_media";
     static final String TOP_CARPLAY = "sysui_bar_top_carplay";
@@ -102,6 +103,7 @@ final class SystemUiBarsConfig {
     static final String[] BOOL_KEYS = {
             TOP_CLOCK,
             TOP_DATE,
+            TOP_HIDE_CLOCK_ON_HOME,
             TOP_APP_CHIP,
             TOP_MEDIA,
             TOP_CARPLAY,
@@ -163,7 +165,8 @@ final class SystemUiBarsConfig {
     }
 
     static boolean defaultBool(String key) {
-        return !(BOTTOM_TEMP_RIGHT.equals(key)
+        return !(TOP_HIDE_CLOCK_ON_HOME.equals(key)
+                || BOTTOM_TEMP_RIGHT.equals(key)
                 || BOTTOM_SHORTCUT_NAV.equals(key)
                 || BOTTOM_SHORTCUT_MUSIC.equals(key)
                 || BOTTOM_SHORTCUT_CUSTOM.equals(key)

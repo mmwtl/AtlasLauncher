@@ -2207,6 +2207,9 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout topCard = card(content, "Верхний бар (строка состояния)",
                 "Включайте элементы и перетаскивайте за «≡», чтобы менять порядок. "
                         + "Элементы до «Медиаплеер» идут слева, после — справа.");
+        toggle(topCard, "Скрывать время и дату на главном экране",
+                SystemUiBarsConfig.TOP_HIDE_CLOCK_ON_HOME, false, notify);
+        topCard.addView(hint("На рабочем столе лаунчера время и дата в верхнем баре скрываются, а в других приложениях снова показываются."));
         LinearLayout topList = column();
         topCard.addView(topList);
         Runnable[] rebuildTop = new Runnable[1];

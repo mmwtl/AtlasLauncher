@@ -180,6 +180,7 @@ public class SystemUiBarsControllerTest {
         // Top bar projection toggles default to enabled and appear in normalized top order
         assertTrue(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_CARPLAY));
         assertTrue(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_ANDROID_AUTO));
+        assertFalse(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_HIDE_CLOCK_ON_HOME));
         java.util.List<String> topOrder = SystemUiBarsConfig.normalizeOrder(
                 "clock,wifi", SystemUiBarsConfig.DEFAULT_TOP_ORDER);
         assertTrue(topOrder.contains("carplay"));

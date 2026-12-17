@@ -79,6 +79,19 @@ final class WindowState {
     }
 
     /**
+     * Returns true when the focused window is the launcher home desktop (not Settings / All Apps).
+     */
+    boolean isHomeScreen() {
+        if ("com.geely.atlaslauncher".equals(packageName)) {
+            return title.isEmpty()
+                    || title.contains("HomeActivity")
+                    || (!title.contains("SettingsActivity") && !title.contains("AllAppsActivity"));
+        }
+        return "com.android.launcher3".equals(packageName)
+                || "com.geely.launcher".equals(packageName);
+    }
+
+    /**
      * Returns true for transient system overlays (StatusBar, NotificationShade peek on tap,
      * VolumeDialog, Toast, IME, or our own popups) that must not flip the bar theme into dark mode.
      */

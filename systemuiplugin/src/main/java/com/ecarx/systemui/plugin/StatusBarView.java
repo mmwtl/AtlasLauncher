@@ -552,8 +552,7 @@ final class StatusBarView extends LinearLayout {
 
     private void applyElementVisibility() {
         applyElementOrder();
-        clockView.setVisibility(config.topClock ? View.VISIBLE : View.GONE);
-        dateView.setVisibility(config.topDate ? View.VISIBLE : View.GONE);
+        applyClockDateVisibility();
         volumePill.setVisibility(config.topVolume ? View.VISIBLE : View.GONE);
         applyMediaSnapshot(mediaTracker.snapshot());
         refreshProjectionIcons();
@@ -637,6 +636,7 @@ final class StatusBarView extends LinearLayout {
         lastWindowState = state;
         boolean light = state.isLightStyle(safeContext);
         applyTheme(light);
+        applyClockDateVisibility();
         projectionController.onWindowStateChanged(state);
 
         String appLabel = SystemActions.resolveAppLabel(safeContext, state.packageName);
@@ -933,6 +933,14 @@ final class StatusBarView extends LinearLayout {
         boolean showAa = config.topAndroidAuto && projectionController.isAndroidAutoActive();
         androidAutoIcon.setSignalState(true, 1, false, 0);
         androidAutoView.setVisibility(showAa ? View.VISIBLE : View.GONE);
+    }
+
+    private void applyClockDateVisibility() {
+        boolean hideOnHome = config.topHideClockOnHome
+                && lastWindowState != null
+                && lastWindowState.isHomeScreen();
+        clockView.setVisibility(config.topClock && !hideOnHome ? View.VISIBLE : View.GONE);
+        dateView.setVisibility(config.topDate && !hideOnHome ? View.VISIBLE : View.GONE);
     }
 
     private void refreshTime() {
