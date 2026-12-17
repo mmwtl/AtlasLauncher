@@ -11,12 +11,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -242,10 +244,47 @@ final class ProjectionController {
     }
 
     String findOpenHeadUnitPackage() {
+        PackageManager pm = context.getPackageManager();
+        if (pm == null) return null;
+        String bestPkg = null;
+        long bestScore = -1L;
         for (String pkg : OHU_PACKAGES) {
-            if (isPackageInstalled(pkg)) return pkg;
+            try {
+                ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                if (ai == null || !ai.enabled) continue;
+                PackageInfo pi = pm.getPackageInfo(pkg, 0);
+                @SuppressWarnings("deprecation")
+                long score = pi == null ? 0L
+                        : (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pi.getLongVersionCode() : pi.versionCode);
+                if (isPackageRunning(pkg)) {
+                    score += 1_000_000_000L;
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestPkg = pkg;
+                }
+            } catch (Throwable ignored) {
+            }
         }
-        return null;
+        return bestPkg;
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean isPackageRunning(String pkg) {
+        try {
+            ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return false;
+            List<ActivityManager.RunningServiceInfo> list = am.getRunningServices(100);
+            if (list != null) {
+                for (ActivityManager.RunningServiceInfo info : list) {
+                    if (info != null && info.service != null && pkg.equals(info.service.getPackageName())) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     /**
@@ -833,8 +872,8 @@ final class ProjectionController {
 
     private boolean isPackageInstalled(String pkg) {
         try {
-            context.getPackageManager().getPackageInfo(pkg, 0);
-            return true;
+            ApplicationInfo ai = context.getPackageManager().getApplicationInfo(pkg, 0);
+            return ai != null && ai.enabled;
         } catch (PackageManager.NameNotFoundException e) {
             return false;
         } catch (Throwable t) {
