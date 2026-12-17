@@ -273,11 +273,11 @@ final class StatusBarView extends LinearLayout {
         addView(leftSpacer, new LayoutParams(dp(12), 1, 1f));
 
         mediaPillBg = new GradientDrawable();
-        mediaPillBg.setCornerRadius(dp(20));
+        mediaPillBg.setCornerRadius(dp(22));
         mediaPill = new LinearLayout(context);
         mediaPill.setOrientation(HORIZONTAL);
         mediaPill.setGravity(Gravity.CENTER_VERTICAL);
-        mediaPill.setPadding(dp(14), dp(6), dp(10), dp(6));
+        mediaPill.setPadding(dp(18), dp(6), dp(12), dp(6));
         mediaPill.setBackground(mediaPillBg);
         mediaPill.setVisibility(View.GONE);
 
@@ -285,30 +285,30 @@ final class StatusBarView extends LinearLayout {
         mediaNoteView = new ImageView(context);
         mediaNoteView.setImageDrawable(mediaNoteIcon);
         mediaNoteView.setOnClickListener(v -> mediaTracker.openPlayer());
-        mediaPill.addView(mediaNoteView, new LayoutParams(dp(24), dp(24)));
+        mediaPill.addView(mediaNoteView, new LayoutParams(dp(32), dp(32)));
 
         mediaTitleView = new TextView(context);
-        mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 25);
         mediaTitleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         mediaTitleView.setIncludeFontPadding(false);
         mediaTitleView.setSingleLine(true);
         mediaTitleView.setEllipsize(TextUtils.TruncateAt.END);
-        mediaTitleView.setMaxWidth(dp(340));
+        mediaTitleView.setMaxWidth(dp(440));
         mediaTitleView.setOnClickListener(v -> mediaTracker.openPlayer());
         LayoutParams mediaTxtLp = wrapParams();
-        mediaTxtLp.leftMargin = dp(8);
-        mediaTxtLp.rightMargin = dp(8);
+        mediaTxtLp.leftMargin = dp(10);
+        mediaTxtLp.rightMargin = dp(12);
         mediaPill.addView(mediaTitleView, mediaTxtLp);
 
         mediaPrevIcon = BarIcons.of(BarIcons.Kind.MEDIA_PREV, Color.WHITE);
-        mediaPrevView = addMediaControlIcon(mediaPill, mediaPrevIcon, dp(24), v -> mediaTracker.previous());
+        mediaPrevView = addMediaControlIcon(mediaPill, mediaPrevIcon, dp(32), v -> mediaTracker.previous());
 
         mediaPlayIcon = BarIcons.of(BarIcons.Kind.MEDIA_PLAY, Color.WHITE);
         mediaPauseIcon = BarIcons.of(BarIcons.Kind.MEDIA_PAUSE, Color.WHITE);
-        mediaPlayPauseView = addMediaControlIcon(mediaPill, mediaPlayIcon, dp(26), v -> mediaTracker.playPause());
+        mediaPlayPauseView = addMediaControlIcon(mediaPill, mediaPlayIcon, dp(36), v -> mediaTracker.playPause());
 
         mediaNextIcon = BarIcons.of(BarIcons.Kind.MEDIA_NEXT, Color.WHITE);
-        mediaNextView = addMediaControlIcon(mediaPill, mediaNextIcon, dp(24), v -> mediaTracker.next());
+        mediaNextView = addMediaControlIcon(mediaPill, mediaNextIcon, dp(32), v -> mediaTracker.next());
 
         addView(mediaPill, wrapParams());
 
@@ -463,15 +463,15 @@ final class StatusBarView extends LinearLayout {
         resizeSquare(volumeIconView, dp(Math.max(24, Math.round(30 * scale))));
         volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * scale);
 
-        mediaPill.setPadding(dp(Math.max(10, Math.round(14 * scale))), pillPadV,
-                dp(Math.max(8, Math.round(10 * scale))), pillPadV);
-        mediaPillBg.setCornerRadius(dp(Math.max(14, Math.round(20 * scale))));
-        resizeSquare(mediaNoteView, dp(Math.max(20, Math.round(24 * scale))));
-        mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * scale);
-        int mediaPad = dp(Math.max(4, Math.round(6 * scale)));
-        resizeStatusIcon(mediaPrevView, dp(Math.max(20, Math.round(24 * scale))), mediaPad);
-        resizeStatusIcon(mediaPlayPauseView, dp(Math.max(22, Math.round(26 * scale))), mediaPad);
-        resizeStatusIcon(mediaNextView, dp(Math.max(20, Math.round(24 * scale))), mediaPad);
+        mediaPill.setPadding(dp(Math.max(14, Math.round(18 * scale))), pillPadV,
+                dp(Math.max(10, Math.round(12 * scale))), pillPadV);
+        mediaPillBg.setCornerRadius(dp(Math.max(16, Math.round(22 * scale))));
+        resizeSquare(mediaNoteView, dp(Math.max(26, Math.round(32 * scale))));
+        mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(21f, 25f * scale));
+        int mediaPad = dp(Math.max(5, Math.round(7 * scale)));
+        resizeStatusIcon(mediaPrevView, dp(Math.max(26, Math.round(32 * scale))), mediaPad);
+        resizeStatusIcon(mediaPlayPauseView, dp(Math.max(28, Math.round(36 * scale))), mediaPad);
+        resizeStatusIcon(mediaNextView, dp(Math.max(26, Math.round(32 * scale))), mediaPad);
 
         int iconSize = dp(Math.max(30, Math.round(38 * scale)));
         int iconPad = dp(Math.max(4, Math.round(7 * scale)));
