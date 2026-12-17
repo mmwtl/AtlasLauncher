@@ -405,18 +405,17 @@ final class ProjectionController {
             SystemActions.toast(context, "OpenHeadUnit не установлен");
             return;
         }
-        if (sendOpenHeadUnitAutomation(pkg, OHU_ACTION_RAISE_PROJECTION, null)) {
+        // Prefer the active OpenHeadUnit notification's contentIntent: OHU points it directly
+        // at the live projection activity when connected, or MainActivity otherwise.
+        if (triggerOpenHeadUnitNotificationIntent(pkg)) {
             return;
         }
-        try {
-            Intent intent = new Intent();
-            intent.setComponent(new ComponentName(pkg, OHU_PROJECTION_ACTIVITY));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-            context.startActivity(intent, SystemActions.defaultDisplayOptions());
-        } catch (Throwable t) {
-            if (!launchPackage(pkg)) {
-                SystemActions.toast(context, "Не удалось открыть OpenHeadUnit");
-            }
+        if (launchPackage(pkg)) {
+            sendOpenHeadUnitAutomation(pkg, OHU_ACTION_RAISE_PROJECTION, null);
+            return;
+        }
+        if (!sendOpenHeadUnitAutomation(pkg, OHU_ACTION_RAISE_PROJECTION, null)) {
+            SystemActions.toast(context, "Не удалось открыть OpenHeadUnit");
         }
     }
 
@@ -599,7 +598,37 @@ final class ProjectionController {
         return false;
     }
 
+    private boolean triggerOpenHeadUnitNotificationIntent(String pkg) {
+        StatusBarNotification[] active = queryActiveNotifications();
+        if (active == null) return false;
+        for (StatusBarNotification sbn : active) {
+            if (sbn == null || !pkg.equals(sbn.getPackageName())) continue;
+            Notification n = sbn.getNotification();
+            if (n != null && n.contentIntent != null) {
+                try {
+                    n.contentIntent.send();
+                    return true;
+                } catch (Throwable t) {
+                    Log.e(SystemActions.TAG, "Failed to fire OHU notification contentIntent", t);
+                }
+            }
+        }
+        return false;
+    }
+
     private boolean isOpenHeadUnitNotificationConnected(String pkg) {
+        StatusBarNotification[] active = queryActiveNotifications();
+        if (active == null) return false;
+        for (StatusBarNotification sbn : active) {
+            if (sbn != null && pkg.equals(sbn.getPackageName())
+                    && isConnectedOhuNotification(sbn.getNotification())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private StatusBarNotification[] queryActiveNotifications() {
         try {
             // Try system INotificationManager first (sees all packages from uid=10015)
             Class<?> sm = Class.forName("android.os.ServiceManager");
@@ -607,7 +636,7 @@ final class ProjectionController {
             if (binder != null) {
                 Class<?> stub = Class.forName("android.app.INotificationManager$Stub");
                 Object nm = stub.getMethod("asInterface", IBinder.class).invoke(null, binder);
-                StatusBarNotification[] active = null;
+                StatusBarNotification[] active;
                 try {
                     Method m = nm.getClass().getMethod("getActiveNotificationsWithAttribution",
                             String.class, String.class);
@@ -616,14 +645,7 @@ final class ProjectionController {
                     Method m = nm.getClass().getMethod("getActiveNotifications", String.class);
                     active = (StatusBarNotification[]) m.invoke(nm, context.getPackageName());
                 }
-                if (active != null) {
-                    for (StatusBarNotification sbn : active) {
-                        if (sbn != null && pkg.equals(sbn.getPackageName())
-                                && isConnectedOhuNotification(sbn.getNotification())) {
-                            return true;
-                        }
-                    }
-                }
+                if (active != null) return active;
             }
         } catch (Throwable ignored) {
         }
@@ -631,19 +653,11 @@ final class ProjectionController {
         try {
             NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
-                StatusBarNotification[] active = nm.getActiveNotifications();
-                if (active != null) {
-                    for (StatusBarNotification sbn : active) {
-                        if (sbn != null && pkg.equals(sbn.getPackageName())
-                                && isConnectedOhuNotification(sbn.getNotification())) {
-                            return true;
-                        }
-                    }
-                }
+                return nm.getActiveNotifications();
             }
         } catch (Throwable ignored) {
         }
-        return false;
+        return null;
     }
 
     private static boolean isConnectedOhuNotification(Notification n) {
