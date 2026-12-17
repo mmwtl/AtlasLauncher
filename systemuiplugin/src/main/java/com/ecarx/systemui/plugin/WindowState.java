@@ -54,6 +54,24 @@ final class WindowState {
         return uiMode != Configuration.UI_MODE_NIGHT_YES;
     }
 
+    /**
+     * Resolves whether the bottom navigation bar should use light styling.
+     * Ignores {@link #FLAG_ONEOS_DARK_STATUS_BAR} (0x4000), which launchers set solely for white
+     * top status bar icons over wallpaper, and instead follows {@code LIGHT_NAVIGATION_BAR},
+     * {@code LIGHT_STATUS_BAR}, or the system day/night {@code uiMode}.
+     */
+    boolean isNavLightStyle(Context context) {
+        if ((systemUiVisibility & View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR) != 0) {
+            return true;
+        }
+        if ((systemUiVisibility & View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) != 0) {
+            return true;
+        }
+        if (context == null) return false;
+        int uiMode = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return uiMode != Configuration.UI_MODE_NIGHT_YES;
+    }
+
     /** Returns true when the focused window explicitly requests hiding the navigation bar. */
     boolean isNavBarHidden() {
         return (systemUiVisibility & View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) != 0;

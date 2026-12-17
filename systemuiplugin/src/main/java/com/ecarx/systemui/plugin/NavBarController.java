@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
@@ -240,7 +241,7 @@ final class NavBarController {
     void applyWindowState(WindowState state) {
         if (state == null) return;
         lastWindowState = state;
-        boolean light = state.isLightStyle(safeContext);
+        boolean light = state.isNavLightStyle(safeContext);
         applyTheme(light);
 
         if (navWindowRoot != null) {
@@ -255,7 +256,15 @@ final class NavBarController {
     }
 
     private View buildNavBarView(Context context, boolean bindLiveRefs) {
-        FrameLayout root = new FrameLayout(context);
+        FrameLayout root = new FrameLayout(context) {
+            @Override
+            protected void onConfigurationChanged(Configuration newConfig) {
+                super.onConfigurationChanged(newConfig);
+                if (bindLiveRefs) {
+                    applyTheme(lastWindowState.isNavLightStyle(safeContext));
+                }
+            }
+        };
         root.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, actualBarHeightPx));
 
