@@ -28,6 +28,8 @@ final class SystemUiBarsConfig {
     static final String TOP_DATE = "sysui_bar_top_date";
     static final String TOP_APP_CHIP = "sysui_bar_top_app_chip";
     static final String TOP_MEDIA = "sysui_bar_top_media";
+    static final String TOP_CARPLAY = "sysui_bar_top_carplay";
+    static final String TOP_ANDROID_AUTO = "sysui_bar_top_android_auto";
     static final String TOP_VOLUME = "sysui_bar_top_volume";
     static final String TOP_GPS = "sysui_bar_top_gps";
     static final String TOP_HOTSPOT = "sysui_bar_top_hotspot";
@@ -74,6 +76,7 @@ final class SystemUiBarsConfig {
 
     static final String[] DEFAULT_TOP_ORDER = {
             "clock", "date", "app_chip", "media",
+            "carplay", "android_auto",
             "volume", "gps", "hotspot", "wifi", "bluetooth", "network", "settings"
     };
 
@@ -101,6 +104,8 @@ final class SystemUiBarsConfig {
             TOP_DATE,
             TOP_APP_CHIP,
             TOP_MEDIA,
+            TOP_CARPLAY,
+            TOP_ANDROID_AUTO,
             TOP_VOLUME,
             TOP_GPS,
             TOP_HOTSPOT,

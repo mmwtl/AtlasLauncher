@@ -49,6 +49,7 @@ final class ConnectivityPopupController {
 
     private final Context safeContext;
     private final WindowManager windowManager;
+    private final ProjectionController projectionController;
     private final Runnable onRequestInternetProbe;
     private final Runnable onBarRefresh;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -83,15 +84,23 @@ final class ConnectivityPopupController {
         }
     };
 
-    ConnectivityPopupController(Context context, Runnable onRequestInternetProbe, Runnable onBarRefresh) {
+    ConnectivityPopupController(Context context, ProjectionController projectionController,
+                                Runnable onRequestInternetProbe, Runnable onBarRefresh) {
         Context host = SystemActions.getHostContext(context);
         Context displayCtx = createDefaultDisplayContext(host);
         this.safeContext = displayCtx != null ? displayCtx : host;
         this.windowManager = this.safeContext != null
                 ? (WindowManager) this.safeContext.getSystemService(Context.WINDOW_SERVICE)
                 : null;
+        this.projectionController = projectionController;
         this.onRequestInternetProbe = onRequestInternetProbe;
         this.onBarRefresh = onBarRefresh;
+    }
+
+    void refreshIfShowing() {
+        if (popupRoot != null) {
+            renderActiveTab();
+        }
     }
 
     private static Context createDefaultDisplayContext(Context base) {
@@ -528,6 +537,12 @@ final class ConnectivityPopupController {
                     scheduleRefresh();
                 }));
 
+        // Quick CarPlay & Android Auto (OpenHeadUnit) projection tiles (gray when idle, colored when active)
+        if (projectionController != null) {
+            projectionController.refreshStates();
+            addWithTopMargin(parent, makeProjectionQuickRow(), dp(10));
+        }
+
         TextView secTitle = new TextView(safeContext);
         secTitle.setText("Сопряжённые устройства");
         secTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
@@ -605,6 +620,55 @@ final class ConnectivityPopupController {
         txtLp.leftMargin = dp(12);
         row.addView(texts, txtLp);
 
+        if (projectionController != null) {
+            int cap = projectionController.getBluetoothCapability(item.device);
+            boolean cpActiveHere = projectionController.isCarPlayActiveForDevice(item);
+            boolean aaActive = projectionController.isAndroidAutoActive();
+            boolean showCp = (cap != ProjectionController.BT_CAP_ANDROID)
+                    && (projectionController.isCarPlayServiceAvailable() || cap == ProjectionController.BT_CAP_IPHONE || cap == ProjectionController.BT_CAP_UNKNOWN);
+            boolean showAa = (cap != ProjectionController.BT_CAP_IPHONE)
+                    && (projectionController.isOpenHeadUnitInstalled() || cap == ProjectionController.BT_CAP_ANDROID || cap == ProjectionController.BT_CAP_UNKNOWN);
+
+            if (showCp) {
+                View cpBtn = makeBadgeIconButton(BarIcons.Kind.CARPLAY, cpActiveHere,
+                        v -> {
+                            boolean wasActive = projectionController.isCarPlayActiveForDevice(item);
+                            projectionController.handleCarPlayTap(item);
+                            if (wasActive) dismiss();
+                            else scheduleRefresh();
+                        },
+                        v -> {
+                            if (projectionController.isCarPlayActive()) {
+                                projectionController.disconnectCarPlay(item.address);
+                                scheduleRefresh();
+                            }
+                            return true;
+                        });
+                LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+                cpLp.leftMargin = dp(8);
+                row.addView(cpBtn, cpLp);
+            }
+            if (showAa) {
+                View aaBtn = makeBadgeIconButton(BarIcons.Kind.ANDROID_AUTO, aaActive && item.connected,
+                        v -> {
+                            boolean wasActive = projectionController.isAndroidAutoActive();
+                            projectionController.handleAndroidAutoTap(item);
+                            if (wasActive) dismiss();
+                            else scheduleRefresh();
+                        },
+                        v -> {
+                            if (projectionController.isAndroidAutoActive()) {
+                                projectionController.disconnectAndroidAuto();
+                                scheduleRefresh();
+                            }
+                            return true;
+                        });
+                LinearLayout.LayoutParams aaLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+                aaLp.leftMargin = dp(6);
+                row.addView(aaBtn, aaLp);
+            }
+        }
+
         row.setOnClickListener(v -> {
             boolean wantConnect = !item.connected;
             ConnectivityHelper.toggleBluetoothDevice(safeContext, item.device, wantConnect);
@@ -612,6 +676,126 @@ final class ConnectivityPopupController {
             scheduleRefresh();
         });
         return row;
+    }
+
+    private View makeProjectionQuickRow() {
+        LinearLayout row = new LinearLayout(safeContext);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        boolean cpActive = projectionController.isCarPlayActive();
+        String cpName = projectionController.getCarPlayDeviceName();
+        String cpSub = cpActive
+                ? (cpName.isEmpty() ? "Подключено • открыть" : cpName)
+                : "Подключить";
+        View cpTile = makeProjectionTile(BarIcons.Kind.CARPLAY, "CarPlay", cpSub, cpActive, 0xFF22C55E,
+                () -> {
+                    boolean wasActive = projectionController.isCarPlayActive();
+                    projectionController.handleCarPlayTap(findPreferredBtDevice());
+                    if (wasActive) dismiss();
+                    else scheduleRefresh();
+                },
+                () -> {
+                    if (projectionController.isCarPlayActive()) {
+                        ConnectivityHelper.BtDeviceItem dev = findPreferredBtDevice();
+                        projectionController.disconnectCarPlay(dev != null ? dev.address : null);
+                        scheduleRefresh();
+                    }
+                });
+        row.addView(cpTile, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        boolean aaActive = projectionController.isAndroidAutoActive();
+        boolean ohuInstalled = projectionController.isOpenHeadUnitInstalled();
+        String aaSub = aaActive ? "Подключено • открыть"
+                : ohuInstalled ? "Подключить"
+                : "Не установлен";
+        View aaTile = makeProjectionTile(BarIcons.Kind.ANDROID_AUTO, "Android Auto", aaSub, aaActive, 0xFF0EA5E9,
+                () -> {
+                    boolean wasActive = projectionController.isAndroidAutoActive();
+                    projectionController.handleAndroidAutoTap(findPreferredBtDevice());
+                    if (wasActive) dismiss();
+                    else scheduleRefresh();
+                },
+                () -> {
+                    if (projectionController.isAndroidAutoActive()) {
+                        projectionController.disconnectAndroidAuto();
+                        scheduleRefresh();
+                    }
+                });
+        LinearLayout.LayoutParams aaLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        aaLp.leftMargin = dp(8);
+        row.addView(aaTile, aaLp);
+        return row;
+    }
+
+    private View makeProjectionTile(BarIcons.Kind kind, String title, String subtitle, boolean active,
+                                    int activeBorderColor, Runnable onTap, Runnable onLongTap) {
+        LinearLayout tile = new LinearLayout(safeContext);
+        tile.setOrientation(LinearLayout.HORIZONTAL);
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(14));
+        bg.setColor(active ? selectedTileBgColor() : tileBgColor());
+        if (active) {
+            bg.setStroke(Math.max(1, dp(1)), activeBorderColor);
+        }
+        tile.setBackground(bg);
+
+        BarIcons.IconDrawable badge = BarIcons.of(kind, Color.WHITE);
+        badge.setSignalState(active, active ? 1 : 0, false, 0);
+        ImageView img = new ImageView(safeContext);
+        img.setImageDrawable(badge);
+        tile.addView(img, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+        LinearLayout texts = new LinearLayout(safeContext);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView titleView = new TextView(safeContext);
+        titleView.setText(title);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleView.setTextColor(primaryTextColor());
+        titleView.setSingleLine(true);
+        texts.addView(titleView);
+
+        TextView subView = new TextView(safeContext);
+        subView.setText(subtitle);
+        subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        subView.setTextColor(active ? okColor() : mutedTextColor());
+        subView.setSingleLine(true);
+        subView.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(subView);
+
+        LinearLayout.LayoutParams txtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        txtLp.leftMargin = dp(10);
+        tile.addView(texts, txtLp);
+
+        tile.setOnClickListener(v -> onTap.run());
+        tile.setOnLongClickListener(v -> {
+            onLongTap.run();
+            return true;
+        });
+        return tile;
+    }
+
+    private View makeBadgeIconButton(BarIcons.Kind kind, boolean active,
+                                     View.OnClickListener onClick, View.OnLongClickListener onLongClick) {
+        BarIcons.IconDrawable drawable = BarIcons.of(kind, Color.WHITE);
+        drawable.setSignalState(active, active ? 1 : 0, false, 0);
+        ImageView img = new ImageView(safeContext);
+        img.setImageDrawable(drawable);
+        img.setPadding(dp(2), dp(2), dp(2), dp(2));
+        img.setOnClickListener(onClick);
+        img.setOnLongClickListener(onLongClick);
+        return img;
+    }
+
+    private ConnectivityHelper.BtDeviceItem findPreferredBtDevice() {
+        List<ConnectivityHelper.BtDeviceItem> devices = ConnectivityHelper.listBondedBluetoothDevices();
+        for (ConnectivityHelper.BtDeviceItem item : devices) {
+            if (item.connected) return item;
+        }
+        return devices.isEmpty() ? null : devices.get(0);
     }
 
     // ---- GPS Tab ----

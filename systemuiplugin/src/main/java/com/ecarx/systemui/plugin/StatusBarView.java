@@ -62,6 +62,7 @@ final class StatusBarView extends LinearLayout {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ConnectivityPopupController popupController;
     private final MediaSessionTracker mediaTracker;
+    private final ProjectionController projectionController;
 
     private final TextView clockView;
     private final TextView dateView;
@@ -81,6 +82,10 @@ final class StatusBarView extends LinearLayout {
     private final ImageView mediaNextView;
     private final BarIcons.IconDrawable mediaNextIcon;
 
+    private final BarIcons.IconDrawable carPlayIcon;
+    private final ImageView carPlayView;
+    private final BarIcons.IconDrawable androidAutoIcon;
+    private final ImageView androidAutoView;
     private final LinearLayout volumePill;
     private final GradientDrawable volumePillBg;
     private final ImageView volumeIconView;
@@ -217,8 +222,10 @@ final class StatusBarView extends LinearLayout {
         Context app = context.getApplicationContext();
         this.safeContext = app != null ? app : context;
         this.onDiagnosticsRequest = onDiagnosticsRequest;
+        this.projectionController = new ProjectionController(this.safeContext, this::onProjectionStateChanged);
         this.popupController = new ConnectivityPopupController(
                 this.safeContext,
+                this.projectionController,
                 () -> triggerInternetProbe(true),
                 this::refreshAll);
         this.mediaTracker = new MediaSessionTracker(this.safeContext, this::applyMediaSnapshot);
@@ -399,6 +406,26 @@ final class StatusBarView extends LinearLayout {
         netLp.rightMargin = dp(14);
         addView(netGroup, netLp);
 
+        carPlayIcon = BarIcons.of(BarIcons.Kind.CARPLAY, Color.WHITE);
+        carPlayIcon.setSignalState(true, 1, false, 0);
+        carPlayView = addStatusIcon(carPlayIcon, dp(38), dp(10),
+                v -> projectionController.openCarPlayUi(),
+                v -> {
+                    popupController.toggle(ConnectivityPopupController.Tab.BLUETOOTH);
+                    return true;
+                });
+        carPlayView.setVisibility(View.GONE);
+
+        androidAutoIcon = BarIcons.of(BarIcons.Kind.ANDROID_AUTO, Color.WHITE);
+        androidAutoIcon.setSignalState(true, 1, false, 0);
+        androidAutoView = addStatusIcon(androidAutoIcon, dp(38), dp(10),
+                v -> projectionController.openAndroidAutoUi(),
+                v -> {
+                    projectionController.disconnectAndroidAuto();
+                    return true;
+                });
+        androidAutoView.setVisibility(View.GONE);
+
         settingsIcon = BarIcons.of(BarIcons.Kind.SETTINGS, Color.WHITE);
         settingsView = addStatusIcon(settingsIcon, dp(38), 0,
                 v -> SystemActions.openSettings(safeContext, Settings.ACTION_SETTINGS),
@@ -411,6 +438,8 @@ final class StatusBarView extends LinearLayout {
         topElements.put("date", dateView);
         topElements.put("app_chip", appChipView);
         topElements.put("media", mediaPill);
+        topElements.put("carplay", carPlayView);
+        topElements.put("android_auto", androidAutoView);
         topElements.put("volume", volumePill);
         topElements.put("gps", gpsView);
         topElements.put("hotspot", hotspotView);
@@ -493,6 +522,8 @@ final class StatusBarView extends LinearLayout {
 
         int iconSize = dp(Math.max(30, Math.round(38 * scale)));
         int iconPad = dp(Math.max(4, Math.round(7 * scale)));
+        resizeStatusIcon(carPlayView, iconSize, iconPad);
+        resizeStatusIcon(androidAutoView, iconSize, iconPad);
         resizeStatusIcon(gpsView, iconSize, iconPad);
         resizeStatusIcon(hotspotView, iconSize, iconPad);
         resizeStatusIcon(wifiView, iconSize, iconPad);
@@ -525,6 +556,7 @@ final class StatusBarView extends LinearLayout {
         dateView.setVisibility(config.topDate ? View.VISIBLE : View.GONE);
         volumePill.setVisibility(config.topVolume ? View.VISIBLE : View.GONE);
         applyMediaSnapshot(mediaTracker.snapshot());
+        refreshProjectionIcons();
         gpsView.setVisibility(config.topGps ? View.VISIBLE : View.GONE);
         hotspotView.setVisibility(config.topHotspot ? View.VISIBLE : View.GONE);
         wifiView.setVisibility(config.topWifi ? View.VISIBLE : View.GONE);
@@ -605,6 +637,7 @@ final class StatusBarView extends LinearLayout {
         lastWindowState = state;
         boolean light = state.isLightStyle(safeContext);
         applyTheme(light);
+        projectionController.onWindowStateChanged(state);
 
         String appLabel = SystemActions.resolveAppLabel(safeContext, state.packageName);
         if (!config.topAppChip || appLabel.isEmpty()) {
@@ -669,6 +702,7 @@ final class StatusBarView extends LinearLayout {
         attachedToWindow = true;
         registerReceivers();
         mediaTracker.start();
+        projectionController.start();
         syncLocationTracking();
         refreshAll();
         triggerInternetProbe(false);
@@ -682,6 +716,7 @@ final class StatusBarView extends LinearLayout {
         handler.removeCallbacks(periodicRefresh);
         popupController.dismiss();
         mediaTracker.stop();
+        projectionController.stop();
         stopLocationTracking();
         unregisterReceivers();
         super.onDetachedFromWindow();
@@ -879,8 +914,25 @@ final class StatusBarView extends LinearLayout {
         refreshWifi();
         refreshBluetooth();
         refreshNetwork();
+        projectionController.refreshStates();
+        refreshProjectionIcons();
         syncLocationTracking();
         triggerInternetProbe(false);
+    }
+
+    private void onProjectionStateChanged() {
+        refreshProjectionIcons();
+        popupController.refreshIfShowing();
+    }
+
+    private void refreshProjectionIcons() {
+        boolean showCp = config.topCarPlay && projectionController.isCarPlayActive();
+        carPlayIcon.setSignalState(true, 1, false, 0);
+        carPlayView.setVisibility(showCp ? View.VISIBLE : View.GONE);
+
+        boolean showAa = config.topAndroidAuto && projectionController.isAndroidAutoActive();
+        androidAutoIcon.setSignalState(true, 1, false, 0);
+        androidAutoView.setVisibility(showAa ? View.VISIBLE : View.GONE);
     }
 
     private void refreshTime() {

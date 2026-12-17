@@ -27,6 +27,8 @@ final class BarConfig {
     static final String TOP_DATE = "sysui_bar_top_date";
     static final String TOP_APP_CHIP = "sysui_bar_top_app_chip";
     static final String TOP_MEDIA = "sysui_bar_top_media";
+    static final String TOP_CARPLAY = "sysui_bar_top_carplay";
+    static final String TOP_ANDROID_AUTO = "sysui_bar_top_android_auto";
     static final String TOP_VOLUME = "sysui_bar_top_volume";
     static final String TOP_GPS = "sysui_bar_top_gps";
     static final String TOP_HOTSPOT = "sysui_bar_top_hotspot";
@@ -69,6 +71,7 @@ final class BarConfig {
 
     static final String[] DEFAULT_TOP_ORDER = {
             "clock", "date", "app_chip", "media",
+            "carplay", "android_auto",
             "volume", "gps", "hotspot", "wifi", "bluetooth", "network", "settings"
     };
 
@@ -84,7 +87,7 @@ final class BarConfig {
     static final int DEFAULT_BOTTOM_HEIGHT_DP = 120;
 
     static final BarConfig DEFAULT = new BarConfig(
-            true, true, true, true, true, true, true, true, true, true, true,
+            true, true, true, true, true, true, true, true, true, true, true, true, true,
             true, true, true, true, true, true, true, false, true,
             false, false, false, false, false, false,
             "", "", "", "", "", "",
@@ -97,6 +100,8 @@ final class BarConfig {
     final boolean topDate;
     final boolean topAppChip;
     final boolean topMedia;
+    final boolean topCarPlay;
+    final boolean topAndroidAuto;
     final boolean topVolume;
     final boolean topGps;
     final boolean topHotspot;
@@ -140,7 +145,8 @@ final class BarConfig {
     final int topHeightDp;
     final int bottomHeightDp;
 
-    BarConfig(boolean topClock, boolean topDate, boolean topAppChip, boolean topMedia, boolean topVolume,
+    BarConfig(boolean topClock, boolean topDate, boolean topAppChip, boolean topMedia,
+              boolean topCarPlay, boolean topAndroidAuto, boolean topVolume,
               boolean topGps, boolean topHotspot,
               boolean topWifi, boolean topBluetooth, boolean topNetwork, boolean topSettings,
               boolean bottomBack, boolean bottomHome, boolean bottomRecents, boolean bottomAllApps,
@@ -161,6 +167,8 @@ final class BarConfig {
         this.topDate = topDate;
         this.topAppChip = topAppChip;
         this.topMedia = topMedia;
+        this.topCarPlay = topCarPlay;
+        this.topAndroidAuto = topAndroidAuto;
         this.topVolume = topVolume;
         this.topGps = topGps;
         this.topHotspot = topHotspot;
@@ -207,6 +215,8 @@ final class BarConfig {
                 b.getBoolean(TOP_DATE, true),
                 b.getBoolean(TOP_APP_CHIP, true),
                 b.getBoolean(TOP_MEDIA, true),
+                b.getBoolean(TOP_CARPLAY, true),
+                b.getBoolean(TOP_ANDROID_AUTO, true),
                 b.getBoolean(TOP_VOLUME, true),
                 b.getBoolean(TOP_GPS, true),
                 b.getBoolean(TOP_HOTSPOT, true),
@@ -264,6 +274,8 @@ final class BarConfig {
                         colBool(c, TOP_DATE, true),
                         colBool(c, TOP_APP_CHIP, true),
                         colBool(c, TOP_MEDIA, true),
+                        colBool(c, TOP_CARPLAY, true),
+                        colBool(c, TOP_ANDROID_AUTO, true),
                         colBool(c, TOP_VOLUME, true),
                         colBool(c, TOP_GPS, true),
                         colBool(c, TOP_HOTSPOT, true),

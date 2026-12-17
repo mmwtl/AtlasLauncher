@@ -57,6 +57,8 @@ final class BarIcons {
         BLUETOOTH,
         NETWORK,
         SETTINGS,
+        CARPLAY,
+        ANDROID_AUTO,
         MEDIA_PLAY,
         MEDIA_PAUSE,
         MEDIA_PREV,
@@ -768,6 +770,51 @@ final class BarIcons {
                     path.moveTo(6f * u, 6f * u);
                     path.lineTo(14.8f * u, 12f * u);
                     path.lineTo(6f * u, 18f * u);
+                    path.close();
+                    canvas.drawPath(path, fillPaint);
+                    break;
+
+                case CARPLAY:
+                    // Stock-style rounded CarPlay badge: green when active, muted gray when idle
+                    fillPaint.setColor(enabled ? 0xFF22C55E : 0xFF8C94A0);
+                    rect.set(2.0f * u, 2.0f * u, 22.0f * u, 22.0f * u);
+                    canvas.drawRoundRect(rect, 5.2f * u, 5.2f * u, fillPaint);
+                    strokePaint.setColor(Color.WHITE);
+                    strokePaint.setStrokeWidth(Math.max(1.5f, 1.9f * u));
+                    rect.set(6.0f * u, 6.0f * u, 18.0f * u, 18.0f * u);
+                    canvas.drawArc(rect, 38f, 284f, false, strokePaint);
+                    fillPaint.setColor(Color.WHITE);
+                    path.reset();
+                    path.moveTo(10.6f * u, 8.8f * u);
+                    path.lineTo(15.8f * u, 12.0f * u);
+                    path.lineTo(10.6f * u, 15.2f * u);
+                    path.close();
+                    canvas.drawPath(path, fillPaint);
+                    break;
+
+                case ANDROID_AUTO:
+                    // Stock-style rounded Android Auto badge: sky-blue when active, muted gray when idle
+                    fillPaint.setColor(enabled ? 0xFF7DD3FC : 0xFF949CA8);
+                    rect.set(2.0f * u, 2.0f * u, 22.0f * u, 22.0f * u);
+                    canvas.drawRoundRect(rect, 5.2f * u, 5.2f * u, fillPaint);
+                    // Outer arrow chevron
+                    fillPaint.setColor(enabled ? 0xFF0284C7 : 0xFF646C78);
+                    path.reset();
+                    path.moveTo(12.0f * u, 5.2f * u);
+                    path.lineTo(18.6f * u, 17.6f * u);
+                    path.lineTo(15.6f * u, 17.6f * u);
+                    path.lineTo(12.0f * u, 10.6f * u);
+                    path.lineTo(8.4f * u, 17.6f * u);
+                    path.lineTo(5.4f * u, 17.6f * u);
+                    path.close();
+                    canvas.drawPath(path, fillPaint);
+                    // Inner white navigation arrowhead
+                    fillPaint.setColor(Color.WHITE);
+                    path.reset();
+                    path.moveTo(12.0f * u, 10.4f * u);
+                    path.lineTo(16.2f * u, 18.6f * u);
+                    path.lineTo(12.0f * u, 16.4f * u);
+                    path.lineTo(7.8f * u, 18.6f * u);
                     path.close();
                     canvas.drawPath(path, fillPaint);
                     break;

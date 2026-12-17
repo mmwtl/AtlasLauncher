@@ -176,5 +176,13 @@ public class SystemUiBarsControllerTest {
         assertEquals(24, BarShortcutIcons.OPTIONS.length);
         assertEquals("phone", BarShortcutIcons.normalize("nonexistent", "phone"));
         assertEquals("camera", BarShortcutIcons.normalize("", "camera"));
+
+        // Top bar projection toggles default to enabled and appear in normalized top order
+        assertTrue(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_CARPLAY));
+        assertTrue(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_ANDROID_AUTO));
+        java.util.List<String> topOrder = SystemUiBarsConfig.normalizeOrder(
+                "clock,wifi", SystemUiBarsConfig.DEFAULT_TOP_ORDER);
+        assertTrue(topOrder.contains("carplay"));
+        assertTrue(topOrder.contains("android_auto"));
     }
 }

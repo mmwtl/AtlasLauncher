@@ -2498,6 +2498,8 @@ public final class SettingsActivity extends ScaledActivity {
                 case "date": return SystemUiBarsConfig.TOP_DATE;
                 case "app_chip": return SystemUiBarsConfig.TOP_APP_CHIP;
                 case "media": return SystemUiBarsConfig.TOP_MEDIA;
+                case "carplay": return SystemUiBarsConfig.TOP_CARPLAY;
+                case "android_auto": return SystemUiBarsConfig.TOP_ANDROID_AUTO;
                 case "volume": return SystemUiBarsConfig.TOP_VOLUME;
                 case "gps": return SystemUiBarsConfig.TOP_GPS;
                 case "hotspot": return SystemUiBarsConfig.TOP_HOTSPOT;
@@ -2534,6 +2536,8 @@ public final class SettingsActivity extends ScaledActivity {
                 case "date": return "Дата";
                 case "app_chip": return "Текущее приложение";
                 case "media": return "Медиаплеер";
+                case "carplay": return "CarPlay (при подключении)";
+                case "android_auto": return "Android Auto / OpenHeadUnit";
                 case "volume": return "Громкость";
                 case "gps": return "GPS";
                 case "hotspot": return "Точка доступа";
