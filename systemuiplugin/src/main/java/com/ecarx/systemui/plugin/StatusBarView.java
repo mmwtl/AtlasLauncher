@@ -63,6 +63,7 @@ final class StatusBarView extends LinearLayout {
 
     private final BarIcons.IconDrawable wifiIcon;
     private final BarIcons.IconDrawable btIcon;
+    private final LinearLayout netGroup;
     private final BarIcons.IconDrawable netIcon;
     private final TextView netLabelView;
     private final BarIcons.IconDrawable settingsIcon;
@@ -202,8 +203,8 @@ final class StatusBarView extends LinearLayout {
                 v -> SystemActions.openSettings(safeContext, Settings.ACTION_BLUETOOTH_SETTINGS),
                 null);
 
-        // Network indicator + compact label
-        LinearLayout netGroup = new LinearLayout(context);
+        // Network indicator + compact label (shown for cellular/LAN/offline/limited; hidden on normal Wi-Fi)
+        netGroup = new LinearLayout(context);
         netGroup.setOrientation(HORIZONTAL);
         netGroup.setGravity(Gravity.CENTER_VERTICAL);
         netGroup.setOnClickListener(v -> SystemActions.openSettings(safeContext, Settings.ACTION_WIRELESS_SETTINGS));
@@ -277,7 +278,8 @@ final class StatusBarView extends LinearLayout {
         int primary = light ? 0xFF1A1F28 : 0xFFF5F8FC;
         int muted = light ? 0xFF566070 : 0xFFB8C6D8;
         int pillFill = light ? 0x1A000000 : 0x24FFFFFF;
-        int barScrim = light ? 0x18FFFFFF : 0x660B0F17;
+        // Solid light frosted fill in light mode overrides dark system statusBarColor behind the bar.
+        int barScrim = light ? 0xE8EEF2F7 : 0x6E0B0F17;
 
         setBackgroundColor(barScrim);
         clockView.setTextColor(primary);
@@ -457,21 +459,31 @@ final class StatusBarView extends LinearLayout {
             Network active = cm.getActiveNetwork();
             NetworkCapabilities caps = active == null ? null : cm.getNetworkCapabilities(active);
             if (caps == null) {
+                netGroup.setVisibility(View.VISIBLE);
                 netIcon.setSignalState(false, 0, false, 0);
                 netLabelView.setText("Офлайн");
                 return;
             }
             boolean hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                netGroup.setVisibility(View.VISIBLE);
                 netIcon.setSignalState(true, hasInternet ? 4 : 2, false, 0);
                 netLabelView.setText("4G");
             } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                netIcon.setSignalState(true, hasInternet ? 4 : 2, false, 0);
-                netLabelView.setText(hasInternet ? "Wi-Fi" : "Лок.");
+                // Wi-Fi icon already shows signal strength; only show extra badge when Wi-Fi has no internet.
+                if (hasInternet) {
+                    netGroup.setVisibility(View.GONE);
+                } else {
+                    netGroup.setVisibility(View.VISIBLE);
+                    netIcon.setSignalState(true, 2, false, 0);
+                    netLabelView.setText("Лок.");
+                }
             } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
+                netGroup.setVisibility(View.VISIBLE);
                 netIcon.setSignalState(true, 4, false, 0);
                 netLabelView.setText("LAN");
             } else {
+                netGroup.setVisibility(View.VISIBLE);
                 netIcon.setSignalState(true, 3, false, 0);
                 netLabelView.setText("Сеть");
             }
