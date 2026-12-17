@@ -2211,7 +2211,7 @@ public final class SettingsActivity extends ScaledActivity {
         topCard.addView(topList);
         Runnable[] rebuildTop = new Runnable[1];
         rebuildTop[0] = () -> renderReorderableBarList(topList, SystemUiBarsConfig.TOP_ORDER,
-                SystemUiBarsConfig.DEFAULT_TOP_ORDER, true, notify, () -> rebuildTop[0].run());
+                SystemUiBarsConfig.DEFAULT_TOP_ORDER, true, notify);
         rebuildTop[0].run();
 
         LinearLayout bottomCard = card(content, "Нижний бар (навигация и климат)",
@@ -2221,7 +2221,7 @@ public final class SettingsActivity extends ScaledActivity {
         bottomCard.addView(bottomList);
         Runnable[] rebuildBottom = new Runnable[1];
         rebuildBottom[0] = () -> renderReorderableBarList(bottomList, SystemUiBarsConfig.BOTTOM_ORDER,
-                SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER, false, notify, () -> rebuildBottom[0].run());
+                SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER, false, notify);
         rebuildBottom[0].run();
 
         LinearLayout shortcutsCard = card(content, "Ярлыки и действия нижнего бара",
@@ -2284,7 +2284,7 @@ public final class SettingsActivity extends ScaledActivity {
 
     @SuppressLint("ClickableViewAccessibility")
     private void renderReorderableBarList(LinearLayout container, String orderKey, String[] defaults,
-                                          boolean isTop, Runnable notify, Runnable onReordered) {
+                                          boolean isTop, Runnable notify) {
         container.removeAllViews();
         List<String> order = SystemUiBarsConfig.getOrder(prefs, orderKey, defaults);
         for (int i = 0; i < order.size(); i++) {
@@ -2321,7 +2321,7 @@ public final class SettingsActivity extends ScaledActivity {
             swLp.leftMargin = dp(14);
             row.addView(sw, swLp);
 
-            attachRowDragHandle(handle, row, container, orderKey, notify, onReordered);
+            attachRowDragHandle(handle, row, container, orderKey, notify);
 
             container.addView(row, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2330,7 +2330,7 @@ public final class SettingsActivity extends ScaledActivity {
 
     @SuppressLint("ClickableViewAccessibility")
     private void attachRowDragHandle(View handle, View row, LinearLayout container,
-                                     String orderKey, Runnable notify, Runnable onReordered) {
+                                     String orderKey, Runnable notify) {
         handle.setOnTouchListener(new View.OnTouchListener() {
             private float startRawY;
             private int origIndex = -1;
@@ -2408,6 +2408,7 @@ public final class SettingsActivity extends ScaledActivity {
                         if (scroll != null) scroll.requestDisallowInterceptTouchEvent(false);
                         if (visualRows != null) {
                             boolean changed = currentIndex != origIndex;
+                            int targetIdx = currentIndex;
                             for (View item : visualRows) {
                                 item.animate().cancel();
                                 item.setTranslationY(0f);
@@ -2418,7 +2419,15 @@ public final class SettingsActivity extends ScaledActivity {
                             row.setAlpha(1f);
                             if (changed) {
                                 saveVisualOrder();
-                                onReordered.run();
+                                // Defer child reordering past dispatchTouchEvent so ViewGroup.dispatchDraw
+                                // never sees a detached elevated child in the same touch frame.
+                                container.post(() -> {
+                                    if (row.getParent() == container) {
+                                        container.removeView(row);
+                                        int clamped = Math.max(0, Math.min(targetIdx, container.getChildCount()));
+                                        container.addView(row, clamped);
+                                    }
+                                });
                             }
                         }
                         origIndex = -1;
