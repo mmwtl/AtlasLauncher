@@ -16,6 +16,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 
 import java.io.IOException;
@@ -137,6 +138,7 @@ final class TelemetryHub {
     private final Handler vhalWorker;
     private final VhalConnection connection;
     private final EngineHoursTracker engineHours;
+    private final int bootCount;
     private final Set<Listener> listeners = new CopyOnWriteArraySet<>();
 
     // Active demands.
@@ -406,6 +408,12 @@ final class TelemetryHub {
         vhalWorker = new Handler(vhalThread.getLooper());
         connection = new VhalConnection(context, prefs);
         this.engineHours = new EngineHoursTracker(prefs);
+        bootCount = Settings.Global.getInt(context.getContentResolver(), Settings.Global.BOOT_COUNT, 0);
+        checkWake();
+    }
+
+    private void checkWake() {
+        engineHours.checkWake(prefs, bootCount, SystemClock.elapsedRealtime() - SystemClock.uptimeMillis());
     }
 
     void addListener(Listener listener) {
@@ -421,6 +429,7 @@ final class TelemetryHub {
     }
 
     void setDesktopVisible(boolean visible, int demand) {
+        if (visible) checkWake();
         this.desktopVisible = visible;
         this.desktopDemand = visible ? demand : 0;
         reconcile();
@@ -828,6 +837,7 @@ final class TelemetryHub {
     }
 
     private void recordRpm(Double value, long now) {
+        checkWake();
         rpm = value;
         if (engineHours.onRpmSample(value, now)) engineHours.save(prefs);
     }

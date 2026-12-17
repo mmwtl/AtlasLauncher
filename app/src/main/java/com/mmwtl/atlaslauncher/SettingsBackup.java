@@ -39,6 +39,7 @@ final class SettingsBackup {
             StockHomeRedirectService.WARNING_DISMISSED,
             HomeActivity.SLIDESHOW_CHANGED_AT, HomeActivity.modeKey(HomeActivity.SLIDESHOW_CHANGED_AT, true),
             HomeActivity.SLIDESHOW_BOOT, HomeActivity.modeKey(HomeActivity.SLIDESHOW_BOOT, true),
+            EngineHoursTracker.KEY_BOOT, EngineHoursTracker.KEY_SLEEP_MS,
             SettingsActivity.TAB, IMPORTED));
     private static final String[] TYPES = {"booleans", "ints", "longs", "floats", "strings", "stringSets"};
 

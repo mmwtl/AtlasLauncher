@@ -110,6 +110,49 @@ public class TelemetryCoreTest {
     }
 
     @Test
+    public void wakeStartsFreshTripWithoutChargingSleepToAnyCounter() {
+        SharedPreferences prefs = preferences(new HashMap<>());
+        EngineHoursTracker tracker = new EngineHoursTracker(3600, 1800, 1000, 250);
+        tracker.checkWake(prefs, 3, 90_000);
+        tracker.onRpmSample(800.0, 100_000);
+        tracker.checkWake(prefs, 3, 90_000);
+        tracker.onRpmSample(800.0, 110_000);
+        assertEquals(1010, tracker.snapshot().sessionSeconds);
+        tracker.checkWake(prefs, 3, 121_000);
+        assertFalse(tracker.snapshot().running);
+        assertEquals(0, new EngineHoursTracker(prefs).snapshot().sessionSeconds);
+        tracker.onRpmSample(800.0, 145_000);
+        assertEquals(0, tracker.snapshot().sessionSeconds);
+        assertEquals(3610, tracker.snapshot().totalSeconds);
+        assertEquals(1810, tracker.snapshot().serviceSeconds);
+        tracker.onRpmSample(800.0, 146_000);
+        assertEquals(1, tracker.snapshot().sessionSeconds);
+    }
+
+    @Test
+    public void restartPreservesTripUnlessSleepExceededThresholdOrBootChanged() {
+        SharedPreferences prefs = preferences(new HashMap<>());
+        new EngineHoursTracker(3600, 1800, 1000, 250).save(prefs);
+        EngineHoursTracker tracker = new EngineHoursTracker(prefs);
+        tracker.checkWake(prefs, 3, 100_000);
+        tracker = new EngineHoursTracker(prefs);
+        tracker.checkWake(prefs, 3, 130_000);
+        assertEquals(1000, tracker.snapshot().sessionSeconds);
+        tracker = new EngineHoursTracker(prefs);
+        tracker.checkWake(prefs, 3, 160_001);
+        assertEquals(0, tracker.snapshot().sessionSeconds);
+        tracker.onRpmSample(800.0, 180_000);
+        tracker.onRpmSample(800.0, 190_000);
+        tracker.save(prefs);
+        tracker = new EngineHoursTracker(prefs);
+        assertEquals(10, tracker.snapshot().sessionSeconds);
+        tracker.checkWake(prefs, 4, 0);
+        assertEquals(0, tracker.snapshot().sessionSeconds);
+        assertEquals(3610, tracker.snapshot().totalSeconds);
+        assertEquals(1810, tracker.snapshot().serviceSeconds);
+    }
+
+    @Test
     public void missingRpmNeitherSplitsTripNorCreditsOutage() {
         EngineHoursTracker tracker = new EngineHoursTracker(3600, 1800, 1000, 250);
         tracker.onRpmSample(800.0, 1000);

@@ -15,6 +15,8 @@ final class EngineHoursTracker {
     static final String KEY_TOTAL_SECONDS = "engine_hours_total_sec";
     static final String KEY_SERVICE_SECONDS = "engine_hours_service_sec";
     static final String KEY_SESSION_SECONDS = "engine_hours_session_sec";
+    static final String KEY_BOOT = "engine_hours_boot";
+    static final String KEY_SLEEP_MS = "engine_hours_sleep_ms";
     static final String KEY_SERVICE_INTERVAL = "engine_hours_service_interval";
     private static final String KEY_SERVICE_HISTORY = "engine_hours_service_history";
     static final String KEY_BG_ENABLED = "engine_hours_bg_enabled";
@@ -28,6 +30,7 @@ final class EngineHoursTracker {
     static final long MAX_STEP_MS = 75_000L;
     /** Stop duration after which the next engine start begins a fresh trip session. */
     static final long SESSION_RESET_STOP_MS = 5 * 60_000L;
+    private static final long SESSION_RESET_SLEEP_MS = 30_000L;
     private static final long PERSIST_INTERVAL_MS = 30_000L;
 
     private long totalSeconds;
@@ -78,6 +81,26 @@ final class EngineHoursTracker {
                 .putLong(KEY_SESSION_SECONDS, sessionSeconds)
                 .apply();
         dirty = false;
+    }
+
+    /** elapsedRealtime includes suspend, uptimeMillis excludes it. Compare only within one boot. */
+    synchronized void checkWake(SharedPreferences prefs, long boot, long sleepMs) {
+        long previousBoot = prefs.getLong(KEY_BOOT, -1L);
+        long previousSleep = prefs.getLong(KEY_SLEEP_MS, -1L);
+        long slept = sleepMs - previousSleep;
+        // Ignore millisecond rounding between the two clock reads.
+        if (previousBoot == boot && slept <= 1L) return;
+
+        SharedPreferences.Editor edit = prefs.edit().putLong(KEY_BOOT, boot).putLong(KEY_SLEEP_MS, sleepMs);
+        if (previousBoot >= 0 && (previousBoot != boot || slept > SESSION_RESET_SLEEP_MS)) {
+            sessionSeconds = 0L;
+            engineRunning = false;
+            lastRpm = null;
+            lastRunningAtMs = stoppedSinceMs = -1L;
+            save(edit);
+        } else {
+            edit.apply();
+        }
     }
 
     synchronized void reloadConfig(SharedPreferences prefs) {
