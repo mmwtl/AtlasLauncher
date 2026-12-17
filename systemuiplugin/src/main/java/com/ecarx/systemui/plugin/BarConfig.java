@@ -20,6 +20,7 @@ final class BarConfig {
     static final String TOP_CLOCK = "sysui_bar_top_clock";
     static final String TOP_DATE = "sysui_bar_top_date";
     static final String TOP_APP_CHIP = "sysui_bar_top_app_chip";
+    static final String TOP_MEDIA = "sysui_bar_top_media";
     static final String TOP_VOLUME = "sysui_bar_top_volume";
     static final String TOP_GPS = "sysui_bar_top_gps";
     static final String TOP_HOTSPOT = "sysui_bar_top_hotspot";
@@ -52,7 +53,7 @@ final class BarConfig {
     static final int DEFAULT_BOTTOM_HEIGHT_DP = 120;
 
     static final BarConfig DEFAULT = new BarConfig(
-            true, true, true, true, true, true, true, true, true, true,
+            true, true, true, true, true, true, true, true, true, true, true,
             true, true, true, true, true, true, true, false, true,
             false, false, false,
             "", "", "", "",
@@ -62,6 +63,7 @@ final class BarConfig {
     final boolean topClock;
     final boolean topDate;
     final boolean topAppChip;
+    final boolean topMedia;
     final boolean topVolume;
     final boolean topGps;
     final boolean topHotspot;
@@ -91,7 +93,7 @@ final class BarConfig {
     final int topHeightDp;
     final int bottomHeightDp;
 
-    BarConfig(boolean topClock, boolean topDate, boolean topAppChip, boolean topVolume,
+    BarConfig(boolean topClock, boolean topDate, boolean topAppChip, boolean topMedia, boolean topVolume,
               boolean topGps, boolean topHotspot,
               boolean topWifi, boolean topBluetooth, boolean topNetwork, boolean topSettings,
               boolean bottomBack, boolean bottomHome, boolean bottomRecents, boolean bottomAllApps,
@@ -104,6 +106,7 @@ final class BarConfig {
         this.topClock = topClock;
         this.topDate = topDate;
         this.topAppChip = topAppChip;
+        this.topMedia = topMedia;
         this.topVolume = topVolume;
         this.topGps = topGps;
         this.topHotspot = topHotspot;
@@ -137,6 +140,7 @@ final class BarConfig {
                 b.getBoolean(TOP_CLOCK, true),
                 b.getBoolean(TOP_DATE, true),
                 b.getBoolean(TOP_APP_CHIP, true),
+                b.getBoolean(TOP_MEDIA, true),
                 b.getBoolean(TOP_VOLUME, true),
                 b.getBoolean(TOP_GPS, true),
                 b.getBoolean(TOP_HOTSPOT, true),
@@ -181,6 +185,7 @@ final class BarConfig {
                         colBool(c, TOP_CLOCK, true),
                         colBool(c, TOP_DATE, true),
                         colBool(c, TOP_APP_CHIP, true),
+                        colBool(c, TOP_MEDIA, true),
                         colBool(c, TOP_VOLUME, true),
                         colBool(c, TOP_GPS, true),
                         colBool(c, TOP_HOTSPOT, true),

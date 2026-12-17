@@ -58,11 +58,25 @@ final class StatusBarView extends LinearLayout {
     private final Runnable onDiagnosticsRequest;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ConnectivityPopupController popupController;
+    private final MediaSessionTracker mediaTracker;
 
     private final TextView clockView;
     private final TextView dateView;
     private final TextView appChipView;
     private final GradientDrawable appChipBg;
+
+    private final LinearLayout mediaPill;
+    private final GradientDrawable mediaPillBg;
+    private final ImageView mediaNoteView;
+    private final BarIcons.IconDrawable mediaNoteIcon;
+    private final TextView mediaTitleView;
+    private final ImageView mediaPrevView;
+    private final BarIcons.IconDrawable mediaPrevIcon;
+    private final ImageView mediaPlayPauseView;
+    private final BarIcons.IconDrawable mediaPlayIcon;
+    private final BarIcons.IconDrawable mediaPauseIcon;
+    private final ImageView mediaNextView;
+    private final BarIcons.IconDrawable mediaNextIcon;
 
     private final LinearLayout volumePill;
     private final GradientDrawable volumePillBg;
@@ -201,6 +215,7 @@ final class StatusBarView extends LinearLayout {
                 this.safeContext,
                 () -> triggerInternetProbe(true),
                 this::refreshAll);
+        this.mediaTracker = new MediaSessionTracker(this.safeContext, this::applyMediaSnapshot);
 
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
@@ -253,9 +268,52 @@ final class StatusBarView extends LinearLayout {
         chipLp.leftMargin = dp(20);
         addView(appChipView, chipLp);
 
-        // Flexible spacer
-        View spacer = new View(context);
-        addView(spacer, new LayoutParams(0, 1, 1f));
+        // Centered media pill with flexible spacers on both sides
+        View leftSpacer = new View(context);
+        addView(leftSpacer, new LayoutParams(dp(12), 1, 1f));
+
+        mediaPillBg = new GradientDrawable();
+        mediaPillBg.setCornerRadius(dp(20));
+        mediaPill = new LinearLayout(context);
+        mediaPill.setOrientation(HORIZONTAL);
+        mediaPill.setGravity(Gravity.CENTER_VERTICAL);
+        mediaPill.setPadding(dp(14), dp(6), dp(10), dp(6));
+        mediaPill.setBackground(mediaPillBg);
+        mediaPill.setVisibility(View.GONE);
+
+        mediaNoteIcon = BarIcons.of(BarIcons.Kind.MUSIC, Color.WHITE);
+        mediaNoteView = new ImageView(context);
+        mediaNoteView.setImageDrawable(mediaNoteIcon);
+        mediaNoteView.setOnClickListener(v -> mediaTracker.openPlayer());
+        mediaPill.addView(mediaNoteView, new LayoutParams(dp(24), dp(24)));
+
+        mediaTitleView = new TextView(context);
+        mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        mediaTitleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        mediaTitleView.setIncludeFontPadding(false);
+        mediaTitleView.setSingleLine(true);
+        mediaTitleView.setEllipsize(TextUtils.TruncateAt.END);
+        mediaTitleView.setMaxWidth(dp(340));
+        mediaTitleView.setOnClickListener(v -> mediaTracker.openPlayer());
+        LayoutParams mediaTxtLp = wrapParams();
+        mediaTxtLp.leftMargin = dp(8);
+        mediaTxtLp.rightMargin = dp(8);
+        mediaPill.addView(mediaTitleView, mediaTxtLp);
+
+        mediaPrevIcon = BarIcons.of(BarIcons.Kind.MEDIA_PREV, Color.WHITE);
+        mediaPrevView = addMediaControlIcon(mediaPill, mediaPrevIcon, dp(24), v -> mediaTracker.previous());
+
+        mediaPlayIcon = BarIcons.of(BarIcons.Kind.MEDIA_PLAY, Color.WHITE);
+        mediaPauseIcon = BarIcons.of(BarIcons.Kind.MEDIA_PAUSE, Color.WHITE);
+        mediaPlayPauseView = addMediaControlIcon(mediaPill, mediaPlayIcon, dp(26), v -> mediaTracker.playPause());
+
+        mediaNextIcon = BarIcons.of(BarIcons.Kind.MEDIA_NEXT, Color.WHITE);
+        mediaNextView = addMediaControlIcon(mediaPill, mediaNextIcon, dp(24), v -> mediaTracker.next());
+
+        addView(mediaPill, wrapParams());
+
+        View rightSpacer = new View(context);
+        addView(rightSpacer, new LayoutParams(dp(12), 1, 1f));
 
         // Right: Volume pill + GPS + Hotspot + Wi-Fi + Bluetooth + Network + Settings
         volumePillBg = new GradientDrawable();
@@ -348,6 +406,17 @@ final class StatusBarView extends LinearLayout {
         refreshAll();
     }
 
+    private ImageView addMediaControlIcon(LinearLayout parent, BarIcons.IconDrawable drawable,
+                                          int iconPx, OnClickListener onClick) {
+        ImageView img = new ImageView(getContext());
+        img.setImageDrawable(drawable);
+        int pad = dp(6);
+        img.setPadding(pad, pad, pad, pad);
+        img.setOnClickListener(onClick);
+        parent.addView(img, new LayoutParams(iconPx + pad * 2, iconPx + pad * 2));
+        return img;
+    }
+
     private ImageView addStatusIcon(BarIcons.IconDrawable drawable, int iconDp, int rightMarginDp,
                                     OnClickListener onClick, OnLongClickListener onLongClick) {
         ImageView img = new ImageView(getContext());
@@ -394,6 +463,16 @@ final class StatusBarView extends LinearLayout {
         resizeSquare(volumeIconView, dp(Math.max(24, Math.round(30 * scale))));
         volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * scale);
 
+        mediaPill.setPadding(dp(Math.max(10, Math.round(14 * scale))), pillPadV,
+                dp(Math.max(8, Math.round(10 * scale))), pillPadV);
+        mediaPillBg.setCornerRadius(dp(Math.max(14, Math.round(20 * scale))));
+        resizeSquare(mediaNoteView, dp(Math.max(20, Math.round(24 * scale))));
+        mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * scale);
+        int mediaPad = dp(Math.max(4, Math.round(6 * scale)));
+        resizeStatusIcon(mediaPrevView, dp(Math.max(20, Math.round(24 * scale))), mediaPad);
+        resizeStatusIcon(mediaPlayPauseView, dp(Math.max(22, Math.round(26 * scale))), mediaPad);
+        resizeStatusIcon(mediaNextView, dp(Math.max(20, Math.round(24 * scale))), mediaPad);
+
         int iconSize = dp(Math.max(30, Math.round(38 * scale)));
         int iconPad = dp(Math.max(4, Math.round(7 * scale)));
         resizeStatusIcon(gpsView, iconSize, iconPad);
@@ -431,6 +510,7 @@ final class StatusBarView extends LinearLayout {
             dateView.setLayoutParams(dateLp);
         }
         volumePill.setVisibility(config.topVolume ? View.VISIBLE : View.GONE);
+        applyMediaSnapshot(mediaTracker.snapshot());
         gpsView.setVisibility(config.topGps ? View.VISIBLE : View.GONE);
         hotspotView.setVisibility(config.topHotspot ? View.VISIBLE : View.GONE);
         wifiView.setVisibility(config.topWifi ? View.VISIBLE : View.GONE);
@@ -480,6 +560,14 @@ final class StatusBarView extends LinearLayout {
         appChipView.setTextColor(primary);
         appChipBg.setColor(pillFill);
 
+        mediaPillBg.setColor(pillFill);
+        mediaNoteIcon.setIconColor(primary);
+        mediaTitleView.setTextColor(primary);
+        mediaPrevIcon.setIconColor(primary);
+        mediaPlayIcon.setIconColor(primary);
+        mediaPauseIcon.setIconColor(primary);
+        mediaNextIcon.setIconColor(primary);
+
         volumePillBg.setColor(pillFill);
         volumeTextView.setTextColor(primary);
         volumeIcon.setIconColor(primary);
@@ -511,6 +599,7 @@ final class StatusBarView extends LinearLayout {
         super.onAttachedToWindow();
         attachedToWindow = true;
         registerReceivers();
+        mediaTracker.start();
         syncLocationTracking();
         refreshAll();
         triggerInternetProbe(false);
@@ -523,9 +612,24 @@ final class StatusBarView extends LinearLayout {
         attachedToWindow = false;
         handler.removeCallbacks(periodicRefresh);
         popupController.dismiss();
+        mediaTracker.stop();
         stopLocationTracking();
         unregisterReceivers();
         super.onDetachedFromWindow();
+    }
+
+    private void applyMediaSnapshot(MediaSessionTracker.Snapshot snapshot) {
+        try {
+            if (!config.topMedia || snapshot == null || !snapshot.hasVisibleContent()) {
+                mediaPill.setVisibility(View.GONE);
+                return;
+            }
+            mediaTitleView.setText(snapshot.displayLabel());
+            mediaPlayPauseView.setImageDrawable(snapshot.playing ? mediaPauseIcon : mediaPlayIcon);
+            mediaPill.setVisibility(View.VISIBLE);
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "applyMediaSnapshot failed", t);
+        }
     }
 
     @SuppressLint("MissingPermission")

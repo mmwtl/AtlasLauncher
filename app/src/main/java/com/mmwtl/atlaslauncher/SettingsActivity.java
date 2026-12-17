@@ -2187,6 +2187,7 @@ public final class SettingsActivity extends ScaledActivity {
         toggle(topCard, "Часы", SystemUiBarsConfig.TOP_CLOCK, true, notify);
         toggle(topCard, "Дата", SystemUiBarsConfig.TOP_DATE, true, notify);
         toggle(topCard, "Текущее приложение", SystemUiBarsConfig.TOP_APP_CHIP, true, notify);
+        toggle(topCard, "Медиаплеер", SystemUiBarsConfig.TOP_MEDIA, true, notify);
         toggle(topCard, "Громкость", SystemUiBarsConfig.TOP_VOLUME, true, notify);
         toggle(topCard, "GPS", SystemUiBarsConfig.TOP_GPS, true, notify);
         toggle(topCard, "Точка доступа", SystemUiBarsConfig.TOP_HOTSPOT, true, notify);

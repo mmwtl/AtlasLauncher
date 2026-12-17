@@ -22,6 +22,7 @@ final class SystemUiBarsConfig {
     static final String TOP_CLOCK = "sysui_bar_top_clock";
     static final String TOP_DATE = "sysui_bar_top_date";
     static final String TOP_APP_CHIP = "sysui_bar_top_app_chip";
+    static final String TOP_MEDIA = "sysui_bar_top_media";
     static final String TOP_VOLUME = "sysui_bar_top_volume";
     static final String TOP_GPS = "sysui_bar_top_gps";
     static final String TOP_HOTSPOT = "sysui_bar_top_hotspot";
@@ -62,6 +63,7 @@ final class SystemUiBarsConfig {
             TOP_CLOCK,
             TOP_DATE,
             TOP_APP_CHIP,
+            TOP_MEDIA,
             TOP_VOLUME,
             TOP_GPS,
             TOP_HOTSPOT,

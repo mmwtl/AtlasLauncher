@@ -35,7 +35,11 @@ final class BarIcons {
         GPS,
         BLUETOOTH,
         NETWORK,
-        SETTINGS
+        SETTINGS,
+        MEDIA_PLAY,
+        MEDIA_PAUSE,
+        MEDIA_PREV,
+        MEDIA_NEXT
     }
 
     private BarIcons() {
@@ -340,6 +344,44 @@ final class BarIcons {
                         float y2 = 12f * u + (float) (Math.sin(angle) * 9.3f * u);
                         canvas.drawLine(x1, y1, x2, y2, strokePaint);
                     }
+                    break;
+
+                case MEDIA_PLAY:
+                    path.reset();
+                    path.moveTo(8f * u, 5.5f * u);
+                    path.lineTo(18.5f * u, 12f * u);
+                    path.lineTo(8f * u, 18.5f * u);
+                    path.close();
+                    canvas.drawPath(path, fillPaint);
+                    break;
+
+                case MEDIA_PAUSE:
+                    rect.set(6.5f * u, 5.5f * u, 10.3f * u, 18.5f * u);
+                    canvas.drawRoundRect(rect, 1.2f * u, 1.2f * u, fillPaint);
+                    rect.set(13.7f * u, 5.5f * u, 17.5f * u, 18.5f * u);
+                    canvas.drawRoundRect(rect, 1.2f * u, 1.2f * u, fillPaint);
+                    break;
+
+                case MEDIA_PREV:
+                    rect.set(5.5f * u, 6f * u, 7.8f * u, 18f * u);
+                    canvas.drawRoundRect(rect, 0.9f * u, 0.9f * u, fillPaint);
+                    path.reset();
+                    path.moveTo(18f * u, 6f * u);
+                    path.lineTo(9.2f * u, 12f * u);
+                    path.lineTo(18f * u, 18f * u);
+                    path.close();
+                    canvas.drawPath(path, fillPaint);
+                    break;
+
+                case MEDIA_NEXT:
+                    rect.set(16.2f * u, 6f * u, 18.5f * u, 18f * u);
+                    canvas.drawRoundRect(rect, 0.9f * u, 0.9f * u, fillPaint);
+                    path.reset();
+                    path.moveTo(6f * u, 6f * u);
+                    path.lineTo(14.8f * u, 12f * u);
+                    path.lineTo(6f * u, 18f * u);
+                    path.close();
+                    canvas.drawPath(path, fillPaint);
                     break;
             }
 
