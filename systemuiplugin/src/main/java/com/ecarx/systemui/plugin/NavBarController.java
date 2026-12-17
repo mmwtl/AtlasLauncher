@@ -421,7 +421,7 @@ final class NavBarController {
         TextView[] leftTempHolder = new TextView[1];
         LinearLayout leftTemp = buildTempGroup(context, HvacControl.AREA_DRIVER, "Температура водителя",
                 leftTempHolder, bindLiveRefs);
-        row.addView(leftTemp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.35f));
+        row.addView(leftTemp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.65f));
 
         View climate = addNavButton(context, row, BarIcons.Kind.CLIMATE, "Климат", 0.88f, climateIconDp, bindLiveRefs,
                 v -> triggerClimateAction(),
@@ -433,16 +433,16 @@ final class NavBarController {
         TextView[] rightTempHolder = new TextView[1];
         LinearLayout rightTemp = buildTempGroup(context, HvacControl.AREA_PASSENGER, "Температура пассажира",
                 rightTempHolder, bindLiveRefs);
-        row.addView(rightTemp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.35f));
+        row.addView(rightTemp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.65f));
 
-        // Volume group: [-] [Mute / Level] [+]
+        // Volume group: [-] [Mute / Level] [+] (compact relative to climate controls)
         LinearLayout volGroup = new LinearLayout(context);
         volGroup.setOrientation(LinearLayout.HORIZONTAL);
         volGroup.setGravity(Gravity.CENTER);
-        row.addView(volGroup, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.55f));
+        row.addView(volGroup, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.95f));
 
-        int volStepIconDp = scaledDp(44);
-        addNavButton(context, volGroup, BarIcons.Kind.VOL_DOWN, "Тише", 0.60f, volStepIconDp, bindLiveRefs,
+        int volStepIconDp = scaledDp(36);
+        addNavButton(context, volGroup, BarIcons.Kind.VOL_DOWN, "Тише", 0.50f, volStepIconDp, bindLiveRefs,
                 v -> {
                     SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_LOWER);
                     handler.postDelayed(this::refreshVolumeDisplay, 120);
@@ -466,22 +466,22 @@ final class NavBarController {
         BarIcons.IconDrawable mute = BarIcons.of(BarIcons.Kind.VOLUME_MUTE, Color.WHITE);
         ImageView muteImg = new ImageView(context);
         muteImg.setImageDrawable(speaker);
-        int speakerDp = scaledDp(42);
+        int speakerDp = scaledDp(32);
         muteBtn.addView(muteImg, new LinearLayout.LayoutParams(dp(speakerDp), dp(speakerDp)));
 
         TextView levelTxt = new TextView(context);
-        levelTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(22f, 28f * heightScale()));
+        levelTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(18f, 22f * heightScale()));
         levelTxt.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         levelTxt.setIncludeFontPadding(false);
         levelTxt.setSingleLine(true);
         LinearLayout.LayoutParams lvlLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lvlLp.leftMargin = dp(Math.max(5, scaledDp(8)));
+        lvlLp.leftMargin = dp(Math.max(3, scaledDp(5)));
         muteBtn.addView(levelTxt, lvlLp);
 
-        volGroup.addView(muteBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.30f));
+        volGroup.addView(muteBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f));
 
-        addNavButton(context, volGroup, BarIcons.Kind.VOL_UP, "Громче", 0.60f, volStepIconDp, bindLiveRefs,
+        addNavButton(context, volGroup, BarIcons.Kind.VOL_UP, "Громче", 0.50f, volStepIconDp, bindLiveRefs,
                 v -> {
                     SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_RAISE);
                     handler.postDelayed(this::refreshVolumeDisplay, 120);
@@ -598,8 +598,8 @@ final class NavBarController {
         group.setOrientation(LinearLayout.HORIZONTAL);
         group.setGravity(Gravity.CENTER);
 
-        int tempIconDp = scaledDp(44);
-        addNavButton(context, group, BarIcons.Kind.VOL_DOWN, labelDesc + " меньше", 0.60f, tempIconDp, bindLiveRefs,
+        int tempIconDp = scaledDp(48);
+        addNavButton(context, group, BarIcons.Kind.VOL_DOWN, labelDesc + " меньше", 0.62f, tempIconDp, bindLiveRefs,
                 v -> hvacControl.stepTemperature(area, -HvacControl.TEMP_STEP), null);
 
         FrameLayout valBtn = new FrameLayout(context);
@@ -608,16 +608,16 @@ final class NavBarController {
 
         TextView value = new TextView(context);
         value.setText("--°");
-        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(24f, 30f * heightScale()));
+        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(28f, 36f * heightScale()));
         value.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         value.setIncludeFontPadding(false);
         value.setSingleLine(true);
         value.setGravity(Gravity.CENTER);
         valBtn.addView(value, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        group.addView(valBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.10f));
+        group.addView(valBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.30f));
 
-        addNavButton(context, group, BarIcons.Kind.VOL_UP, labelDesc + " больше", 0.60f, tempIconDp, bindLiveRefs,
+        addNavButton(context, group, BarIcons.Kind.VOL_UP, labelDesc + " больше", 0.62f, tempIconDp, bindLiveRefs,
                 v -> hvacControl.stepTemperature(area, HvacControl.TEMP_STEP), null);
 
         valueOut[0] = value;
