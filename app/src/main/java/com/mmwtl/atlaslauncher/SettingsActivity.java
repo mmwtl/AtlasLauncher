@@ -1,6 +1,7 @@
 package com.mmwtl.atlaslauncher;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.ActivityOptions;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -2204,7 +2205,7 @@ public final class SettingsActivity extends ScaledActivity {
         controller.refreshStatus();
 
         LinearLayout topCard = card(content, "Верхний бар (строка состояния)",
-                "Включайте элементы и меняйте их порядок кнопками ↑ / ↓. "
+                "Включайте элементы и перетаскивайте за «≡», чтобы менять порядок. "
                         + "Элементы до «Медиаплеер» идут слева, после — справа.");
         LinearLayout topList = column();
         topCard.addView(topList);
@@ -2214,7 +2215,7 @@ public final class SettingsActivity extends ScaledActivity {
         rebuildTop[0].run();
 
         LinearLayout bottomCard = card(content, "Нижний бар (навигация и климат)",
-                "Включайте элементы и меняйте их порядок кнопками ↑ / ↓. "
+                "Включайте элементы и перетаскивайте за «≡», чтобы менять порядок. "
                         + "По умолчанию показана одна зона температуры (водитель).");
         LinearLayout bottomList = column();
         bottomCard.addView(bottomList);
@@ -2281,12 +2282,12 @@ public final class SettingsActivity extends ScaledActivity {
         });
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private void renderReorderableBarList(LinearLayout container, String orderKey, String[] defaults,
                                           boolean isTop, Runnable notify, Runnable onReordered) {
         container.removeAllViews();
         List<String> order = SystemUiBarsConfig.getOrder(prefs, orderKey, defaults);
         for (int i = 0; i < order.size(); i++) {
-            int idx = i;
             String id = order.get(i);
             String prefKey = barElementPrefKey(id, isTop);
             String label = barElementLabel(id, isTop);
@@ -2295,25 +2296,17 @@ public final class SettingsActivity extends ScaledActivity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(6), 0, dp(6));
+            row.setPadding(dp(4), dp(6), dp(4), dp(6));
+            row.setTag(id);
 
-            TextView upBtn = makeOrderArrow("↑", idx > 0, () -> {
-                Collections.swap(order, idx, idx - 1);
-                prefs.edit().putString(orderKey, SystemUiBarsConfig.serializeOrder(order)).apply();
-                notify.run();
-                onReordered.run();
-            });
-            row.addView(upBtn, new LinearLayout.LayoutParams(dp(44), dp(38)));
-
-            TextView downBtn = makeOrderArrow("↓", idx < order.size() - 1, () -> {
-                Collections.swap(order, idx, idx + 1);
-                prefs.edit().putString(orderKey, SystemUiBarsConfig.serializeOrder(order)).apply();
-                notify.run();
-                onReordered.run();
-            });
-            LinearLayout.LayoutParams downLp = new LinearLayout.LayoutParams(dp(44), dp(38));
-            downLp.leftMargin = dp(6);
-            row.addView(downBtn, downLp);
+            TextView handle = Ui.text(this, "≡", 22, Ui.TEXT_SECONDARY);
+            handle.setGravity(Gravity.CENTER);
+            handle.setContentDescription("Перетащить " + label);
+            GradientDrawable handleBg = new GradientDrawable();
+            handleBg.setColor(Ui.SURFACE_RAISED);
+            handleBg.setCornerRadius(dp(10));
+            handle.setBackground(handleBg);
+            row.addView(handle, new LinearLayout.LayoutParams(dp(46), dp(40)));
 
             Switch sw = new Switch(this);
             sw.setText(label);
@@ -2325,28 +2318,130 @@ public final class SettingsActivity extends ScaledActivity {
                 notify.run();
             });
             LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            swLp.leftMargin = dp(12);
+            swLp.leftMargin = dp(14);
             row.addView(sw, swLp);
+
+            attachRowDragHandle(handle, row, container, orderKey, notify, onReordered);
 
             container.addView(row, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
     }
 
-    private TextView makeOrderArrow(String symbol, boolean enabled, Runnable onClick) {
-        TextView btn = Ui.text(this, symbol, 16, enabled ? Ui.TEXT : Ui.TEXT_SECONDARY);
-        btn.setGravity(Gravity.CENTER);
-        btn.setAlpha(enabled ? 1f : 0.35f);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Ui.SURFACE_RAISED);
-        bg.setCornerRadius(dp(10));
-        btn.setBackground(bg);
-        btn.setEnabled(enabled);
-        btn.setClickable(enabled);
-        if (enabled) {
-            btn.setOnClickListener(v -> onClick.run());
-        }
-        return btn;
+    @SuppressLint("ClickableViewAccessibility")
+    private void attachRowDragHandle(View handle, View row, LinearLayout container,
+                                     String orderKey, Runnable notify, Runnable onReordered) {
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            private float startRawY;
+            private int origIndex = -1;
+            private int currentIndex = -1;
+            private List<View> visualRows;
+            private int[] origTops;
+            private int[] origHeights;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN: {
+                        int count = container.getChildCount();
+                        origIndex = container.indexOfChild(row);
+                        if (origIndex < 0 || count < 2) return false;
+                        currentIndex = origIndex;
+                        startRawY = event.getRawY();
+                        visualRows = new ArrayList<>(count);
+                        origTops = new int[count];
+                        origHeights = new int[count];
+                        for (int i = 0; i < count; i++) {
+                            View child = container.getChildAt(i);
+                            visualRows.add(child);
+                            origTops[i] = child.getTop();
+                            origHeights[i] = child.getHeight();
+                        }
+                        if (scroll != null) scroll.requestDisallowInterceptTouchEvent(true);
+                        GradientDrawable dragBg = new GradientDrawable();
+                        dragBg.setColor(Ui.SURFACE_RAISED);
+                        dragBg.setCornerRadius(dp(12));
+                        dragBg.setStroke(Math.max(1, dp(1)), Ui.ACCENT);
+                        row.setBackground(dragBg);
+                        row.setElevation(dp(8));
+                        row.setTranslationZ(dp(8));
+                        row.setAlpha(0.96f);
+                        return true;
+                    }
+                    case MotionEvent.ACTION_MOVE: {
+                        if (origIndex < 0 || visualRows == null) return false;
+                        float dy = event.getRawY() - startRawY;
+                        row.setTranslationY(dy);
+                        float draggedCenterY = origTops[origIndex] + origHeights[origIndex] / 2f + dy;
+
+                        int target = visualRows.size() - 1;
+                        int yCursor = origTops[0];
+                        for (int i = 0; i < visualRows.size(); i++) {
+                            int slotH = visualRows.get(i).getHeight();
+                            if (draggedCenterY < yCursor + slotH / 2f) {
+                                target = i;
+                                break;
+                            }
+                            yCursor += slotH;
+                        }
+                        if (target != currentIndex) {
+                            View moved = visualRows.remove(currentIndex);
+                            visualRows.add(target, moved);
+                            currentIndex = target;
+
+                            int nextTop = origTops[0];
+                            for (int i = 0; i < visualRows.size(); i++) {
+                                View item = visualRows.get(i);
+                                if (item != row) {
+                                    int itemOrigIdx = container.indexOfChild(item);
+                                    float shift = nextTop - origTops[itemOrigIdx];
+                                    item.animate().translationY(shift).setDuration(110).start();
+                                }
+                                nextTop += item.getHeight();
+                            }
+                            saveVisualOrder();
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL: {
+                        if (scroll != null) scroll.requestDisallowInterceptTouchEvent(false);
+                        if (visualRows != null) {
+                            boolean changed = currentIndex != origIndex;
+                            for (View item : visualRows) {
+                                item.animate().cancel();
+                                item.setTranslationY(0f);
+                            }
+                            row.setBackground(null);
+                            row.setElevation(0f);
+                            row.setTranslationZ(0f);
+                            row.setAlpha(1f);
+                            if (changed) {
+                                saveVisualOrder();
+                                onReordered.run();
+                            }
+                        }
+                        origIndex = -1;
+                        currentIndex = -1;
+                        visualRows = null;
+                        return true;
+                    }
+                    default:
+                        return false;
+                }
+            }
+
+            private void saveVisualOrder() {
+                if (visualRows == null) return;
+                List<String> updated = new ArrayList<>(visualRows.size());
+                for (View item : visualRows) {
+                    Object tag = item.getTag();
+                    if (tag instanceof String) updated.add((String) tag);
+                }
+                prefs.edit().putString(orderKey, SystemUiBarsConfig.serializeOrder(updated)).apply();
+                notify.run();
+            }
+        });
     }
 
     private static String barElementPrefKey(String id, boolean isTop) {
