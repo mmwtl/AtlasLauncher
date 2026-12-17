@@ -2097,23 +2097,24 @@ public final class SettingsActivity extends ScaledActivity {
         SystemUiBarsController controller = SystemUiBarsController.get(this);
         Button toggleBtn = action(controlCard, "Включить кастомные бары", controller::toggle);
 
-        LinearLayout insetCard = card(content, "Системные отступы баров",
-                "Задаёт высоту системных отступов в кэше /data/resource-cache/ "
-                        + "(read-only разделы прошивки не затрагиваются), чтобы приложения не заходили под нижний бар "
-                        + "и подстраивались под выбранную высоту баров. Изменение требует перезапуска Android (~15–20 сек).");
+        LinearLayout insetCard = card(content, "Высота и отступы баров",
+                "Задаёт высоту баров и системные отступы приложений разом (в кэше /data/resource-cache/, "
+                        + "read-only разделы прошивки не затрагиваются). Применение требует перезапуска Android (~15–20 сек).");
         int currentNavInsetPx = SystemUiBarsController.getSystemNavBarHeightPx();
         int currentStatusInsetPx = SystemUiBarsController.getSystemStatusBarHeightPx();
         boolean navInsetActive = currentNavInsetPx > 0;
         boolean statusInsetCustom = currentStatusInsetPx > 0
                 && currentStatusInsetPx != SystemUiBarsConfig.DEFAULT_TOP_HEIGHT_DP;
         TextView insetStatusView = hint(navInsetActive
-                ? "Статус: верх " + currentStatusInsetPx + " px, низ " + currentNavInsetPx
+                ? "Сейчас в системе: верх " + currentStatusInsetPx + " px, низ " + currentNavInsetPx
                         + " px (приложения выше нижнего бара)"
-                : "Статус: верх " + currentStatusInsetPx
+                : "Сейчас в системе: верх " + currentStatusInsetPx
                         + " px, низ 0 px (приложения заходят под нижний бар)");
         insetCard.addView(insetStatusView);
-        Button applyInsetBtn = action(insetCard, "", null);
-        Button rollbackInsetBtn = action(insetCard, "Убрать системные отступы (откат)", null);
+
+        insetCard.addView(hint("Верхний бар"));
+        Button[] applyBtnHolder = new Button[1];
+        Button[] rollbackBtnHolder = new Button[1];
         Runnable refreshInsetControls = () -> {
             int chosenTop = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP);
             int chosenBottom = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP);
@@ -2122,12 +2123,35 @@ public final class SettingsActivity extends ScaledActivity {
                     : "низ " + chosenBottom + " px";
             boolean matchesCurrent = navInsetActive && currentNavInsetPx == chosenBottom
                     && (currentStatusInsetPx == 0 || currentStatusInsetPx == chosenTop);
-            applyInsetBtn.setVisibility(matchesCurrent ? View.GONE : View.VISIBLE);
-            applyInsetBtn.setText(navInsetActive
-                    ? "Обновить системные отступы (" + targetDesc + ")"
-                    : "Включить системный отступ (" + targetDesc + ")");
-            rollbackInsetBtn.setVisibility((navInsetActive || statusInsetCustom) ? View.VISIBLE : View.GONE);
+            applyBtnHolder[0].setVisibility(matchesCurrent ? View.GONE : View.VISIBLE);
+            applyBtnHolder[0].setText("Применить (" + targetDesc + ")");
+            rollbackBtnHolder[0].setVisibility((navInsetActive || statusInsetCustom) ? View.VISIBLE : View.GONE);
         };
+        choice(insetCard, heightPresetLabels(SystemUiBarsConfig.TOP_HEIGHT_PRESETS),
+                nearestPresetIndex(SystemUiBarsConfig.TOP_HEIGHT_PRESETS,
+                        SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP)),
+                index -> {
+                    prefs.edit().putInt(SystemUiBarsConfig.TOP_HEIGHT_DP,
+                            SystemUiBarsConfig.TOP_HEIGHT_PRESETS[index]).apply();
+                    notify.run();
+                    refreshInsetControls.run();
+                });
+
+        insetCard.addView(hint("Нижний бар"));
+        choice(insetCard, heightPresetLabels(SystemUiBarsConfig.BOTTOM_HEIGHT_PRESETS),
+                nearestPresetIndex(SystemUiBarsConfig.BOTTOM_HEIGHT_PRESETS,
+                        SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP)),
+                index -> {
+                    prefs.edit().putInt(SystemUiBarsConfig.BOTTOM_HEIGHT_DP,
+                            SystemUiBarsConfig.BOTTOM_HEIGHT_PRESETS[index]).apply();
+                    notify.run();
+                    refreshInsetControls.run();
+                });
+
+        Button applyInsetBtn = action(insetCard, "", null);
+        Button rollbackInsetBtn = action(insetCard, "Вернуть штатные отступы OneOS", null);
+        applyBtnHolder[0] = applyInsetBtn;
+        rollbackBtnHolder[0] = rollbackInsetBtn;
         applyInsetBtn.setOnClickListener(v -> {
             int chosenTop = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP);
             int chosenBottom = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP);
@@ -2159,17 +2183,7 @@ public final class SettingsActivity extends ScaledActivity {
         controller.refreshStatus();
 
         LinearLayout topCard = card(content, "Верхний бар (строка состояния)",
-                "Выберите высоту и элементы, которые будут отображаться в верхней строке состояния.");
-        topCard.addView(hint("Высота верхнего бара (применяется на ГУ через «Системные отступы баров»)"));
-        choice(topCard, heightPresetLabels(SystemUiBarsConfig.TOP_HEIGHT_PRESETS),
-                nearestPresetIndex(SystemUiBarsConfig.TOP_HEIGHT_PRESETS,
-                        SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP)),
-                index -> {
-                    prefs.edit().putInt(SystemUiBarsConfig.TOP_HEIGHT_DP,
-                            SystemUiBarsConfig.TOP_HEIGHT_PRESETS[index]).apply();
-                    notify.run();
-                    refreshInsetControls.run();
-                });
+                "Выберите элементы, которые будут отображаться в верхней строке состояния.");
         toggle(topCard, "Часы", SystemUiBarsConfig.TOP_CLOCK, true, notify);
         toggle(topCard, "Дата", SystemUiBarsConfig.TOP_DATE, true, notify);
         toggle(topCard, "Текущее приложение", SystemUiBarsConfig.TOP_APP_CHIP, true, notify);
@@ -2180,17 +2194,7 @@ public final class SettingsActivity extends ScaledActivity {
         toggle(topCard, "Настройки", SystemUiBarsConfig.TOP_SETTINGS, true, notify);
 
         LinearLayout bottomCard = card(content, "Нижний бар (навигация и климат)",
-                "Выберите высоту и элементы нижней панели. По умолчанию показана одна зона температуры (водитель).");
-        bottomCard.addView(hint("Высота нижнего бара (меняется сразу; для отступа приложений примените выше)"));
-        choice(bottomCard, heightPresetLabels(SystemUiBarsConfig.BOTTOM_HEIGHT_PRESETS),
-                nearestPresetIndex(SystemUiBarsConfig.BOTTOM_HEIGHT_PRESETS,
-                        SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP)),
-                index -> {
-                    prefs.edit().putInt(SystemUiBarsConfig.BOTTOM_HEIGHT_DP,
-                            SystemUiBarsConfig.BOTTOM_HEIGHT_PRESETS[index]).apply();
-                    notify.run();
-                    refreshInsetControls.run();
-                });
+                "Выберите элементы нижней панели. По умолчанию показана одна зона температуры (водитель).");
         toggle(bottomCard, "Назад", SystemUiBarsConfig.BOTTOM_BACK, true, notify);
         toggle(bottomCard, "Домой", SystemUiBarsConfig.BOTTOM_HOME, true, notify);
         toggle(bottomCard, "Недавние", SystemUiBarsConfig.BOTTOM_RECENTS, true, notify);
