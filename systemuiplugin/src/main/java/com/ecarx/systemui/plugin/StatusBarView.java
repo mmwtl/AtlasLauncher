@@ -1,6 +1,9 @@
 package com.ecarx.systemui.plugin;
 
 import android.Manifest;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
@@ -11,7 +14,10 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.database.ContentObserver;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.location.GnssStatus;
@@ -37,6 +43,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -57,6 +64,7 @@ final class StatusBarView extends LinearLayout {
     private static final String ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION";
     private static final String ACTION_STREAM_MUTE_CHANGED = "android.media.STREAM_MUTE_CHANGED_ACTION";
     private static final long TICK_INTERVAL_MS = 15_000L;
+    private static final long VOLUME_BAR_HOLD_MS = 2_600L;
 
     private final Context safeContext;
     private final Runnable onDiagnosticsRequest;
@@ -92,6 +100,7 @@ final class StatusBarView extends LinearLayout {
     private final ImageView volumeIconView;
     private final BarIcons.IconDrawable volumeIcon;
     private final BarIcons.IconDrawable volumeMuteIcon;
+    private final VolumeBarView volumeBarView;
     private final TextView volumeTextView;
 
     private final BarIcons.IconDrawable gpsIcon;
@@ -126,6 +135,14 @@ final class StatusBarView extends LinearLayout {
     private boolean internetProbeInFlight;
     private boolean launcherHomeVisible;
     private WindowState lastWindowState = new WindowState(0, 0, "", "", 0);
+    private boolean hasLastVolume;
+    private int lastVolumeLevel = -1;
+    private boolean lastVolumeMuted;
+    private boolean volumeBarExpanded;
+    private float currentBarScale = 1.0f;
+    private ValueAnimator volumeBarAnimator;
+
+    private final Runnable collapseVolumeBarTask = this::collapseVolumeBar;
 
     private final Runnable gpsFixTimeout = this::refreshGps;
 
@@ -192,7 +209,7 @@ final class StatusBarView extends LinearLayout {
     private final ContentObserver volumeObserver = new ContentObserver(handler) {
         @Override
         public void onChange(boolean selfChange) {
-            refreshVolume();
+            refreshVolume(true);
         }
     };
 
@@ -212,9 +229,14 @@ final class StatusBarView extends LinearLayout {
         @Override
         public void onReceive(Context context, Intent intent) {
             try {
-                if (intent != null && BarConfig.ACTION_HOME_VISIBILITY_CHANGED.equals(intent.getAction())) {
+                String action = intent != null ? intent.getAction() : null;
+                if (BarConfig.ACTION_HOME_VISIBILITY_CHANGED.equals(action)) {
                     launcherHomeVisible = intent.getBooleanExtra(BarConfig.EXTRA_ON_HOME, false);
                     applyClockDateVisibility();
+                    return;
+                }
+                if (ACTION_VOLUME_CHANGED.equals(action) || ACTION_STREAM_MUTE_CHANGED.equals(action)) {
+                    refreshVolume(true);
                     return;
                 }
                 refreshAll();
@@ -344,12 +366,14 @@ final class StatusBarView extends LinearLayout {
         volumePill.setPadding(dp(14), dp(7), dp(16), dp(7));
         volumePill.setBackground(volumePillBg);
         volumePill.setOnClickListener(v -> {
+            expandVolumeBar();
             SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_SAME);
-            handler.postDelayed(this::refreshVolume, 150);
+            handler.postDelayed(() -> refreshVolume(true), 150);
         });
         volumePill.setOnLongClickListener(v -> {
+            expandVolumeBar();
             SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_TOGGLE_MUTE);
-            handler.postDelayed(this::refreshVolume, 150);
+            handler.postDelayed(() -> refreshVolume(true), 150);
             return true;
         });
 
@@ -358,6 +382,13 @@ final class StatusBarView extends LinearLayout {
         volumeIconView = new ImageView(context);
         volumeIconView.setImageDrawable(volumeIcon);
         volumePill.addView(volumeIconView, new LayoutParams(dp(38), dp(38)));
+
+        volumeBarView = new VolumeBarView(context);
+        volumeBarView.setVisibility(View.GONE);
+        volumeBarView.setAlpha(0f);
+        LayoutParams volBarLp = new LayoutParams(0, dp(12));
+        volBarLp.leftMargin = 0;
+        volumePill.addView(volumeBarView, volBarLp);
 
         volumeTextView = new TextView(context);
         volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
@@ -503,6 +534,7 @@ final class StatusBarView extends LinearLayout {
 
     private void applyHeightScale(int heightDp) {
         float scale = Math.max(0.78f, Math.min(1.25f, heightDp / (float) BarConfig.DEFAULT_TOP_HEIGHT_DP));
+        currentBarScale = scale;
         int padV = dp(Math.max(2, Math.round(4 * scale)));
         setPadding(dp(28), padV, dp(24), padV);
 
@@ -563,7 +595,7 @@ final class StatusBarView extends LinearLayout {
     private void applyElementVisibility() {
         applyElementOrder();
         applyClockDateVisibility();
-        volumePill.setVisibility(config.topVolume ? View.VISIBLE : View.GONE);
+        volumePill.setVisibility((config.topVolume || volumeBarExpanded) ? View.VISIBLE : View.GONE);
         applyMediaSnapshot(mediaTracker.snapshot());
         refreshProjectionIcons();
         gpsView.setVisibility(config.topGps ? View.VISIBLE : View.GONE);
@@ -681,9 +713,15 @@ final class StatusBarView extends LinearLayout {
         mediaNextIcon.setIconColor(primary);
 
         volumePillBg.setColor(pillFill);
+        updateVolumePillStroke();
         volumeTextView.setTextColor(primary);
         volumeIcon.setIconColor(primary);
         volumeMuteIcon.setIconColor(primary);
+        volumeBarView.setColors(
+                light ? 0x26000000 : 0x33FFFFFF,
+                light ? 0xFF0284C7 : 0xFF38BDF8,
+                light ? 0x55566070 : 0x5594A3B8
+        );
 
         gpsIcon.setIconColor(primary);
         hotspotIcon.setIconColor(primary);
@@ -724,6 +762,11 @@ final class StatusBarView extends LinearLayout {
     protected void onDetachedFromWindow() {
         attachedToWindow = false;
         handler.removeCallbacks(periodicRefresh);
+        handler.removeCallbacks(collapseVolumeBarTask);
+        if (volumeBarAnimator != null) {
+            volumeBarAnimator.cancel();
+            volumeBarAnimator = null;
+        }
         popupController.dismiss();
         mediaTracker.stop();
         projectionController.stop();
@@ -977,6 +1020,10 @@ final class StatusBarView extends LinearLayout {
     }
 
     void refreshVolume() {
+        refreshVolume(false);
+    }
+
+    void refreshVolume(boolean interactive) {
         try {
             SystemActions.VolumeState vol = SystemActions.readVolume(safeContext);
             if (vol.muted) {
@@ -986,8 +1033,161 @@ final class StatusBarView extends LinearLayout {
                 volumeIconView.setImageDrawable(volumeIcon);
             }
             volumeTextView.setText(vol.label());
+            float fraction = vol.muted ? 0f : Math.max(0f, Math.min(1f, vol.level / (float) Math.max(1, vol.max)));
+            volumeBarView.setFraction(fraction, vol.muted);
+
+            boolean changed = hasLastVolume && (vol.level != lastVolumeLevel || vol.muted != lastVolumeMuted);
+            lastVolumeLevel = vol.level;
+            lastVolumeMuted = vol.muted;
+            hasLastVolume = true;
+            if (interactive && changed) {
+                expandVolumeBar();
+            }
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "refreshVolume failed", t);
+        }
+    }
+
+    private void expandVolumeBar() {
+        handler.removeCallbacks(collapseVolumeBarTask);
+        handler.postDelayed(collapseVolumeBarTask, VOLUME_BAR_HOLD_MS);
+
+        int targetWidth = dp(Math.max(140, Math.round(200 * currentBarScale)));
+        int targetHeight = dp(Math.max(10, Math.round(12 * currentBarScale)));
+        int targetMargin = dp(Math.max(8, Math.round(12 * currentBarScale)));
+
+        volumePill.setVisibility(View.VISIBLE);
+        volumeBarView.setVisibility(View.VISIBLE);
+        if (volumeBarExpanded && volumeBarAnimator == null) {
+            LayoutParams lp = (LayoutParams) volumeBarView.getLayoutParams();
+            if (lp != null && lp.width == targetWidth && lp.height == targetHeight) {
+                return;
+            }
+        }
+        volumeBarExpanded = true;
+        updateVolumePillStroke();
+        animateVolumeBar(targetWidth, targetHeight, targetMargin, 1f, 180L, false);
+    }
+
+    private void collapseVolumeBar() {
+        handler.removeCallbacks(collapseVolumeBarTask);
+        if (!volumeBarExpanded && volumeBarView.getVisibility() == View.GONE) return;
+        volumeBarExpanded = false;
+        updateVolumePillStroke();
+        int h = dp(Math.max(10, Math.round(12 * currentBarScale)));
+        animateVolumeBar(0, h, 0, 0f, 220L, true);
+    }
+
+    private void animateVolumeBar(int endWidth, int heightPx, int endMargin, float endAlpha,
+                                  long durationMs, boolean hideOnEnd) {
+        if (volumeBarAnimator != null) {
+            volumeBarAnimator.cancel();
+            volumeBarAnimator = null;
+        }
+        LayoutParams lp = (LayoutParams) volumeBarView.getLayoutParams();
+        if (lp == null) return;
+        int startWidth = lp.width;
+        int startMargin = lp.leftMargin;
+        float startAlpha = volumeBarView.getAlpha();
+        lp.height = heightPx;
+
+        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(durationMs);
+        anim.setInterpolator(new DecelerateInterpolator());
+        anim.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            LayoutParams cur = (LayoutParams) volumeBarView.getLayoutParams();
+            if (cur != null) {
+                cur.width = Math.round(startWidth + (endWidth - startWidth) * t);
+                cur.leftMargin = Math.round(startMargin + (endMargin - startMargin) * t);
+                cur.height = heightPx;
+                volumeBarView.setLayoutParams(cur);
+            }
+            volumeBarView.setAlpha(startAlpha + (endAlpha - startAlpha) * t);
+        });
+        anim.addListener(new AnimatorListenerAdapter() {
+            private boolean cancelled;
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                cancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (volumeBarAnimator == animation) {
+                    volumeBarAnimator = null;
+                }
+                if (cancelled) return;
+                if (hideOnEnd) {
+                    volumeBarView.setVisibility(View.GONE);
+                    if (!config.topVolume) {
+                        volumePill.setVisibility(View.GONE);
+                    }
+                }
+            }
+        });
+        volumeBarAnimator = anim;
+        anim.start();
+    }
+
+    private void updateVolumePillStroke() {
+        if (volumeBarExpanded) {
+            int strokeColor = lightStyle ? 0x660284C7 : 0x7738BDF8;
+            volumePillBg.setStroke(Math.max(1, dp(1)), strokeColor);
+        } else {
+            volumePillBg.setStroke(0, Color.TRANSPARENT);
+        }
+    }
+
+    private static final class VolumeBarView extends View {
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private float fraction = 0f;
+        private boolean muted = false;
+        private int activeFillColor = 0xFF38BDF8;
+        private int mutedFillColor = 0x5594A3B8;
+
+        VolumeBarView(Context context) {
+            super(context);
+            trackPaint.setStyle(Paint.Style.FILL);
+            trackPaint.setColor(0x33FFFFFF);
+            fillPaint.setStyle(Paint.Style.FILL);
+            fillPaint.setColor(activeFillColor);
+        }
+
+        void setColors(int trackColor, int activeColor, int mutedColor) {
+            trackPaint.setColor(trackColor);
+            this.activeFillColor = activeColor;
+            this.mutedFillColor = mutedColor;
+            fillPaint.setColor(muted ? mutedFillColor : activeFillColor);
+            invalidate();
+        }
+
+        void setFraction(float newFraction, boolean isMuted) {
+            float clamped = Math.max(0f, Math.min(1f, newFraction));
+            if (this.fraction != clamped || this.muted != isMuted) {
+                this.fraction = clamped;
+                this.muted = isMuted;
+                fillPaint.setColor(muted ? mutedFillColor : activeFillColor);
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float r = h / 2f;
+            rect.set(0f, 0f, w, h);
+            canvas.drawRoundRect(rect, r, r, trackPaint);
+            if (fraction > 0f) {
+                float fillW = Math.max(h, w * fraction);
+                rect.set(0f, 0f, Math.min(w, fillW), h);
+                canvas.drawRoundRect(rect, r, r, fillPaint);
+            }
         }
     }
 
