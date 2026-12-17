@@ -386,9 +386,11 @@ final class ConnectivityPopupController {
         // Hotspot row
         ConnectivityHelper.HotspotState hsState = ConnectivityHelper.readHotspotState(safeContext);
         String hsSsid = hsState.isOn() ? ConnectivityHelper.readHotspotSsid(safeContext) : "";
+        boolean hs5Ghz = ConnectivityHelper.isHotspotBand5Ghz(safeContext);
+        String bandLabel = hs5Ghz ? "5 ГГц" : "2.4 ГГц";
         String hsSub = hsState.isOn() && !hsSsid.isEmpty()
-                ? ("Включена • " + hsSsid)
-                : hsState.label();
+                ? ("Включена • " + hsSsid + " • " + bandLabel)
+                : (hsState.label() + " • " + bandLabel);
         LinearLayout hsRow = makeToggleRow("Точка доступа", hsSub,
                 hsState.isOn() ? okColor() : mutedTextColor(),
                 hsState.isOn(), hsState.isBusy(), () -> {
@@ -397,6 +399,7 @@ final class ConnectivityPopupController {
                     scheduleRefresh();
                 });
         addWithTopMargin(parent, hsRow, dp(14));
+        addWithTopMargin(parent, makeHotspotBandRow(hs5Ghz, hsState.isOn(), hsState.isBusy()), dp(10));
 
         // Networks section header + Refresh button
         LinearLayout secHeader = new LinearLayout(safeContext);
@@ -485,7 +488,7 @@ final class ConnectivityPopupController {
         texts.addView(name);
 
         TextView sub = new TextView(safeContext);
-        String desc = item.connected ? "Подключено"
+        String desc = item.connected ? "Подключено • нажать для отключения"
                 : item.saved ? "Сохранённая • нажать для подключения"
                 : !item.secured ? "Открытая сеть"
                 : "Защищена • открыть настройки";
@@ -500,7 +503,13 @@ final class ConnectivityPopupController {
         row.addView(texts, txtLp);
 
         row.setOnClickListener(v -> {
-            if (item.connected) return;
+            if (item.connected) {
+                boolean ok = ConnectivityHelper.disconnectWifiNetwork(safeContext, item.networkId);
+                SystemActions.toast(safeContext, ok ? ("Отключение от " + item.ssid + "…")
+                        : "Не удалось отключиться от " + item.ssid);
+                scheduleRefresh();
+                return;
+            }
             if (item.saved && item.networkId >= 0) {
                 boolean ok = ConnectivityHelper.connectSavedNetwork(safeContext, item.networkId);
                 SystemActions.toast(safeContext, ok ? ("Подключение к " + item.ssid + "…")
@@ -517,6 +526,69 @@ final class ConnectivityPopupController {
             }
         });
         return row;
+    }
+
+    private View makeHotspotBandRow(boolean is5Ghz, boolean hotspotOn, boolean busy) {
+        LinearLayout row = new LinearLayout(safeContext);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(20), dp(12), dp(14), dp(12));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(tileBgColor());
+        bg.setCornerRadius(dp(18));
+        row.setBackground(bg);
+
+        TextView label = new TextView(safeContext);
+        label.setText("Частота ТД");
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        label.setTextColor(mutedTextColor());
+        row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView b24 = makeBandChip("2.4 ГГц", !is5Ghz, !busy, () -> {
+            if (!is5Ghz) return;
+            boolean ok = ConnectivityHelper.setHotspotBand5Ghz(safeContext, false, hotspotOn,
+                    () -> SystemActions.toast(safeContext, "Не удалось перезапустить ТД"));
+            if (!ok) SystemActions.toast(safeContext, "Не удалось сменить частоту ТД");
+            scheduleRefresh();
+        });
+        TextView b5 = makeBandChip("5 ГГц", is5Ghz, !busy, () -> {
+            if (is5Ghz) return;
+            boolean ok = ConnectivityHelper.setHotspotBand5Ghz(safeContext, true, hotspotOn,
+                    () -> SystemActions.toast(safeContext, "Не удалось перезапустить ТД"));
+            if (!ok) SystemActions.toast(safeContext, "Не удалось сменить частоту ТД");
+            scheduleRefresh();
+        });
+
+        row.addView(b24, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams b5Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        b5Lp.leftMargin = dp(8);
+        row.addView(b5, b5Lp);
+        return row;
+    }
+
+    private TextView makeBandChip(String text, boolean selected, boolean enabled, Runnable onClick) {
+        TextView chip = new TextView(safeContext);
+        chip.setText(text);
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        chip.setGravity(Gravity.CENTER);
+        chip.setPadding(dp(20), dp(10), dp(20), dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(14));
+        if (selected) {
+            bg.setColor(accentColor());
+            chip.setTextColor(Color.WHITE);
+        } else {
+            bg.setColor(lightStyle ? 0x22000000 : 0x26FFFFFF);
+            chip.setTextColor(primaryTextColor());
+        }
+        chip.setBackground(bg);
+        if (enabled && onClick != null) {
+            chip.setOnClickListener(v -> onClick.run());
+        }
+        return chip;
     }
 
     // ---- Bluetooth Tab ----

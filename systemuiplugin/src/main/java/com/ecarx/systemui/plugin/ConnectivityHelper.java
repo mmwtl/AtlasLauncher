@@ -430,6 +430,25 @@ final class ConnectivityHelper {
     }
 
     @SuppressWarnings("deprecation")
+    static boolean disconnectWifiNetwork(Context context, int networkId) {
+        try {
+            WifiManager wifi = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wifi == null) return false;
+            boolean ok = false;
+            if (networkId >= 0) {
+                ok = wifi.disableNetwork(networkId);
+            }
+            if (wifi.disconnect()) {
+                ok = true;
+            }
+            return ok;
+        } catch (Throwable t) {
+            Log.e(SystemActions.TAG, "disconnectWifiNetwork failed", t);
+            return false;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
     static boolean connectSavedNetwork(Context context, int networkId) {
         if (networkId < 0) return false;
         try {
@@ -528,6 +547,80 @@ final class ConnectivityHelper {
         } catch (Throwable ignored) {
         }
         return "";
+    }
+
+    /** Returns true if SoftAP is configured for 5 GHz, false for 2.4 GHz. */
+    static boolean isHotspotBand5Ghz(Context context) {
+        try {
+            WifiManager wifi = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wifi == null) return false;
+            try {
+                Object softAp = WifiManager.class.getMethod("getSoftApConfiguration").invoke(wifi);
+                if (softAp != null) {
+                    Object band = softAp.getClass().getMethod("getBand").invoke(softAp);
+                    if (band instanceof Integer) {
+                        int b = (Integer) band;
+                        // SoftApConfiguration.BAND_5GHZ = 2 (1 << 1), BAND_2GHZ = 1 (1 << 0)
+                        return (b & 2) != 0 && (b & 1) == 0;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                Object cfg = WifiManager.class.getMethod("getWifiApConfiguration").invoke(wifi);
+                if (cfg != null) {
+                    int apBand = cfg.getClass().getField("apBand").getInt(cfg);
+                    return apBand == 1;
+                }
+            } catch (Throwable ignored) {
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /** Sets SoftAP band (2.4 GHz or 5 GHz). Restarts tethering if hotspot is currently on. */
+    static boolean setHotspotBand5Ghz(Context context, boolean use5Ghz, boolean restartIfOn, Runnable onRestartFailure) {
+        boolean updated = false;
+        try {
+            WifiManager wifi = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wifi == null) return false;
+            try {
+                Object softAp = WifiManager.class.getMethod("getSoftApConfiguration").invoke(wifi);
+                if (softAp != null) {
+                    Class<?> cfgClass = Class.forName("android.net.wifi.SoftApConfiguration");
+                    Class<?> builderClass = Class.forName("android.net.wifi.SoftApConfiguration$Builder");
+                    Object builder = builderClass.getConstructor(cfgClass).newInstance(softAp);
+                    // SoftApConfiguration.BAND_2GHZ = 1, BAND_5GHZ = 2
+                    builderClass.getMethod("setBand", int.class).invoke(builder, use5Ghz ? 2 : 1);
+                    Object nextCfg = builderClass.getMethod("build").invoke(builder);
+                    Object res = WifiManager.class.getMethod("setSoftApConfiguration", cfgClass).invoke(wifi, nextCfg);
+                    updated = !(res instanceof Boolean) || (Boolean) res;
+                }
+            } catch (Throwable t) {
+                Log.e(SystemActions.TAG, "setSoftApConfiguration band failed", t);
+            }
+            if (!updated) {
+                try {
+                    Object cfg = WifiManager.class.getMethod("getWifiApConfiguration").invoke(wifi);
+                    if (cfg != null) {
+                        cfg.getClass().getField("apBand").setInt(cfg, use5Ghz ? 1 : 0);
+                        Object res = WifiManager.class.getMethod("setWifiApConfiguration", WifiConfiguration.class)
+                                .invoke(wifi, cfg);
+                        updated = !(res instanceof Boolean) || (Boolean) res;
+                    }
+                } catch (Throwable t) {
+                    Log.e(SystemActions.TAG, "setWifiApConfiguration apBand failed", t);
+                }
+            }
+            if (updated && restartIfOn) {
+                setHotspotEnabled(context, false, null);
+                MAIN.postDelayed(() -> setHotspotEnabled(context, true, onRestartFailure), 800L);
+            }
+        } catch (Throwable t) {
+            Log.e(SystemActions.TAG, "setHotspotBand5Ghz failed", t);
+        }
+        return updated;
     }
 
     @SuppressLint("WrongConstant")
