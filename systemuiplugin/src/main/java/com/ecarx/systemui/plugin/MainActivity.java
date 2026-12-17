@@ -7,13 +7,18 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.database.ContentObserver;
+import android.graphics.PixelFormat;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
+import android.provider.Settings;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 
 /**
  * Entry point loaded by OneOS {@code com.geely.GeelySystemUiBar} inside {@code com.android.systemui}
@@ -23,12 +28,104 @@ import android.view.View;
 public class MainActivity extends Activity {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static StatusBarView statusBarView;
+    private static View previewStatusOverlay;
     private static NavBarController navBarController;
     private static WindowState lastWindowState = new WindowState(0, 0, "", "", 0);
     private static BarConfig lastConfig = BarConfig.DEFAULT;
     private static Context observedHostCtx;
     private static ContentObserver configObserver;
     private static BroadcastReceiver configReceiver;
+
+    /**
+     * Standalone emulator preview entry point (declared only in debug manifest). Attaches the real
+     * {@link StatusBarView} and {@link NavBarController} via {@code TYPE_APPLICATION_OVERLAY} so
+     * bar layout and AtlasLauncher settings can be tested live off the head unit.
+     * Pass {@code --ez stop true} to remove the preview overlays.
+     */
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        Context appCtx = getApplicationContext();
+        if (getIntent() != null && getIntent().getBooleanExtra("stop", false)) {
+            detachPreviewOverlays(appCtx);
+            SystemActions.toast(appCtx, "Предпросмотр баров остановлен");
+            finish();
+            return;
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            SystemActions.toast(appCtx, "Выдайте разрешение «Поверх других окон»");
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Throwable ignored) {
+            }
+            finish();
+            return;
+        }
+        startPreviewOverlays(appCtx);
+        finish();
+    }
+
+    private static void startPreviewOverlays(Context appCtx) {
+        detachPreviewOverlays(appCtx);
+        lastConfig = BarConfig.load(appCtx);
+        registerConfigListeners(appCtx);
+
+        NavBarController controller = new NavBarController(appCtx);
+        controller.enableDemoHvac();
+        controller.applyConfig(lastConfig);
+        navBarController = controller;
+        controller.attachOrRecreate();
+        controller.applyWindowState(lastWindowState);
+
+        StatusBarView bar = new StatusBarView(appCtx, () -> runOnMain(() -> {
+            NavBarController current = navBarController;
+            if (current != null) current.showDiagnostics();
+        }));
+        bar.applyConfig(lastConfig);
+        bar.applyWindowState(lastWindowState);
+        statusBarView = bar;
+
+        WindowManager wm = (WindowManager) appCtx.getSystemService(Context.WINDOW_SERVICE);
+        if (wm != null) {
+            int heightPx = Math.round(96 * appCtx.getResources().getDisplayMetrics().density);
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    heightPx,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT
+            );
+            lp.gravity = Gravity.TOP;
+            lp.setTitle("AtlasStatusBarPreview");
+            try {
+                wm.addView(bar, lp);
+                previewStatusOverlay = bar;
+            } catch (Throwable t) {
+                Log.e(SystemActions.TAG, "Preview status bar attach failed", t);
+            }
+        }
+    }
+
+    private static void detachPreviewOverlays(Context appCtx) {
+        if (navBarController != null) {
+            navBarController.detachAll();
+            navBarController = null;
+        }
+        View oldTop = previewStatusOverlay;
+        previewStatusOverlay = null;
+        statusBarView = null;
+        if (oldTop != null) {
+            try {
+                WindowManager wm = (WindowManager) appCtx.getSystemService(Context.WINDOW_SERVICE);
+                if (wm != null) wm.removeViewImmediate(oldTop);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
 
     public static View createSystemUIWidget(Context context, Bundle bundle) {
         try {

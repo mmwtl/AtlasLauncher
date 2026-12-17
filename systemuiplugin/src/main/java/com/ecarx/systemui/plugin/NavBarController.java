@@ -155,6 +155,11 @@ final class NavBarController {
         return base;
     }
 
+    void enableDemoHvac() {
+        preferTypeNavBar = false;
+        hvacControl.enableDemoFallback();
+    }
+
     /** Creates or recreates the WindowManager-attached bottom navigation bar. */
     void attachOrRecreate() {
         detachNavBar();
@@ -371,8 +376,12 @@ final class NavBarController {
                 PixelFormat.TRANSLUCENT
         );
         lp.gravity = Gravity.BOTTOM;
-        lp.token = new Binder();
-        lp.packageName = "com.android.systemui";
+        if (windowType == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) {
+            lp.packageName = safeContext.getPackageName();
+        } else {
+            lp.token = new Binder();
+            lp.packageName = "com.android.systemui";
+        }
         lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED;
         lp.setTitle(windowType == TYPE_NAVIGATION_BAR ? "AtlasNavBar" : "geely_dock");
         return lp;
@@ -858,8 +867,12 @@ final class NavBarController {
                         PixelFormat.TRANSLUCENT
                 );
                 lp.gravity = Gravity.CENTER;
-                lp.token = new Binder();
-                lp.packageName = "com.android.systemui";
+                if (type == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) {
+                    lp.packageName = safeContext.getPackageName();
+                } else {
+                    lp.token = new Binder();
+                    lp.packageName = "com.android.systemui";
+                }
                 lp.setTitle("AtlasSystemUIDiag");
                 windowManager.addView(card, lp);
                 diagOverlayView = card;

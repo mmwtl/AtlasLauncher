@@ -43,6 +43,7 @@ final class HvacControl {
     private volatile float passengerTemp = Float.NaN;
     private volatile boolean apiChecked;
     private volatile boolean apiAvailable;
+    private volatile boolean demoFallback;
 
     // Accessed only on worker thread
     private Method createMethod;
@@ -70,9 +71,23 @@ final class HvacControl {
         return passengerTemp;
     }
 
+    void enableDemoFallback() {
+        this.demoFallback = true;
+        if (!isValidTemp(driverTemp)) driverTemp = 22.0f;
+        if (!isValidTemp(passengerTemp)) passengerTemp = 21.5f;
+        notifyListener();
+    }
+
     void refreshAsync() {
         worker.execute(() -> {
-            if (!ensureConnected()) return;
+            if (!ensureConnected()) {
+                if (demoFallback) {
+                    if (!isValidTemp(driverTemp)) driverTemp = 22.0f;
+                    if (!isValidTemp(passengerTemp)) passengerTemp = 21.5f;
+                    notifyListener();
+                }
+                return;
+            }
             float d = readTempLocked(AREA_DRIVER);
             float p = readTempLocked(AREA_PASSENGER);
             boolean changed = false;
@@ -99,7 +114,15 @@ final class HvacControl {
             notifyListener();
         }
         worker.execute(() -> {
-            if (!ensureConnected()) return;
+            if (!ensureConnected()) {
+                if (demoFallback && !isValidTemp(current)) {
+                    float init = clampTemp((area == AREA_PASSENGER ? 21.5f : 22.0f) + delta);
+                    if (area == AREA_PASSENGER) passengerTemp = init;
+                    else driverTemp = init;
+                    notifyListener();
+                }
+                return;
+            }
             float base = (area == AREA_PASSENGER) ? passengerTemp : driverTemp;
             if (!isValidTemp(base)) {
                 float read = readTempLocked(area);

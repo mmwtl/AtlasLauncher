@@ -88,9 +88,12 @@ final class SystemUiBarsConfig {
         Context app = context.getApplicationContext();
         Uri uri = Uri.parse(BARS_URI_STRING);
         app.getContentResolver().notifyChange(uri, null);
-        Intent intent = new Intent(ACTION_CONFIG_CHANGED)
-                .setPackage("com.android.systemui")
-                .putExtras(toBundle(app));
-        app.sendBroadcast(intent);
+        Bundle extras = toBundle(app);
+        for (String targetPkg : new String[]{"com.android.systemui", "com.ecarx.systemui.plugin"}) {
+            Intent intent = new Intent(ACTION_CONFIG_CHANGED)
+                    .setPackage(targetPkg)
+                    .putExtras(extras);
+            app.sendBroadcast(intent);
+        }
     }
 }
