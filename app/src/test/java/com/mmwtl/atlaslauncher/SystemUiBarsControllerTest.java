@@ -170,6 +170,10 @@ public class SystemUiBarsControllerTest {
         assertEquals("phone", SystemUiBarsConfig.defaultShortcutIcon(SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM2_ICON));
         assertEquals("camera", SystemUiBarsConfig.defaultShortcutIcon(SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM3_ICON));
         assertEquals("radio", BarShortcutIcons.normalize("radio", "star"));
+        assertEquals("radar", BarShortcutIcons.normalize("radar", "star"));
+        assertEquals("moon", BarShortcutIcons.normalize("moon", "star"));
+        assertEquals("fuel", BarShortcutIcons.normalize("fuel", "star"));
+        assertEquals(24, BarShortcutIcons.OPTIONS.length);
         assertEquals("phone", BarShortcutIcons.normalize("nonexistent", "phone"));
         assertEquals("camera", BarShortcutIcons.normalize("", "camera"));
     }

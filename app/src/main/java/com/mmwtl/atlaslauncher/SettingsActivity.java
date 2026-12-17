@@ -2631,12 +2631,14 @@ public final class SettingsActivity extends ScaledActivity {
 
     private void chooseBarShortcutIcon(String title, String iconKey, Runnable notify) {
         String current = SystemUiBarsConfig.getShortcutIcon(prefs, iconKey);
+        ScrollView scroller = new ScrollView(this);
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(dp(16), dp(12), dp(16), dp(12));
+        scroller.addView(container);
 
         AlertDialog[] dialogRef = new AlertDialog[1];
-        int cols = 3;
+        int cols = 4;
         BarShortcutIcons.Option[] options = BarShortcutIcons.OPTIONS;
         for (int rowStart = 0; rowStart < options.length; rowStart += cols) {
             LinearLayout row = new LinearLayout(this);
@@ -2650,10 +2652,8 @@ public final class SettingsActivity extends ScaledActivity {
                 BarShortcutIcons.Option opt = options[idx];
                 boolean selected = opt.id.equals(current);
 
-                LinearLayout cell = new LinearLayout(this);
-                cell.setOrientation(LinearLayout.VERTICAL);
-                cell.setGravity(Gravity.CENTER);
-                cell.setPadding(dp(8), dp(12), dp(8), dp(10));
+                FrameLayout cell = new FrameLayout(this);
+                cell.setContentDescription(opt.label);
                 GradientDrawable bg = new GradientDrawable();
                 bg.setColor(selected ? Ui.SURFACE_RAISED : Ui.SURFACE);
                 bg.setCornerRadius(dp(12));
@@ -2662,15 +2662,7 @@ public final class SettingsActivity extends ScaledActivity {
 
                 ImageView icon = new ImageView(this);
                 icon.setImageDrawable(BarShortcutIcons.preview(opt.id, selected ? Ui.ACCENT : Ui.TEXT));
-                cell.addView(icon, new LinearLayout.LayoutParams(dp(34), dp(34)));
-
-                TextView label = Ui.text(this, opt.label, 13, selected ? Ui.ACCENT : Ui.TEXT);
-                label.setGravity(Gravity.CENTER);
-                label.setSingleLine(true);
-                LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lblLp.topMargin = dp(6);
-                cell.addView(label, lblLp);
+                cell.addView(icon, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
 
                 cell.setOnClickListener(v -> {
                     prefs.edit().putString(iconKey, opt.id).apply();
@@ -2679,7 +2671,7 @@ public final class SettingsActivity extends ScaledActivity {
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                 });
 
-                LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(0, dp(64), 1f);
                 int m = dp(4);
                 cellLp.setMargins(m, m, m, m);
                 row.addView(cell, cellLp);
@@ -2690,7 +2682,7 @@ public final class SettingsActivity extends ScaledActivity {
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(title)
-                .setView(container)
+                .setView(scroller)
                 .setNegativeButton("Отмена", null)
                 .create();
         dialogRef[0] = dialog;
