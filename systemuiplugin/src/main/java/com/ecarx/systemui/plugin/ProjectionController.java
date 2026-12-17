@@ -734,6 +734,7 @@ final class ProjectionController {
             try {
                 Intent broadcast = new Intent(action);
                 broadcast.setComponent(new ComponentName(pkg, receiverClass));
+                broadcast.addFlags(Intent.FLAG_RECEIVER_FOREGROUND | Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
                 if (deviceItem != null && OHU_ACTION_CONNECT.equals(action)) {
                     if (deviceItem.address != null && !deviceItem.address.isEmpty()) {
                         broadcast.putExtra("mac", deviceItem.address);
