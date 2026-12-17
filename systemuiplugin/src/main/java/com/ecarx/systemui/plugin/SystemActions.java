@@ -43,6 +43,8 @@ final class SystemActions {
     static final String HVAC_MAIN_ACTIVITY = "com.geely.hvac.activity.GlyMainActivity";
     static final String CAR_SETTINGS_PACKAGE = "com.geely.settings";
     static final String CAR_SETTINGS_ACTIVITY = "com.geely.settings.GlySettingsActivity";
+    static final String RECENTS_PACKAGE = "com.geely.recents";
+    static final String RECENTS_ACTIVITY = "com.geely.recents.RecentsCsdActivity";
     static final String APP_PREFIX = "app:";
     static final String ACTIVITY_PREFIX = "activity:";
     static final String SHORTCUT_PREFIX = "shortcut:";
@@ -136,7 +138,22 @@ final class SystemActions {
         }
     }
 
-    static void toggleRecents() {
+    static void toggleRecents(Context context, WindowState currentWindow) {
+        if (currentWindow != null && RECENTS_PACKAGE.equals(currentWindow.packageName)) {
+            pressBack();
+            return;
+        }
+        if (context != null) {
+            try {
+                Intent recents = new Intent(Intent.ACTION_MAIN)
+                        .setComponent(new ComponentName(RECENTS_PACKAGE, RECENTS_ACTIVITY))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(recents, defaultDisplayOptions());
+                return;
+            } catch (Throwable t) {
+                Log.d(TAG, "OEM RecentsCsdActivity unavailable, falling back to system recents: " + t.getMessage());
+            }
+        }
         if (invokeStatusBarToggleRecents()) return;
         injectKey(KeyEvent.KEYCODE_APP_SWITCH);
     }
