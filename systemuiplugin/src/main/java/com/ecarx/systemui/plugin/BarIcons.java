@@ -142,20 +142,32 @@ final class BarIcons {
                     break;
 
                 case CAR_SETTINGS:
-                    // Clean front-view car silhouette (matches OneOS dock car settings button)
-                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.9f * u));
+                    // Sleek modern crossover side-profile silhouette (clean continuous curves + wheels)
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));
                     path.reset();
-                    path.moveTo(5.2f * u, 11.2f * u);
-                    path.lineTo(7.2f * u, 6.2f * u);
-                    path.lineTo(16.8f * u, 6.2f * u);
-                    path.lineTo(18.8f * u, 11.2f * u);
+                    // Front bumper -> hood -> windshield -> arched roof -> rear tailgate -> rear wheel
+                    path.moveTo(4.75f * u, 15.6f * u);
+                    path.lineTo(3.6f * u, 15.6f * u);
+                    path.quadTo(2.3f * u, 15.6f * u, 2.4f * u, 14.1f * u);
+                    path.lineTo(2.6f * u, 12.7f * u);
+                    path.quadTo(2.8f * u, 11.0f * u, 4.7f * u, 10.6f * u);
+                    path.lineTo(6.7f * u, 10.2f * u);
+                    path.lineTo(8.9f * u, 7.2f * u);
+                    path.quadTo(9.6f * u, 6.3f * u, 11.1f * u, 6.3f * u);
+                    path.lineTo(15.3f * u, 6.3f * u);
+                    path.quadTo(16.7f * u, 6.3f * u, 17.6f * u, 7.3f * u);
+                    path.lineTo(19.6f * u, 10.3f * u);
+                    path.quadTo(21.5f * u, 10.7f * u, 21.6f * u, 12.4f * u);
+                    path.lineTo(21.6f * u, 14.2f * u);
+                    path.quadTo(21.6f * u, 15.6f * u, 20.2f * u, 15.6f * u);
+                    path.lineTo(19.25f * u, 15.6f * u);
+                    // Lower sill between wheels
+                    path.moveTo(9.55f * u, 15.6f * u);
+                    path.lineTo(14.45f * u, 15.6f * u);
                     canvas.drawPath(path, strokePaint);
-                    rect.set(3.8f * u, 11.2f * u, 20.2f * u, 17f * u);
-                    canvas.drawRoundRect(rect, 2.2f * u, 2.2f * u, strokePaint);
-                    canvas.drawLine(6.2f * u, 17f * u, 6.2f * u, 19.2f * u, strokePaint);
-                    canvas.drawLine(17.8f * u, 17f * u, 17.8f * u, 19.2f * u, strokePaint);
-                    canvas.drawCircle(7.4f * u, 14.1f * u, 1.25f * u, fillPaint);
-                    canvas.drawCircle(16.6f * u, 14.1f * u, 1.25f * u, fillPaint);
+                    // Clean round wheels
+                    canvas.drawCircle(7.15f * u, 15.6f * u, 2.3f * u, strokePaint);
+                    canvas.drawCircle(16.85f * u, 15.6f * u, 2.3f * u, strokePaint);
                     break;
 
                 case NAV:
