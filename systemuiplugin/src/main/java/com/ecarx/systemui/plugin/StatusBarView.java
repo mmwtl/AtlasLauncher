@@ -210,7 +210,7 @@ final class StatusBarView extends LinearLayout {
 
         // Left: Clock + Date + Active App pill
         clockView = new TextView(context);
-        clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
         clockView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         clockView.setIncludeFontPadding(false);
         clockView.setSingleLine(true);
@@ -221,7 +221,7 @@ final class StatusBarView extends LinearLayout {
         addView(clockView, wrapParams());
 
         dateView = new TextView(context);
-        dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         dateView.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         dateView.setIncludeFontPadding(false);
         dateView.setSingleLine(true);
@@ -234,9 +234,9 @@ final class StatusBarView extends LinearLayout {
         addView(dateView, dateLp);
 
         appChipBg = new GradientDrawable();
-        appChipBg.setCornerRadius(dp(16));
+        appChipBg.setCornerRadius(dp(18));
         appChipView = new TextView(context);
-        appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         appChipView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         appChipView.setIncludeFontPadding(false);
         appChipView.setSingleLine(true);
@@ -257,13 +257,13 @@ final class StatusBarView extends LinearLayout {
         View spacer = new View(context);
         addView(spacer, new LayoutParams(0, 1, 1f));
 
-        // Right: Volume pill + Wi-Fi + Bluetooth + Network + Settings
+        // Right: Volume pill + GPS + Hotspot + Wi-Fi + Bluetooth + Network + Settings
         volumePillBg = new GradientDrawable();
-        volumePillBg.setCornerRadius(dp(18));
+        volumePillBg.setCornerRadius(dp(20));
         volumePill = new LinearLayout(context);
         volumePill.setOrientation(HORIZONTAL);
         volumePill.setGravity(Gravity.CENTER_VERTICAL);
-        volumePill.setPadding(dp(12), dp(6), dp(14), dp(6));
+        volumePill.setPadding(dp(14), dp(7), dp(16), dp(7));
         volumePill.setBackground(volumePillBg);
         volumePill.setOnClickListener(v -> {
             SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_SAME);
@@ -279,10 +279,10 @@ final class StatusBarView extends LinearLayout {
         volumeMuteIcon = BarIcons.of(BarIcons.Kind.VOLUME_MUTE, Color.WHITE);
         volumeIconView = new ImageView(context);
         volumeIconView.setImageDrawable(volumeIcon);
-        volumePill.addView(volumeIconView, new LayoutParams(dp(24), dp(24)));
+        volumePill.addView(volumeIconView, new LayoutParams(dp(30), dp(30)));
 
         volumeTextView = new TextView(context);
-        volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         volumeTextView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         volumeTextView.setIncludeFontPadding(false);
         volumeTextView.setSingleLine(true);
@@ -291,26 +291,26 @@ final class StatusBarView extends LinearLayout {
         volumePill.addView(volumeTextView, volTxtLp);
 
         LayoutParams volPillLp = wrapParams();
-        volPillLp.rightMargin = dp(18);
+        volPillLp.rightMargin = dp(16);
         addView(volumePill, volPillLp);
 
         gpsIcon = BarIcons.of(BarIcons.Kind.GPS, Color.WHITE);
-        gpsView = addStatusIcon(gpsIcon, dp(28), dp(12),
+        gpsView = addStatusIcon(gpsIcon, dp(38), dp(10),
                 v -> popupController.toggle(ConnectivityPopupController.Tab.GPS),
                 null);
 
         hotspotIcon = BarIcons.of(BarIcons.Kind.HOTSPOT, Color.WHITE);
-        hotspotView = addStatusIcon(hotspotIcon, dp(28), dp(12),
+        hotspotView = addStatusIcon(hotspotIcon, dp(38), dp(10),
                 v -> popupController.toggle(ConnectivityPopupController.Tab.WIFI),
                 null);
 
         wifiIcon = BarIcons.of(BarIcons.Kind.WIFI, Color.WHITE);
-        wifiView = addStatusIcon(wifiIcon, dp(28), dp(12),
+        wifiView = addStatusIcon(wifiIcon, dp(38), dp(10),
                 v -> popupController.toggle(ConnectivityPopupController.Tab.WIFI),
                 null);
 
         btIcon = BarIcons.of(BarIcons.Kind.BLUETOOTH, Color.WHITE);
-        btView = addStatusIcon(btIcon, dp(28), dp(12),
+        btView = addStatusIcon(btIcon, dp(38), dp(10),
                 v -> popupController.toggle(ConnectivityPopupController.Tab.BLUETOOTH),
                 null);
 
@@ -322,9 +322,9 @@ final class StatusBarView extends LinearLayout {
         netIcon = BarIcons.of(BarIcons.Kind.NETWORK, Color.WHITE);
         netImgView = new ImageView(context);
         netImgView.setImageDrawable(netIcon);
-        netGroup.addView(netImgView, new LayoutParams(dp(24), dp(24)));
+        netGroup.addView(netImgView, new LayoutParams(dp(30), dp(30)));
         netLabelView = new TextView(context);
-        netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         netLabelView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         netLabelView.setIncludeFontPadding(false);
         netLabelView.setSingleLine(true);
@@ -332,11 +332,11 @@ final class StatusBarView extends LinearLayout {
         netTxtLp.leftMargin = dp(6);
         netGroup.addView(netLabelView, netTxtLp);
         LayoutParams netLp = wrapParams();
-        netLp.rightMargin = dp(16);
+        netLp.rightMargin = dp(14);
         addView(netGroup, netLp);
 
         settingsIcon = BarIcons.of(BarIcons.Kind.SETTINGS, Color.WHITE);
-        settingsView = addStatusIcon(settingsIcon, dp(28), 0,
+        settingsView = addStatusIcon(settingsIcon, dp(38), 0,
                 v -> SystemActions.openSettings(safeContext, Settings.ACTION_SETTINGS),
                 v -> {
                     requestDiagnostics();
@@ -376,34 +376,34 @@ final class StatusBarView extends LinearLayout {
     }
 
     private void applyHeightScale(int heightDp) {
-        float scale = Math.max(0.72f, Math.min(1.0f, heightDp / (float) BarConfig.DEFAULT_TOP_HEIGHT_DP));
-        int padV = dp(Math.max(2, Math.round(6 * scale)));
+        float scale = Math.max(0.78f, Math.min(1.0f, heightDp / (float) BarConfig.DEFAULT_TOP_HEIGHT_DP));
+        int padV = dp(Math.max(2, Math.round(5 * scale)));
         setPadding(dp(28), padV, dp(24), padV);
 
-        clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f * scale);
-        dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * scale);
-        appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * scale);
+        clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f * scale);
+        dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f * scale);
+        appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * scale);
         int pillPadV = dp(Math.max(3, Math.round(6 * scale)));
         int chipPadH = dp(Math.max(10, Math.round(14 * scale)));
         appChipView.setPadding(chipPadH, pillPadV, chipPadH, pillPadV);
-        appChipBg.setCornerRadius(dp(Math.max(11, Math.round(16 * scale))));
+        appChipBg.setCornerRadius(dp(Math.max(12, Math.round(18 * scale))));
 
-        volumePill.setPadding(dp(Math.max(8, Math.round(12 * scale))), pillPadV,
-                dp(Math.max(10, Math.round(14 * scale))), pillPadV);
-        volumePillBg.setCornerRadius(dp(Math.max(12, Math.round(18 * scale))));
-        resizeSquare(volumeIconView, dp(Math.max(18, Math.round(24 * scale))));
-        volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * scale);
+        volumePill.setPadding(dp(Math.max(10, Math.round(14 * scale))), pillPadV,
+                dp(Math.max(12, Math.round(16 * scale))), pillPadV);
+        volumePillBg.setCornerRadius(dp(Math.max(14, Math.round(20 * scale))));
+        resizeSquare(volumeIconView, dp(Math.max(24, Math.round(30 * scale))));
+        volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * scale);
 
-        int iconSize = dp(Math.max(20, Math.round(28 * scale)));
-        int iconPad = dp(Math.max(4, Math.round(8 * scale)));
+        int iconSize = dp(Math.max(30, Math.round(38 * scale)));
+        int iconPad = dp(Math.max(4, Math.round(7 * scale)));
         resizeStatusIcon(gpsView, iconSize, iconPad);
         resizeStatusIcon(hotspotView, iconSize, iconPad);
         resizeStatusIcon(wifiView, iconSize, iconPad);
         resizeStatusIcon(btView, iconSize, iconPad);
         resizeStatusIcon(settingsView, iconSize, iconPad);
 
-        resizeSquare(netImgView, dp(Math.max(18, Math.round(24 * scale))));
-        netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * scale);
+        resizeSquare(netImgView, dp(Math.max(24, Math.round(30 * scale))));
+        netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * scale);
     }
 
     private static void resizeSquare(View view, int sizePx) {
