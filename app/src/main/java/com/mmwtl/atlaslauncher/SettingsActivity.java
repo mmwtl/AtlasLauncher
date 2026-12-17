@@ -2204,39 +2204,33 @@ public final class SettingsActivity extends ScaledActivity {
         controller.refreshStatus();
 
         LinearLayout topCard = card(content, "Верхний бар (строка состояния)",
-                "Выберите элементы, которые будут отображаться в верхней строке состояния.");
-        toggle(topCard, "Часы", SystemUiBarsConfig.TOP_CLOCK, true, notify);
-        toggle(topCard, "Дата", SystemUiBarsConfig.TOP_DATE, true, notify);
-        toggle(topCard, "Текущее приложение", SystemUiBarsConfig.TOP_APP_CHIP, true, notify);
-        toggle(topCard, "Медиаплеер", SystemUiBarsConfig.TOP_MEDIA, true, notify);
-        toggle(topCard, "Громкость", SystemUiBarsConfig.TOP_VOLUME, true, notify);
-        toggle(topCard, "GPS", SystemUiBarsConfig.TOP_GPS, true, notify);
-        toggle(topCard, "Точка доступа", SystemUiBarsConfig.TOP_HOTSPOT, true, notify);
-        toggle(topCard, "Wi-Fi", SystemUiBarsConfig.TOP_WIFI, true, notify);
-        toggle(topCard, "Bluetooth", SystemUiBarsConfig.TOP_BLUETOOTH, true, notify);
-        toggle(topCard, "Сеть (4G / LAN / Офлайн)", SystemUiBarsConfig.TOP_NETWORK, true, notify);
-        toggle(topCard, "Настройки", SystemUiBarsConfig.TOP_SETTINGS, true, notify);
+                "Включайте элементы и меняйте их порядок кнопками ↑ / ↓. "
+                        + "Элементы до «Медиаплеер» идут слева, после — справа.");
+        LinearLayout topList = column();
+        topCard.addView(topList);
+        Runnable[] rebuildTop = new Runnable[1];
+        rebuildTop[0] = () -> renderReorderableBarList(topList, SystemUiBarsConfig.TOP_ORDER,
+                SystemUiBarsConfig.DEFAULT_TOP_ORDER, true, notify, () -> rebuildTop[0].run());
+        rebuildTop[0].run();
 
         LinearLayout bottomCard = card(content, "Нижний бар (навигация и климат)",
-                "Выберите элементы нижней панели. По умолчанию показана одна зона температуры (водитель).");
-        toggle(bottomCard, "Назад", SystemUiBarsConfig.BOTTOM_BACK, true, notify);
-        toggle(bottomCard, "Домой", SystemUiBarsConfig.BOTTOM_HOME, true, notify);
-        toggle(bottomCard, "Недавние", SystemUiBarsConfig.BOTTOM_RECENTS, true, notify);
-        toggle(bottomCard, "Все приложения", SystemUiBarsConfig.BOTTOM_ALL_APPS, true, notify);
-        toggle(bottomCard, "Настройки авто", SystemUiBarsConfig.BOTTOM_CAR_SETTINGS, true, notify);
-        toggle(bottomCard, "Температура водителя", SystemUiBarsConfig.BOTTOM_TEMP_LEFT, true, notify);
-        toggle(bottomCard, "Климат", SystemUiBarsConfig.BOTTOM_CLIMATE, true, notify);
-        Button climateTargetBtn = action(bottomCard, "", null);
-        toggle(bottomCard, "Температура пассажира", SystemUiBarsConfig.BOTTOM_TEMP_RIGHT, false, notify);
-        toggle(bottomCard, "Громкость", SystemUiBarsConfig.BOTTOM_VOLUME, true, notify);
+                "Включайте элементы и меняйте их порядок кнопками ↑ / ↓. "
+                        + "По умолчанию показана одна зона температуры (водитель).");
+        LinearLayout bottomList = column();
+        bottomCard.addView(bottomList);
+        Runnable[] rebuildBottom = new Runnable[1];
+        rebuildBottom[0] = () -> renderReorderableBarList(bottomList, SystemUiBarsConfig.BOTTOM_ORDER,
+                SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER, false, notify, () -> rebuildBottom[0].run());
+        rebuildBottom[0].run();
 
-        LinearLayout shortcutsCard = card(content, "Ярлыки на нижнем баре",
-                "Добавьте быстрый запуск навигатора, музыки или своего приложения/ярлыка на нижнюю панель.");
-        Switch navSwitch = toggle(shortcutsCard, "Навигатор", SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV, false, notify);
+        LinearLayout shortcutsCard = card(content, "Ярлыки и действия нижнего бара",
+                "Назначьте приложения или ярлыки для кнопки «Климат» и слотов быстрого запуска.");
+        toggle(shortcutsCard, "Монохромные иконки ярлыков",
+                SystemUiBarsConfig.BOTTOM_SHORTCUTS_MONOCHROME, false, notify);
+        shortcutsCard.addView(hint("Если включено, на нижнем баре остаются монохромные иконки в стиле панели даже для выбранных приложений."));
+        Button climateTargetBtn = action(shortcutsCard, "", null);
         Button navTargetBtn = action(shortcutsCard, "", null);
-        Switch musicSwitch = toggle(shortcutsCard, "Музыка", SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC, false, notify);
         Button musicTargetBtn = action(shortcutsCard, "", null);
-        Switch customSwitch = toggle(shortcutsCard, "Своё приложение", SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM, false, notify);
         Button customTargetBtn = action(shortcutsCard, "", null);
 
         refreshBarTargets = () -> {
@@ -2252,9 +2246,7 @@ public final class SettingsActivity extends ScaledActivity {
             customTargetBtn.setText("Своё приложение: "
                     + describeBarTarget(SystemUiBarsConfig.getTarget(prefs, SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM_TARGET),
                     "Не выбрано"));
-            navSwitch.setChecked(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV));
-            musicSwitch.setChecked(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC));
-            customSwitch.setChecked(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM));
+            rebuildBottom[0].run();
         };
         climateTargetBtn.setOnClickListener(v -> chooseBarTarget(
                 "Действие кнопки «Климат»", SystemUiBarsConfig.BOTTOM_CLIMATE_TARGET, null,
@@ -2271,7 +2263,7 @@ public final class SettingsActivity extends ScaledActivity {
         refreshBarTargets.run();
 
         LinearLayout actionsCard = card(content, "Сброс",
-                "Вернуть настройки элементов верхнего и нижнего баров по умолчанию.");
+                "Вернуть настройки элементов, порядок и высоту верхнего и нижнего баров по умолчанию.");
         action(actionsCard, "Сбросить настройки баров", () -> {
             SharedPreferences.Editor editor = prefs.edit();
             for (String key : SystemUiBarsConfig.BOOL_KEYS) {
@@ -2287,6 +2279,142 @@ public final class SettingsActivity extends ScaledActivity {
             SystemUiBarsConfig.notifyChanged(this);
             recreate();
         });
+    }
+
+    private void renderReorderableBarList(LinearLayout container, String orderKey, String[] defaults,
+                                          boolean isTop, Runnable notify, Runnable onReordered) {
+        container.removeAllViews();
+        List<String> order = SystemUiBarsConfig.getOrder(prefs, orderKey, defaults);
+        for (int i = 0; i < order.size(); i++) {
+            int idx = i;
+            String id = order.get(i);
+            String prefKey = barElementPrefKey(id, isTop);
+            String label = barElementLabel(id, isTop);
+            if (prefKey == null || label == null) continue;
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(6), 0, dp(6));
+
+            TextView upBtn = makeOrderArrow("↑", idx > 0, () -> {
+                Collections.swap(order, idx, idx - 1);
+                prefs.edit().putString(orderKey, SystemUiBarsConfig.serializeOrder(order)).apply();
+                notify.run();
+                onReordered.run();
+            });
+            row.addView(upBtn, new LinearLayout.LayoutParams(dp(44), dp(38)));
+
+            TextView downBtn = makeOrderArrow("↓", idx < order.size() - 1, () -> {
+                Collections.swap(order, idx, idx + 1);
+                prefs.edit().putString(orderKey, SystemUiBarsConfig.serializeOrder(order)).apply();
+                notify.run();
+                onReordered.run();
+            });
+            LinearLayout.LayoutParams downLp = new LinearLayout.LayoutParams(dp(44), dp(38));
+            downLp.leftMargin = dp(6);
+            row.addView(downBtn, downLp);
+
+            Switch sw = new Switch(this);
+            sw.setText(label);
+            sw.setTextColor(Ui.TEXT);
+            sw.setTextSize(15);
+            sw.setChecked(SystemUiBarsConfig.isEnabled(prefs, prefKey));
+            sw.setOnCheckedChangeListener((v, checked) -> {
+                prefs.edit().putBoolean(prefKey, checked).apply();
+                notify.run();
+            });
+            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            swLp.leftMargin = dp(12);
+            row.addView(sw, swLp);
+
+            container.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+    }
+
+    private TextView makeOrderArrow(String symbol, boolean enabled, Runnable onClick) {
+        TextView btn = Ui.text(this, symbol, 16, enabled ? Ui.TEXT : Ui.TEXT_SECONDARY);
+        btn.setGravity(Gravity.CENTER);
+        btn.setAlpha(enabled ? 1f : 0.35f);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Ui.SURFACE_RAISED);
+        bg.setCornerRadius(dp(10));
+        btn.setBackground(bg);
+        btn.setEnabled(enabled);
+        btn.setClickable(enabled);
+        if (enabled) {
+            btn.setOnClickListener(v -> onClick.run());
+        }
+        return btn;
+    }
+
+    private static String barElementPrefKey(String id, boolean isTop) {
+        if (isTop) {
+            switch (id) {
+                case "clock": return SystemUiBarsConfig.TOP_CLOCK;
+                case "date": return SystemUiBarsConfig.TOP_DATE;
+                case "app_chip": return SystemUiBarsConfig.TOP_APP_CHIP;
+                case "media": return SystemUiBarsConfig.TOP_MEDIA;
+                case "volume": return SystemUiBarsConfig.TOP_VOLUME;
+                case "gps": return SystemUiBarsConfig.TOP_GPS;
+                case "hotspot": return SystemUiBarsConfig.TOP_HOTSPOT;
+                case "wifi": return SystemUiBarsConfig.TOP_WIFI;
+                case "bluetooth": return SystemUiBarsConfig.TOP_BLUETOOTH;
+                case "network": return SystemUiBarsConfig.TOP_NETWORK;
+                case "settings": return SystemUiBarsConfig.TOP_SETTINGS;
+                default: return null;
+            }
+        }
+        switch (id) {
+            case "back": return SystemUiBarsConfig.BOTTOM_BACK;
+            case "home": return SystemUiBarsConfig.BOTTOM_HOME;
+            case "recents": return SystemUiBarsConfig.BOTTOM_RECENTS;
+            case "all_apps": return SystemUiBarsConfig.BOTTOM_ALL_APPS;
+            case "car_settings": return SystemUiBarsConfig.BOTTOM_CAR_SETTINGS;
+            case "shortcut_nav": return SystemUiBarsConfig.BOTTOM_SHORTCUT_NAV;
+            case "shortcut_music": return SystemUiBarsConfig.BOTTOM_SHORTCUT_MUSIC;
+            case "shortcut_custom": return SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM;
+            case "temp_left": return SystemUiBarsConfig.BOTTOM_TEMP_LEFT;
+            case "climate": return SystemUiBarsConfig.BOTTOM_CLIMATE;
+            case "temp_right": return SystemUiBarsConfig.BOTTOM_TEMP_RIGHT;
+            case "volume": return SystemUiBarsConfig.BOTTOM_VOLUME;
+            default: return null;
+        }
+    }
+
+    private static String barElementLabel(String id, boolean isTop) {
+        if (isTop) {
+            switch (id) {
+                case "clock": return "Часы";
+                case "date": return "Дата";
+                case "app_chip": return "Текущее приложение";
+                case "media": return "Медиаплеер";
+                case "volume": return "Громкость";
+                case "gps": return "GPS";
+                case "hotspot": return "Точка доступа";
+                case "wifi": return "Wi-Fi";
+                case "bluetooth": return "Bluetooth";
+                case "network": return "Сеть (4G / LAN / Офлайн)";
+                case "settings": return "Настройки";
+                default: return null;
+            }
+        }
+        switch (id) {
+            case "back": return "Назад";
+            case "home": return "Домой";
+            case "recents": return "Недавние";
+            case "all_apps": return "Все приложения";
+            case "car_settings": return "Настройки авто";
+            case "shortcut_nav": return "Навигатор";
+            case "shortcut_music": return "Музыка";
+            case "shortcut_custom": return "Своё приложение";
+            case "temp_left": return "Температура водителя";
+            case "climate": return "Климат";
+            case "temp_right": return "Температура пассажира";
+            case "volume": return "Громкость";
+            default: return null;
+        }
     }
 
     private static String[] heightPresetLabels(int[] presets) {

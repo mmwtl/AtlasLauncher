@@ -7,6 +7,11 @@ import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Bundle;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
 /**
  * SharedPreferences keys, defaults, and IPC serialization for the custom OneOS SystemUI top and
  * bottom bar elements. Served to {@code com.android.systemui} (and debug preview overlay) via
@@ -44,12 +49,28 @@ final class SystemUiBarsConfig {
     static final String BOTTOM_SHORTCUT_NAV = "sysui_bar_bottom_shortcut_nav";
     static final String BOTTOM_SHORTCUT_MUSIC = "sysui_bar_bottom_shortcut_music";
     static final String BOTTOM_SHORTCUT_CUSTOM = "sysui_bar_bottom_shortcut_custom";
+    static final String BOTTOM_SHORTCUTS_MONOCHROME = "sysui_bar_bottom_shortcuts_monochrome";
 
     // Custom target keys (empty = default/unset; otherwise app:<component> or shortcut:<json>)
     static final String BOTTOM_CLIMATE_TARGET = "sysui_bar_bottom_climate_target";
     static final String BOTTOM_SHORTCUT_NAV_TARGET = "sysui_bar_bottom_shortcut_nav_target";
     static final String BOTTOM_SHORTCUT_MUSIC_TARGET = "sysui_bar_bottom_shortcut_music_target";
     static final String BOTTOM_SHORTCUT_CUSTOM_TARGET = "sysui_bar_bottom_shortcut_custom_target";
+
+    // Element order keys (comma-separated element IDs)
+    static final String TOP_ORDER = "sysui_bar_top_order";
+    static final String BOTTOM_ORDER = "sysui_bar_bottom_order";
+
+    static final String[] DEFAULT_TOP_ORDER = {
+            "clock", "date", "app_chip", "media",
+            "volume", "gps", "hotspot", "wifi", "bluetooth", "network", "settings"
+    };
+
+    static final String[] DEFAULT_BOTTOM_ORDER = {
+            "back", "home", "recents", "all_apps", "car_settings",
+            "shortcut_nav", "shortcut_music", "shortcut_custom",
+            "temp_left", "climate", "temp_right", "volume"
+    };
 
     // Opt-in autostart state (stored in HomeActivity.PREFS; not sent to SystemUI plugin)
     static final String AUTO_ENABLE = "sysui_bar_auto_enable";
@@ -87,14 +108,17 @@ final class SystemUiBarsConfig {
             BOTTOM_VOLUME,
             BOTTOM_SHORTCUT_NAV,
             BOTTOM_SHORTCUT_MUSIC,
-            BOTTOM_SHORTCUT_CUSTOM
+            BOTTOM_SHORTCUT_CUSTOM,
+            BOTTOM_SHORTCUTS_MONOCHROME
     };
 
     static final String[] STRING_KEYS = {
             BOTTOM_CLIMATE_TARGET,
             BOTTOM_SHORTCUT_NAV_TARGET,
             BOTTOM_SHORTCUT_MUSIC_TARGET,
-            BOTTOM_SHORTCUT_CUSTOM_TARGET
+            BOTTOM_SHORTCUT_CUSTOM_TARGET,
+            TOP_ORDER,
+            BOTTOM_ORDER
     };
 
     static final String[] INT_KEYS = {
@@ -117,7 +141,44 @@ final class SystemUiBarsConfig {
         return !(BOTTOM_TEMP_RIGHT.equals(key)
                 || BOTTOM_SHORTCUT_NAV.equals(key)
                 || BOTTOM_SHORTCUT_MUSIC.equals(key)
-                || BOTTOM_SHORTCUT_CUSTOM.equals(key));
+                || BOTTOM_SHORTCUT_CUSTOM.equals(key)
+                || BOTTOM_SHORTCUTS_MONOCHROME.equals(key));
+    }
+
+    static List<String> getOrder(SharedPreferences prefs, String key, String[] defaults) {
+        String raw = prefs == null ? "" : prefs.getString(key, "");
+        return normalizeOrder(raw, defaults);
+    }
+
+    static List<String> normalizeOrder(String raw, String[] defaults) {
+        Set<String> allowed = new LinkedHashSet<>();
+        for (String id : defaults) allowed.add(id);
+        List<String> result = new ArrayList<>(defaults.length);
+        Set<String> seen = new LinkedHashSet<>();
+        if (raw != null && !raw.trim().isEmpty()) {
+            for (String part : raw.split(",")) {
+                String id = part.trim();
+                if (allowed.contains(id) && seen.add(id)) {
+                    result.add(id);
+                }
+            }
+        }
+        for (String id : defaults) {
+            if (seen.add(id)) {
+                result.add(id);
+            }
+        }
+        return result;
+    }
+
+    static String serializeOrder(List<String> order) {
+        if (order == null || order.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < order.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(order.get(i));
+        }
+        return sb.toString();
     }
 
     static int defaultInt(String key) {

@@ -6,6 +6,12 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
 /**
  * Immutable visibility and target configuration for the custom top status bar and bottom navigation
  * bar, fetched from AtlasLauncher's {@code ThemeProvider} ({@code content://com.geely.atlaslauncher.theme/bars})
@@ -41,11 +47,26 @@ final class BarConfig {
     static final String BOTTOM_SHORTCUT_NAV = "sysui_bar_bottom_shortcut_nav";
     static final String BOTTOM_SHORTCUT_MUSIC = "sysui_bar_bottom_shortcut_music";
     static final String BOTTOM_SHORTCUT_CUSTOM = "sysui_bar_bottom_shortcut_custom";
+    static final String BOTTOM_SHORTCUTS_MONOCHROME = "sysui_bar_bottom_shortcuts_monochrome";
 
     static final String BOTTOM_CLIMATE_TARGET = "sysui_bar_bottom_climate_target";
     static final String BOTTOM_SHORTCUT_NAV_TARGET = "sysui_bar_bottom_shortcut_nav_target";
     static final String BOTTOM_SHORTCUT_MUSIC_TARGET = "sysui_bar_bottom_shortcut_music_target";
     static final String BOTTOM_SHORTCUT_CUSTOM_TARGET = "sysui_bar_bottom_shortcut_custom_target";
+
+    static final String TOP_ORDER = "sysui_bar_top_order";
+    static final String BOTTOM_ORDER = "sysui_bar_bottom_order";
+
+    static final String[] DEFAULT_TOP_ORDER = {
+            "clock", "date", "app_chip", "media",
+            "volume", "gps", "hotspot", "wifi", "bluetooth", "network", "settings"
+    };
+
+    static final String[] DEFAULT_BOTTOM_ORDER = {
+            "back", "home", "recents", "all_apps", "car_settings",
+            "shortcut_nav", "shortcut_music", "shortcut_custom",
+            "temp_left", "climate", "temp_right", "volume"
+    };
 
     static final String TOP_HEIGHT_DP = "sysui_bar_top_height_dp";
     static final String BOTTOM_HEIGHT_DP = "sysui_bar_bottom_height_dp";
@@ -55,8 +76,9 @@ final class BarConfig {
     static final BarConfig DEFAULT = new BarConfig(
             true, true, true, true, true, true, true, true, true, true, true,
             true, true, true, true, true, true, true, false, true,
-            false, false, false,
+            false, false, false, false,
             "", "", "", "",
+            "", "",
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP
     );
 
@@ -84,11 +106,15 @@ final class BarConfig {
     final boolean bottomShortcutNav;
     final boolean bottomShortcutMusic;
     final boolean bottomShortcutCustom;
+    final boolean bottomShortcutsMonochrome;
 
     final String bottomClimateTarget;
     final String bottomShortcutNavTarget;
     final String bottomShortcutMusicTarget;
     final String bottomShortcutCustomTarget;
+
+    final List<String> topOrder;
+    final List<String> bottomOrder;
 
     final int topHeightDp;
     final int bottomHeightDp;
@@ -100,8 +126,10 @@ final class BarConfig {
               boolean bottomCarSettings, boolean bottomTempLeft, boolean bottomClimate,
               boolean bottomTempRight, boolean bottomVolume,
               boolean bottomShortcutNav, boolean bottomShortcutMusic, boolean bottomShortcutCustom,
+              boolean bottomShortcutsMonochrome,
               String bottomClimateTarget, String bottomShortcutNavTarget,
               String bottomShortcutMusicTarget, String bottomShortcutCustomTarget,
+              String topOrderRaw, String bottomOrderRaw,
               int topHeightDp, int bottomHeightDp) {
         this.topClock = topClock;
         this.topDate = topDate;
@@ -126,10 +154,13 @@ final class BarConfig {
         this.bottomShortcutNav = bottomShortcutNav;
         this.bottomShortcutMusic = bottomShortcutMusic;
         this.bottomShortcutCustom = bottomShortcutCustom;
+        this.bottomShortcutsMonochrome = bottomShortcutsMonochrome;
         this.bottomClimateTarget = safe(bottomClimateTarget);
         this.bottomShortcutNavTarget = safe(bottomShortcutNavTarget);
         this.bottomShortcutMusicTarget = safe(bottomShortcutMusicTarget);
         this.bottomShortcutCustomTarget = safe(bottomShortcutCustomTarget);
+        this.topOrder = normalizeOrder(topOrderRaw, DEFAULT_TOP_ORDER);
+        this.bottomOrder = normalizeOrder(bottomOrderRaw, DEFAULT_BOTTOM_ORDER);
         this.topHeightDp = clamp(topHeightDp, 56, 120);
         this.bottomHeightDp = clamp(bottomHeightDp, 72, 152);
     }
@@ -160,10 +191,13 @@ final class BarConfig {
                 b.getBoolean(BOTTOM_SHORTCUT_NAV, false),
                 b.getBoolean(BOTTOM_SHORTCUT_MUSIC, false),
                 b.getBoolean(BOTTOM_SHORTCUT_CUSTOM, false),
+                b.getBoolean(BOTTOM_SHORTCUTS_MONOCHROME, false),
                 b.getString(BOTTOM_CLIMATE_TARGET, ""),
                 b.getString(BOTTOM_SHORTCUT_NAV_TARGET, ""),
                 b.getString(BOTTOM_SHORTCUT_MUSIC_TARGET, ""),
                 b.getString(BOTTOM_SHORTCUT_CUSTOM_TARGET, ""),
+                b.getString(TOP_ORDER, ""),
+                b.getString(BOTTOM_ORDER, ""),
                 b.getInt(TOP_HEIGHT_DP, DEFAULT_TOP_HEIGHT_DP),
                 b.getInt(BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP)
         );
@@ -205,10 +239,13 @@ final class BarConfig {
                         colBool(c, BOTTOM_SHORTCUT_NAV, false),
                         colBool(c, BOTTOM_SHORTCUT_MUSIC, false),
                         colBool(c, BOTTOM_SHORTCUT_CUSTOM, false),
+                        colBool(c, BOTTOM_SHORTCUTS_MONOCHROME, false),
                         colStr(c, BOTTOM_CLIMATE_TARGET),
                         colStr(c, BOTTOM_SHORTCUT_NAV_TARGET),
                         colStr(c, BOTTOM_SHORTCUT_MUSIC_TARGET),
                         colStr(c, BOTTOM_SHORTCUT_CUSTOM_TARGET),
+                        colStr(c, TOP_ORDER),
+                        colStr(c, BOTTOM_ORDER),
                         colInt(c, TOP_HEIGHT_DP, DEFAULT_TOP_HEIGHT_DP),
                         colInt(c, BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP)
                 );
@@ -217,6 +254,27 @@ final class BarConfig {
             Log.d(SystemActions.TAG, "BarConfig query() unavailable, using defaults: " + t.getMessage());
         }
         return DEFAULT;
+    }
+
+    static List<String> normalizeOrder(String raw, String[] defaults) {
+        Set<String> allowed = new LinkedHashSet<>();
+        Collections.addAll(allowed, defaults);
+        List<String> result = new ArrayList<>(defaults.length);
+        Set<String> seen = new LinkedHashSet<>();
+        if (raw != null && !raw.trim().isEmpty()) {
+            for (String part : raw.split(",")) {
+                String id = part.trim();
+                if (allowed.contains(id) && seen.add(id)) {
+                    result.add(id);
+                }
+            }
+        }
+        for (String id : defaults) {
+            if (seen.add(id)) {
+                result.add(id);
+            }
+        }
+        return Collections.unmodifiableList(result);
     }
 
     private static boolean colBool(Cursor c, String name, boolean def) {

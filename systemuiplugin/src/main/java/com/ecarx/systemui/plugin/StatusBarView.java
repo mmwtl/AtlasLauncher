@@ -42,7 +42,10 @@ import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Custom top status bar returned by {@link MainActivity#createSystemUIWidget(Context, android.os.Bundle)}.
@@ -99,6 +102,9 @@ final class StatusBarView extends LinearLayout {
     private final TextView netLabelView;
     private final BarIcons.IconDrawable settingsIcon;
     private final ImageView settingsView;
+    private final View leftSpacer;
+    private final View rightSpacer;
+    private final Map<String, View> topElements = new LinkedHashMap<>();
 
     private BarConfig config = BarConfig.DEFAULT;
     private boolean lightStyle;
@@ -269,7 +275,7 @@ final class StatusBarView extends LinearLayout {
         addView(appChipView, chipLp);
 
         // Centered media pill with flexible spacers on both sides
-        View leftSpacer = new View(context);
+        leftSpacer = new View(context);
         addView(leftSpacer, new LayoutParams(dp(12), 1, 1f));
 
         mediaPillBg = new GradientDrawable();
@@ -312,7 +318,7 @@ final class StatusBarView extends LinearLayout {
 
         addView(mediaPill, wrapParams());
 
-        View rightSpacer = new View(context);
+        rightSpacer = new View(context);
         addView(rightSpacer, new LayoutParams(dp(12), 1, 1f));
 
         // Right: Volume pill + GPS + Hotspot + Wi-Fi + Bluetooth + Network + Settings
@@ -400,6 +406,18 @@ final class StatusBarView extends LinearLayout {
                     requestDiagnostics();
                     return true;
                 });
+
+        topElements.put("clock", clockView);
+        topElements.put("date", dateView);
+        topElements.put("app_chip", appChipView);
+        topElements.put("media", mediaPill);
+        topElements.put("volume", volumePill);
+        topElements.put("gps", gpsView);
+        topElements.put("hotspot", hotspotView);
+        topElements.put("wifi", wifiView);
+        topElements.put("bluetooth", btView);
+        topElements.put("network", netGroup);
+        topElements.put("settings", settingsView);
 
         applyElementVisibility();
         applyWindowState(lastWindowState);
@@ -502,13 +520,9 @@ final class StatusBarView extends LinearLayout {
     }
 
     private void applyElementVisibility() {
+        applyElementOrder();
         clockView.setVisibility(config.topClock ? View.VISIBLE : View.GONE);
         dateView.setVisibility(config.topDate ? View.VISIBLE : View.GONE);
-        LayoutParams dateLp = (LayoutParams) dateView.getLayoutParams();
-        if (dateLp != null) {
-            dateLp.leftMargin = config.topClock ? dp(16) : 0;
-            dateView.setLayoutParams(dateLp);
-        }
         volumePill.setVisibility(config.topVolume ? View.VISIBLE : View.GONE);
         applyMediaSnapshot(mediaTracker.snapshot());
         gpsView.setVisibility(config.topGps ? View.VISIBLE : View.GONE);
@@ -519,6 +533,61 @@ final class StatusBarView extends LinearLayout {
             netGroup.setVisibility(View.GONE);
         }
         settingsView.setVisibility(config.topSettings ? View.VISIBLE : View.GONE);
+    }
+
+    private void applyElementOrder() {
+        if (topElements.isEmpty()) return;
+        List<String> order = config.topOrder;
+        int mediaIdx = order.indexOf("media");
+        removeAllViews();
+
+        // Items before "media" sit on the left; "media" sits centered between two flex spacers;
+        // items after "media" sit on the right.
+        for (int i = 0; i < order.size(); i++) {
+            String id = order.get(i);
+            View v = topElements.get(id);
+            if (v == null) continue;
+            if (i == mediaIdx) {
+                addView(leftSpacer);
+                setHorizontalMargins(v, 0, 0);
+                addView(v);
+                addView(rightSpacer);
+            } else if (mediaIdx < 0 || i < mediaIdx) {
+                int left = (i == 0) ? 0 : dp(topGapDp(id));
+                setHorizontalMargins(v, left, 0);
+                addView(v);
+            } else {
+                boolean isLast = (i == order.size() - 1);
+                int right = isLast ? 0 : dp(topGapDp(id));
+                setHorizontalMargins(v, 0, right);
+                addView(v);
+            }
+        }
+        if (mediaIdx < 0) {
+            addView(leftSpacer);
+            addView(mediaPill);
+            addView(rightSpacer);
+        }
+    }
+
+    private static int topGapDp(String id) {
+        if ("volume".equals(id) || "app_chip".equals(id) || "date".equals(id) || "clock".equals(id)) {
+            return 16;
+        }
+        if ("network".equals(id)) return 14;
+        return 10;
+    }
+
+    private static void setHorizontalMargins(View view, int leftPx, int rightPx) {
+        ViewGroup.LayoutParams raw = view.getLayoutParams();
+        if (raw instanceof LayoutParams) {
+            LayoutParams lp = (LayoutParams) raw;
+            if (lp.leftMargin != leftPx || lp.rightMargin != rightPx) {
+                lp.leftMargin = leftPx;
+                lp.rightMargin = rightPx;
+                view.setLayoutParams(lp);
+            }
+        }
     }
 
     private void requestDiagnostics() {

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.View;
+import android.view.WindowManager;
 
 /** Immutable snapshot of the focused window reported by SystemUI's {@code GeelySystemUiBar.onWindowChange}. */
 final class WindowState {
@@ -75,6 +76,20 @@ final class WindowState {
     /** Returns true when the focused window explicitly requests hiding the navigation bar. */
     boolean isNavBarHidden() {
         return (systemUiVisibility & View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) != 0;
+    }
+
+    /**
+     * Returns true for transient system overlays (StatusBar, NotificationShade peek on tap,
+     * VolumeDialog, Toast, IME, or our own popups) that must not flip the bar theme into dark mode.
+     */
+    boolean isTransientSystemOverlay() {
+        if (type >= WindowManager.LayoutParams.FIRST_SYSTEM_WINDOW) {
+            return true;
+        }
+        if ("com.android.systemui".equals(packageName) || "com.ecarx.systemui.plugin".equals(packageName)) {
+            return true;
+        }
+        return packageName.isEmpty() && systemUiVisibility == 0;
     }
 
     String summary() {

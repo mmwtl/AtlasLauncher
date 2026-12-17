@@ -273,6 +273,7 @@ public class MainActivity extends Activity {
         try {
             WindowState state = WindowState.fromBundle(bundle);
             if (state.displayId != 0) return;
+            if (state.isTransientSystemOverlay()) return;
             lastWindowState = state;
             runOnMain(() -> {
                 try {

@@ -35,7 +35,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Manages the custom bottom navigation bar window and compact diagnostics overlay.
@@ -78,31 +80,18 @@ final class NavBarController {
     // References to live-themed and configurable elements in the attached bar
     private View barBackgroundView;
     private View topDividerView;
+    private LinearLayout navRowView;
+    private final Map<String, View> bottomElements = new LinkedHashMap<>();
     private final List<BarIcons.IconDrawable> themedIcons = new ArrayList<>();
     private final List<TextView> themedTexts = new ArrayList<>();
     private final List<View> verticalDividers = new ArrayList<>();
     private final List<View> rippleButtons = new ArrayList<>();
-    private View btnBack;
-    private View btnHome;
-    private View btnRecents;
-    private View btnAllApps;
-    private View btnCarSettings;
-    private View dividerAfterNav;
-    private View btnShortcutNav;
     private ImageView shortcutNavImg;
     private BarIcons.IconDrawable shortcutNavFallback;
-    private View btnShortcutMusic;
     private ImageView shortcutMusicImg;
     private BarIcons.IconDrawable shortcutMusicFallback;
-    private View btnShortcutCustom;
     private ImageView shortcutCustomImg;
     private BarIcons.IconDrawable shortcutCustomFallback;
-    private View dividerAfterShortcuts;
-    private View tempLeftGroup;
-    private View btnClimate;
-    private View tempRightGroup;
-    private View dividerAfterClimate;
-    private View volGroupView;
     private TextView tempLeftView;
     private TextView tempRightView;
     private TextView volLevelView;
@@ -251,29 +240,16 @@ final class NavBarController {
         themedTexts.clear();
         verticalDividers.clear();
         rippleButtons.clear();
+        bottomElements.clear();
         barBackgroundView = null;
         topDividerView = null;
-        btnBack = null;
-        btnHome = null;
-        btnRecents = null;
-        btnAllApps = null;
-        btnCarSettings = null;
-        dividerAfterNav = null;
-        btnShortcutNav = null;
+        navRowView = null;
         shortcutNavImg = null;
         shortcutNavFallback = null;
-        btnShortcutMusic = null;
         shortcutMusicImg = null;
         shortcutMusicFallback = null;
-        btnShortcutCustom = null;
         shortcutCustomImg = null;
         shortcutCustomFallback = null;
-        dividerAfterShortcuts = null;
-        tempLeftGroup = null;
-        btnClimate = null;
-        tempRightGroup = null;
-        dividerAfterClimate = null;
-        volGroupView = null;
         tempLeftView = null;
         tempRightView = null;
         volLevelView = null;
@@ -401,8 +377,10 @@ final class NavBarController {
             themedTexts.clear();
             verticalDividers.clear();
             rippleButtons.clear();
+            bottomElements.clear();
             barBackgroundView = root;
             topDividerView = topDivider;
+            navRowView = row;
         }
 
         int navIconDp = scaledDp(50);
@@ -423,8 +401,6 @@ final class NavBarController {
         View carSettings = addNavButton(context, row, BarIcons.Kind.CAR_SETTINGS, "Настройки авто", 0.82f, navIconDp, bindLiveRefs,
                 v -> SystemActions.openCarSettings(safeContext), null);
 
-        View divNav = addDivider(context, row, bindLiveRefs);
-
         // Customizable app shortcut slots: Navigator, Music, Custom App
         ImageView[] navImgOut = new ImageView[1];
         BarIcons.IconDrawable[] navFbOut = new BarIcons.IconDrawable[1];
@@ -440,8 +416,6 @@ final class NavBarController {
         BarIcons.IconDrawable[] customFbOut = new BarIcons.IconDrawable[1];
         View scCustom = addShortcutButton(context, row, BarIcons.Kind.SHORTCUT, "Своё приложение",
                 customImgOut, customFbOut, bindLiveRefs, () -> launchShortcutSlot(config.bottomShortcutCustomTarget));
-
-        View divShortcuts = addDivider(context, row, bindLiveRefs);
 
         // Climate cluster: [Driver Temp] [Climate button] [Passenger Temp]
         TextView[] leftTempHolder = new TextView[1];
@@ -460,8 +434,6 @@ final class NavBarController {
         LinearLayout rightTemp = buildTempGroup(context, HvacControl.AREA_PASSENGER, "Температура пассажира",
                 rightTempHolder, bindLiveRefs);
         row.addView(rightTemp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.35f));
-
-        View divClimate = addDivider(context, row, bindLiveRefs);
 
         // Volume group: [-] [Mute / Level] [+]
         LinearLayout volGroup = new LinearLayout(context);
@@ -516,27 +488,25 @@ final class NavBarController {
                 }, null);
 
         if (bindLiveRefs) {
-            btnBack = back;
-            btnHome = home;
-            btnRecents = recents;
-            btnAllApps = allApps;
-            btnCarSettings = carSettings;
-            dividerAfterNav = divNav;
-            btnShortcutNav = scNav;
+            bottomElements.put("back", back);
+            bottomElements.put("home", home);
+            bottomElements.put("recents", recents);
+            bottomElements.put("all_apps", allApps);
+            bottomElements.put("car_settings", carSettings);
+            bottomElements.put("shortcut_nav", scNav);
+            bottomElements.put("shortcut_music", scMusic);
+            bottomElements.put("shortcut_custom", scCustom);
+            bottomElements.put("temp_left", leftTemp);
+            bottomElements.put("climate", climate);
+            bottomElements.put("temp_right", rightTemp);
+            bottomElements.put("volume", volGroup);
+
             shortcutNavImg = navImgOut[0];
             shortcutNavFallback = navFbOut[0];
-            btnShortcutMusic = scMusic;
             shortcutMusicImg = musicImgOut[0];
             shortcutMusicFallback = musicFbOut[0];
-            btnShortcutCustom = scCustom;
             shortcutCustomImg = customImgOut[0];
             shortcutCustomFallback = customFbOut[0];
-            dividerAfterShortcuts = divShortcuts;
-            tempLeftGroup = leftTemp;
-            btnClimate = climate;
-            tempRightGroup = rightTemp;
-            dividerAfterClimate = divClimate;
-            volGroupView = volGroup;
             tempLeftView = leftTempHolder[0];
             tempRightView = rightTempHolder[0];
             volSpeakerIcon = speaker;
@@ -609,7 +579,9 @@ final class NavBarController {
 
     private void updateShortcutIcon(ImageView img, BarIcons.IconDrawable fallback, String target) {
         if (img == null) return;
-        Drawable appIcon = SystemActions.loadTargetIcon(safeContext, target);
+        Drawable appIcon = (config != null && config.bottomShortcutsMonochrome)
+                ? null
+                : SystemActions.loadTargetIcon(safeContext, target);
         int size = dp(scaledDp(appIcon != null ? 56 : 48));
         ViewGroup.LayoutParams lp = img.getLayoutParams();
         if (lp != null && (lp.width != size || lp.height != size)) {
@@ -657,33 +629,61 @@ final class NavBarController {
     }
 
     private void applyElementVisibility() {
-        setVisible(btnBack, config.bottomBack);
-        setVisible(btnHome, config.bottomHome);
-        setVisible(btnRecents, config.bottomRecents);
-        setVisible(btnAllApps, config.bottomAllApps);
-        setVisible(btnCarSettings, config.bottomCarSettings);
-        setVisible(btnShortcutNav, config.bottomShortcutNav);
-        setVisible(btnShortcutMusic, config.bottomShortcutMusic);
-        setVisible(btnShortcutCustom, config.bottomShortcutCustom);
-        setVisible(tempLeftGroup, config.bottomTempLeft);
-        setVisible(btnClimate, config.bottomClimate);
-        setVisible(tempRightGroup, config.bottomTempRight);
-        setVisible(volGroupView, config.bottomVolume);
+        if (navRowView == null || bottomElements.isEmpty()) return;
+        navRowView.removeAllViews();
+        verticalDividers.clear();
+        int dividerColor = lightStyle ? 0x22000000 : 0x26FFFFFF;
 
-        boolean hasNav = config.bottomBack || config.bottomHome || config.bottomRecents
-                || config.bottomAllApps || config.bottomCarSettings;
-        boolean hasShortcuts = config.bottomShortcutNav || config.bottomShortcutMusic || config.bottomShortcutCustom;
-        boolean hasClimate = config.bottomTempLeft || config.bottomClimate || config.bottomTempRight;
-        boolean hasVol = config.bottomVolume;
-
-        setVisible(dividerAfterNav, hasNav && (hasShortcuts || hasClimate || hasVol));
-        setVisible(dividerAfterShortcuts, hasShortcuts && (hasClimate || hasVol));
-        setVisible(dividerAfterClimate, hasClimate && hasVol);
+        String prevVisibleGroup = null;
+        for (String id : config.bottomOrder) {
+            View view = bottomElements.get(id);
+            if (view == null) continue;
+            boolean visible = isBottomElementVisible(id);
+            view.setVisibility(visible ? View.VISIBLE : View.GONE);
+            if (visible) {
+                String group = bottomElementGroup(id);
+                if (prevVisibleGroup != null && !prevVisibleGroup.equals(group)) {
+                    View div = addDivider(safeContext, navRowView, true);
+                    div.setBackgroundColor(dividerColor);
+                }
+                prevVisibleGroup = group;
+            }
+            navRowView.addView(view);
+        }
     }
 
-    private static void setVisible(View view, boolean visible) {
-        if (view != null) {
-            view.setVisibility(visible ? View.VISIBLE : View.GONE);
+    private boolean isBottomElementVisible(String id) {
+        switch (id) {
+            case "back": return config.bottomBack;
+            case "home": return config.bottomHome;
+            case "recents": return config.bottomRecents;
+            case "all_apps": return config.bottomAllApps;
+            case "car_settings": return config.bottomCarSettings;
+            case "shortcut_nav": return config.bottomShortcutNav;
+            case "shortcut_music": return config.bottomShortcutMusic;
+            case "shortcut_custom": return config.bottomShortcutCustom;
+            case "temp_left": return config.bottomTempLeft;
+            case "climate": return config.bottomClimate;
+            case "temp_right": return config.bottomTempRight;
+            case "volume": return config.bottomVolume;
+            default: return false;
+        }
+    }
+
+    private static String bottomElementGroup(String id) {
+        switch (id) {
+            case "shortcut_nav":
+            case "shortcut_music":
+            case "shortcut_custom":
+                return "SHORTCUT";
+            case "temp_left":
+            case "climate":
+            case "temp_right":
+                return "CLIMATE";
+            case "volume":
+                return "VOLUME";
+            default:
+                return "NAV";
         }
     }
 

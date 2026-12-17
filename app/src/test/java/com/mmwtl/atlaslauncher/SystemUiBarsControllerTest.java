@@ -140,4 +140,21 @@ public class SystemUiBarsControllerTest {
         assertFalse(SystemUiBarsController.isSystemUiPidStable(null, "1423"));
         assertFalse(SystemUiBarsController.isSystemUiPidStable("error", "error"));
     }
+
+    @Test
+    public void normalizesAndSerializesBarElementOrderSafely() {
+        java.util.List<String> defaults = SystemUiBarsConfig.normalizeOrder("", SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER);
+        assertEquals(SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER.length, defaults.size());
+        assertEquals("back", defaults.get(0));
+        assertEquals("volume", defaults.get(defaults.size() - 1));
+
+        // Custom order with duplicates, unknown items, and missing items must be sanitized cleanly.
+        java.util.List<String> custom = SystemUiBarsConfig.normalizeOrder(
+                "volume, climate, unknown_id, volume, back", SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER);
+        assertEquals(SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER.length, custom.size());
+        assertEquals("volume", custom.get(0));
+        assertEquals("climate", custom.get(1));
+        assertEquals("back", custom.get(2));
+        assertTrue(SystemUiBarsConfig.serializeOrder(custom).startsWith("volume,climate,back,"));
+    }
 }

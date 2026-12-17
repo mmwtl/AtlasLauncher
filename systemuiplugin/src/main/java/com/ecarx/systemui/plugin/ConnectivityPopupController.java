@@ -214,10 +214,18 @@ final class ConnectivityPopupController {
     }
 
     private View buildPopupView() {
-        // Fullscreen translucent scrim; tapping outside the card dismisses the popup.
+        // Fullscreen transparent backdrop; dim only the area below the top status bar so the bar
+        // itself never darkens/flickers when the popup opens.
         FrameLayout backdrop = new FrameLayout(safeContext);
-        backdrop.setBackgroundColor(lightStyle ? 0x28000000 : 0x52000000);
+        backdrop.setBackgroundColor(Color.TRANSPARENT);
         backdrop.setOnClickListener(v -> dismiss());
+
+        View belowBarScrim = new View(safeContext);
+        belowBarScrim.setBackgroundColor(lightStyle ? 0x24000000 : 0x4A000000);
+        FrameLayout.LayoutParams scrimLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        scrimLp.topMargin = dp(topBarHeightDp);
+        backdrop.addView(belowBarScrim, scrimLp);
 
         LinearLayout card = new LinearLayout(safeContext);
         card.setOrientation(LinearLayout.VERTICAL);
