@@ -12,7 +12,9 @@ import android.content.pm.PackageManager;
 import android.location.GnssStatus;
 import android.location.Location;
 import android.location.LocationManager;
+import android.net.ConnectivityManager;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.wifi.ScanResult;
 import android.net.wifi.SupplicantState;
 import android.net.wifi.WifiConfiguration;
@@ -283,10 +285,21 @@ final class ConnectivityHelper {
             WifiManager wifi = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wifi == null || !wifi.isWifiEnabled()) return false;
             WifiInfo info = wifi.getConnectionInfo();
-            return info != null && info.getNetworkId() != -1 && info.getSupplicantState() == SupplicantState.COMPLETED;
+            if (info != null && info.getSupplicantState() == SupplicantState.COMPLETED) {
+                return true;
+            }
+            ConnectivityManager cm = (ConnectivityManager) context.getApplicationContext()
+                    .getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                Network active = cm.getActiveNetwork();
+                NetworkCapabilities caps = active == null ? null : cm.getNetworkCapabilities(active);
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    return true;
+                }
+            }
         } catch (Throwable ignored) {
-            return false;
         }
+        return false;
     }
 
     @SuppressLint("MissingPermission")
@@ -310,7 +323,7 @@ final class ConnectivityHelper {
             WifiManager wifi = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wifi == null || !wifi.isWifiEnabled()) return 0;
             WifiInfo info = wifi.getConnectionInfo();
-            if (info != null && info.getNetworkId() != -1) {
+            if (info != null && (info.getSupplicantState() == SupplicantState.COMPLETED || info.getRssi() > -127)) {
                 return Math.max(1, WifiManager.calculateSignalLevel(info.getRssi(), 4));
             }
         } catch (Throwable ignored) {
