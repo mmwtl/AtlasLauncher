@@ -107,6 +107,7 @@ final class SystemUiBarsConfig {
 
     // Content scale inside top/bottom bars (percentage, independent of bar height)
     static final String TOP_SCALE_PCT = "sysui_bar_top_scale_pct";
+    static final String EDGE_TO_EDGE = "sysui_bar_edge_to_edge";
     static final String BOTTOM_SCALE_PCT = "sysui_bar_bottom_scale_pct";
     static final int DEFAULT_SCALE_PCT = 100;
     static final int MIN_SCALE_PCT = 75;
@@ -142,7 +143,8 @@ final class SystemUiBarsConfig {
             BOTTOM_SHORTCUT_CUSTOM,
             BOTTOM_SHORTCUT_CUSTOM2,
             BOTTOM_SHORTCUT_CUSTOM3,
-            BOTTOM_SHORTCUTS_MONOCHROME
+            BOTTOM_SHORTCUTS_MONOCHROME,
+            EDGE_TO_EDGE
     };
 
     static final String[] STRING_KEYS = {
@@ -188,7 +190,7 @@ final class SystemUiBarsConfig {
                 || BOTTOM_SHORTCUT_CUSTOM.equals(key)
                 || BOTTOM_SHORTCUT_CUSTOM2.equals(key)
                 || BOTTOM_SHORTCUT_CUSTOM3.equals(key)
-                || BOTTOM_SHORTCUTS_MONOCHROME.equals(key));
+                || EDGE_TO_EDGE.equals(key) || BOTTOM_SHORTCUTS_MONOCHROME.equals(key));
     }
 
     static String defaultShortcutIcon(String iconKey) {

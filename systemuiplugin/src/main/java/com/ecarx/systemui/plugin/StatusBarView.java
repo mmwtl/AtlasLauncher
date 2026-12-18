@@ -132,6 +132,7 @@ final class StatusBarView extends FrameLayout {
     private final Map<String, View> topElements = new LinkedHashMap<>();
 
     private BarConfig config = BarConfig.DEFAULT;
+    private final BarSampling sampling = new BarSampling(this::applyTheme);
     private boolean lightStyle;
     private boolean attachedToWindow;
     private boolean receiverRegistered;
@@ -737,6 +738,7 @@ final class StatusBarView extends FrameLayout {
     void applyWindowState(WindowState state) {
         if (state == null) return;
         lastWindowState = state;
+        sampling.update(this, attachedToWindow && config.edgeToEdge);
         boolean light = state.isLightStyle(safeContext);
         applyTheme(light);
         applyClockDateVisibility();
@@ -752,6 +754,7 @@ final class StatusBarView extends FrameLayout {
     }
 
     private void applyTheme(boolean light) {
+        light = sampling.resolve(light);
         this.lightStyle = light;
         int primary = light ? 0xFF1A1F28 : 0xFFF5F8FC;
         int muted = light ? 0xFF566070 : 0xFFB8C6D8;
@@ -759,6 +762,7 @@ final class StatusBarView extends FrameLayout {
         // Solid light frosted fill in light mode overrides dark system statusBarColor behind the bar.
         int barScrim = light ? 0xE8EEF2F7 : 0x6E0B0F17;
 
+        if (config.edgeToEdge) barScrim = light ? 0x66EEF2F7 : 0x660B0F17;
         setBackgroundColor(barScrim);
         clockView.setTextColor(primary);
         dateView.setTextColor(muted);
@@ -813,6 +817,7 @@ final class StatusBarView extends FrameLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         attachedToWindow = true;
+        sampling.update(this, config.edgeToEdge);
         registerReceivers();
         mediaTracker.start();
         projectionController.start();
@@ -825,6 +830,7 @@ final class StatusBarView extends FrameLayout {
 
     @Override
     protected void onDetachedFromWindow() {
+        sampling.stop();
         attachedToWindow = false;
         handler.removeCallbacks(periodicRefresh);
         handler.removeCallbacks(collapseVolumeBarTask);

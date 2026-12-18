@@ -2120,6 +2120,11 @@ public final class SettingsActivity extends ScaledActivity {
         controlCard.addView(autoHintView);
         refreshAutoHint.run();
 
+        LinearLayout edgeCard = card(content, "Поверх карты (эксперимент)",
+                "Панели становятся полупрозрачными и подстраивают цвет под фон. Док сообщает приложениям свою высоту. "
+                        + "Показ карты под панелями зависит от навигатора. Системные отступы ниже не меняются.");
+        toggle(edgeCard, "Включить Edge-to-Edge", SystemUiBarsConfig.EDGE_TO_EDGE, false, notify);
+
         LinearLayout insetCard = card(content, "Высота и отступы баров",
                 "Задаёт высоту баров и системные отступы приложений разом (в кэше /data/resource-cache/, "
                         + "read-only разделы прошивки не затрагиваются). Применение требует перезапуска Android (~15–20 сек).");

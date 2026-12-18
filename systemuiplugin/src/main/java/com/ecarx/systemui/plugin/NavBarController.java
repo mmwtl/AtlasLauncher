@@ -66,6 +66,9 @@ final class NavBarController {
     private View navWindowRoot;
     private View diagOverlayView;
 
+    private static final int ITYPE_EXTRA_NAVIGATION_BAR = 19;
+    private boolean extraInsetAttached;
+    private final BarSampling sampling = new BarSampling(this::applyTheme);
     private boolean preferTypeNavBar = true;
     private int activeWindowType = 0;
     private int navBarHeightResPx = 0;
@@ -181,12 +184,17 @@ final class NavBarController {
         // Even when navigation_bar_height > 0 (e.g. 120px via @idmap, which shrinks all apps to
         // [0, 1800]), rendering our bar in OEM type=2059 (geely_dock) fills that exact reserved
         // strip reliably without fighting SystemUI's hidden NavigationBar0 surface.
-        int[] candidates = preferTypeNavBar
+        extraInsetAttached = false;
+        int[] candidates = config.edgeToEdge
+                ? new int[]{TYPE_OEM_DOCK, TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
+                : preferTypeNavBar
                 ? new int[]{TYPE_NAVIGATION_BAR, TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
                 : new int[]{TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY};
         View attachedView = null;
         int attachedType = 0;
-        for (int candidateType : candidates) {
+        for (int i = 0; i < candidates.length; i++) {
+            int candidateType = candidates[i];
+            boolean provideInset = config.edgeToEdge && i == 0;
             View candidateView = buildNavBarView(safeContext, true);
             candidateView.setOnApplyWindowInsetsListener((v, insets) -> {
                 try {
@@ -196,7 +204,8 @@ final class NavBarController {
                 }
                 return insets;
             });
-            if (tryAddNavWindow(candidateView, candidateType)) {
+            if (tryAddNavWindow(candidateView, candidateType, provideInset)) {
+                extraInsetAttached = provideInset;
                 attachedView = candidateView;
                 attachedType = candidateType;
                 break;
@@ -230,6 +239,7 @@ final class NavBarController {
     private void detachNavBar() {
         handler.removeCallbacks(tempRefreshTask);
         unregisterVolumeReceiver();
+        sampling.stop();
         View old = navWindowRoot;
         navWindowRoot = null;
         if (old != null && windowManager != null) {
@@ -266,9 +276,13 @@ final class NavBarController {
         muteIconView = null;
     }
 
-    private boolean tryAddNavWindow(View view, int windowType) {
+    private boolean tryAddNavWindow(View view, int windowType, boolean provideInset) {
         try {
             WindowManager.LayoutParams lp = createLayoutParams(windowType, actualBarHeightPx);
+            if (provideInset) {
+                WindowManager.LayoutParams.class.getField("providesInsetsTypes")
+                        .set(lp, new int[]{ITYPE_EXTRA_NAVIGATION_BAR});
+            }
             windowManager.addView(view, lp);
             return true;
         } catch (Throwable t) {
@@ -331,10 +345,11 @@ final class NavBarController {
     }
 
     void applyConfig(BarConfig newConfig) {
+        boolean previousEdge = config.edgeToEdge;
         this.config = newConfig != null ? newConfig : BarConfig.DEFAULT;
         int desiredHeightPx = computeBarHeightPx(this.config.bottomHeightDp);
         if (navWindowRoot != null
-                && (desiredHeightPx != actualBarHeightPx || this.config.bottomScalePct != appliedScalePct)) {
+                && (previousEdge != config.edgeToEdge || desiredHeightPx != actualBarHeightPx || this.config.bottomScalePct != appliedScalePct)) {
             attachOrRecreate();
             return;
         }
@@ -359,6 +374,7 @@ final class NavBarController {
 
         if (navWindowRoot != null) {
             boolean shouldHide = !forceVisible && state.isNavBarHidden();
+            sampling.update(navWindowRoot, config.edgeToEdge && !shouldHide);
             int targetVis = shouldHide ? View.GONE : View.VISIBLE;
             if (navWindowRoot.getVisibility() != targetVis) {
                 navWindowRoot.setVisibility(targetVis);
@@ -800,8 +816,10 @@ final class NavBarController {
     }
 
     private void applyTheme(boolean light) {
+        light = sampling.resolve(light);
         this.lightStyle = light;
         int bgColor = light ? 0xE8EEF2F7 : 0xEB10141C;
+        if (config.edgeToEdge) bgColor = light ? 0x66EEF2F7 : 0x6610141C;
         int fgColor = light ? 0xFF1A1F28 : 0xFFF3F6FA;
         int dividerColor = light ? 0x22000000 : 0x26FFFFFF;
         int rippleColor = light ? 0x22000000 : 0x2EFFFFFF;
@@ -886,7 +904,8 @@ final class NavBarController {
                 : activeWindowType + " (detached)";
         return "UID: " + Process.myUid() + " | PID: " + Process.myPid()
                 + "\nNavWindow: " + typeDesc
-                + "\nPreferred: " + (preferTypeNavBar ? "2019" : "2059")
+                + "\nExtra inset 19: " + (config.edgeToEdge ? (extraInsetAttached ? "attached" : "fallback") : "off")
+                + "\nPreferred: " + (!config.edgeToEdge && preferTypeNavBar ? "2019" : "2059")
                 + " | Fallback: " + fallbackReason
                 + "\nnavigation_bar_height: " + navBarHeightResPx + "px | Bar: " + actualBarHeightPx + "px"
                 + "\nDisplay: " + dm.widthPixels + "x" + dm.heightPixels + " @" + dm.densityDpi + "dpi"
