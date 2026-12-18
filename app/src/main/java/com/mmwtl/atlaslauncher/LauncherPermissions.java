@@ -28,7 +28,7 @@ final class LauncherPermissions {
             try {
                 result = apply(app, connection);
             } catch (IOException e) {
-                result = "Нет связи с ADB / Telnet. Доступные разрешения можно выдать вручную ниже.";
+                result = "Нет связи с ADB / Telnet. Откройте «Выдать вручную».";
             } finally {
                 connection.close();
                 running.set(false);
@@ -62,7 +62,7 @@ final class LauncherPermissions {
         recordWidgetGrant(app, widgets);
         if (!StockHomeRedirectService.isActive(app) && granted(app, Manifest.permission.WRITE_SECURE_SETTINGS)
                 && !enableRedirectService(app)) return "Включите службу Atlas вручную в специальных возможностях Android.";
-        return "Проверено через " + connection.address() + ". Результаты ниже.";
+        return "Проверено через " + connection.address() + ". Статусы в разделе «Выдать вручную».";
     }
 
     // The public API checks binding only while adding a concrete widget.

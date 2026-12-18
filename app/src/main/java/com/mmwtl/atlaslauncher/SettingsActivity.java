@@ -847,7 +847,7 @@ public final class SettingsActivity extends ScaledActivity {
 
     private void buildPermissions(LinearLayout page) {
         LinearLayout system = card(page, "Разрешения",
-                "Автоматически — через локальный ADB или Telnet. Для ручной настройки нажмите на нужную строку.");
+                "Для автоматической выдачи нужен локальный ADB или Telnet.");
         TextView result = hint("");
         result.setVisibility(View.GONE);
         action(system, "Выдать всё автоматически", () -> show(new AlertDialog.Builder(this)
@@ -869,22 +869,23 @@ public final class SettingsActivity extends ScaledActivity {
                     }));
                 })));
         system.addView(result);
-        Button accessibility = action(system, "", () -> openPermissionSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        Button overlay = action(system, "", () -> openPermissionSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
-        Button write = action(system, "", () -> openPermissionSettings(Settings.ACTION_MANAGE_WRITE_SETTINGS));
-        Button location = action(system, "", () -> {
+        LinearLayout manual = expandable(system, "Выдать вручную");
+        Button accessibility = action(manual, "", () -> openPermissionSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        Button overlay = action(manual, "", () -> openPermissionSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+        Button write = action(manual, "", () -> openPermissionSettings(Settings.ACTION_MANAGE_WRITE_SETTINGS));
+        Button location = action(manual, "", () -> {
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
                 openPermissionSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
             else requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
         });
-        Button widgets = action(system, "", () -> show(new AlertDialog.Builder(this)
+        Button widgets = action(manual, "", () -> show(new AlertDialog.Builder(this)
                 .setTitle("Привязка виджетов")
                 .setMessage("Удерживайте свободное место на рабочем столе, нажмите «＋» и выберите виджет приложения. "
                         + "Если Android запросит разрешение, подтвердите его.\n\n"
                         + "На прошивках без такого окна выберите «Выдать всё автоматически» или выполните с компьютера:\n\n"
                         + "adb shell appwidget grantbind --package " + getPackageName() + " --user 0")
                 .setPositiveButton("Закрыть", null)));
-        Button secure = action(system, "", () -> show(new AlertDialog.Builder(this)
+        Button secure = action(manual, "", () -> show(new AlertDialog.Builder(this)
                 .setTitle("Защищённые настройки")
                 .setMessage("Нужны для прямого переключения GPS. В Android нет ручного переключателя этого права. "
                         + "Выберите «Выдать всё автоматически» или выполните с компьютера:\n\n"
