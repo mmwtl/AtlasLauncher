@@ -383,8 +383,7 @@ final class NavBarController {
         }
 
         if (navWindowRoot != null) {
-            boolean shouldHide = !forceVisible && state.isNavBarHidden()
-                    && !config.forcedNavApps.contains(state.packageName);
+            boolean shouldHide = !forceVisible && state.isNavBarHidden();
             sampling.update(navWindowRoot, config.bottomTheme == BarConfig.THEME_BACKGROUND && !shouldHide);
             int targetVis = shouldHide ? View.GONE : View.VISIBLE;
             if (navWindowRoot.getVisibility() != targetVis) {

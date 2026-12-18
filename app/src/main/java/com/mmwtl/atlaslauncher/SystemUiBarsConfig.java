@@ -107,7 +107,6 @@ final class SystemUiBarsConfig {
 
     // Content scale inside top/bottom bars (percentage, independent of bar height)
     static final String TOP_SCALE_PCT = "sysui_bar_top_scale_pct";
-    static final String FORCED_NAV_APPS = "sysui_bar_forced_nav_apps";
     static final String AUTO_INSET = "sysui_bar_auto_inset";
     static final String TOP_TRANSPARENCY = "sysui_bar_top_transparency";
     static final String BOTTOM_TRANSPARENCY = "sysui_bar_bottom_transparency";
@@ -168,8 +167,7 @@ final class SystemUiBarsConfig {
             BOTTOM_SHORTCUT_CUSTOM2_ICON,
             BOTTOM_SHORTCUT_CUSTOM3_ICON,
             TOP_ORDER,
-            BOTTOM_ORDER,
-            FORCED_NAV_APPS
+            BOTTOM_ORDER
     };
 
     static final String[] INT_KEYS = {

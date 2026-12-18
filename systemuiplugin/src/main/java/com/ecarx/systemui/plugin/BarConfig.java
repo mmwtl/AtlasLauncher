@@ -91,7 +91,6 @@ final class BarConfig {
     static final int DEFAULT_BOTTOM_HEIGHT_DP = 120;
 
     static final String TOP_SCALE_PCT = "sysui_bar_top_scale_pct";
-    static final String FORCED_NAV_APPS = "sysui_bar_forced_nav_apps";
     static final String AUTO_INSET = "sysui_bar_auto_inset";
     static final String TOP_TRANSPARENCY = "sysui_bar_top_transparency";
     static final String BOTTOM_TRANSPARENCY = "sysui_bar_bottom_transparency";
@@ -111,7 +110,7 @@ final class BarConfig {
             "nav", "music", "star", "phone", "camera",
             "", "",
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP,
-            DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true, "",
+            DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true,
             0, 0, 60, 60, 0, 0, 0
     );
 
@@ -171,7 +170,6 @@ final class BarConfig {
     final boolean autoInset;
     final int topTheme, bottomTheme, topTransparency, bottomTransparency;
     final int surface, text, muted;
-    final List<String> forcedNavApps;
 
     BarConfig(boolean topClock, boolean topDate, boolean topHideClockOnHome, boolean onHomeHint,
               boolean topAppChip, boolean topMedia,
@@ -192,7 +190,7 @@ final class BarConfig {
               String bottomShortcutCustom3Icon,
               String topOrderRaw, String bottomOrderRaw,
               int topHeightDp, int bottomHeightDp,
-              int topScalePct, int bottomScalePct, boolean autoInset, String forcedPackages,
+              int topScalePct, int bottomScalePct, boolean autoInset,
               int topTheme, int bottomTheme, int topTransparency, int bottomTransparency,
               int surface, int text, int muted) {
         this.topClock = topClock;
@@ -250,8 +248,6 @@ final class BarConfig {
         this.surface = surface;
         this.text = text;
         this.muted = muted;
-        this.forcedNavApps = forcedPackages == null || forcedPackages.isEmpty()
-                ? Collections.emptyList() : java.util.Arrays.asList(forcedPackages.split(","));
         this.bottomScalePct = clamp(bottomScalePct, 75, 150);
     }
 
@@ -321,7 +317,6 @@ final class BarConfig {
                 b.getInt(TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
                 b.getInt(BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT),
                 b.getBoolean(AUTO_INSET, true),
-                b.getString(FORCED_NAV_APPS, ""),
                 b.getInt(TOP_THEME), b.getInt(BOTTOM_THEME),
                 b.getInt(TOP_TRANSPARENCY, 60), b.getInt(BOTTOM_TRANSPARENCY, 60),
                 b.getInt("color_surface"), b.getInt("color_text_primary"), b.getInt("color_text_secondary")
@@ -390,7 +385,6 @@ final class BarConfig {
                         colInt(c, TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
                         colInt(c, BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT),
                         colBool(c, AUTO_INSET, true),
-                        colStr(c, FORCED_NAV_APPS),
                         colInt(c, TOP_THEME, 0), colInt(c, BOTTOM_THEME, 0),
                         colInt(c, TOP_TRANSPARENCY, 60), colInt(c, BOTTOM_TRANSPARENCY, 60),
                         colInt(c, "color_surface", 0), colInt(c, "color_text_primary", 0),

@@ -65,7 +65,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -2125,29 +2124,6 @@ public final class SettingsActivity extends ScaledActivity {
                 "Док сообщает приложениям свою высоту. Приложение само решает, рисовать ли фон под доком. "
                         + "Если прошивка не поддерживает отступ, док останется видимым поверх приложений.");
         toggle(edgeCard, "Отступ по высоте дока", SystemUiBarsConfig.AUTO_INSET, true, notify);
-        edgeCard.addView(hint("Принудительный режим для отдельных приложений"));
-        Button forcedApps = action(edgeCard, "Выбрать приложения", null);
-        TextView selectedApps = hint("");
-        edgeCard.addView(selectedApps);
-        Runnable refreshForcedApps = () -> {
-            List<String> names = new ArrayList<>();
-            for (String pkg : forcedNavPackages()) {
-                try {
-                    names.add(getPackageManager().getApplicationLabel(
-                            getPackageManager().getApplicationInfo(pkg, 0)).toString());
-                } catch (PackageManager.NameNotFoundException e) {
-                    names.add(pkg);
-                }
-            }
-            selectedApps.setText(names.isEmpty() ? "Принудительный режим выключен"
-                    : "Под доком: " + TextUtils.join(", ", names));
-        };
-        refreshForcedApps.run();
-        forcedApps.setOnClickListener(v -> chooseForcedNavApps(controller, refreshForcedApps));
-        edgeCard.addView(hint("Для выбранных приложений Android скрывает штатную навигацию, а док Atlas остаётся видимым. "
-                + "Кнопки могут оказаться под доком. Правило действует независимо от прозрачности и сохраняется после перезагрузки. "
-                + "Для отмены очистите список. Нужен локальный ADB."));
-
         LinearLayout insetCard = card(content, "Высота панелей",
                 "Высота дока и его автоматический отступ меняются сразу. Высоту окна верхней панели задаёт OneOS.");
         int currentNavInsetPx = SystemUiBarsController.getSystemNavBarHeightPx();
@@ -2342,7 +2318,7 @@ public final class SettingsActivity extends ScaledActivity {
 
         LinearLayout actionsCard = card(content, "Сброс",
                 "Вернуть настройки элементов, порядок и высоту верхнего и нижнего баров по умолчанию.");
-        action(actionsCard, "Сбросить настройки баров", () -> controller.setForcedNavApps("", () -> {
+        action(actionsCard, "Сбросить настройки баров", () -> {
             SharedPreferences.Editor editor = prefs.edit();
             editor.remove(SystemUiBarsConfig.EDGE_TO_EDGE);
             for (String key : SystemUiBarsConfig.BOOL_KEYS) {
@@ -2356,41 +2332,8 @@ public final class SettingsActivity extends ScaledActivity {
             }
             editor.apply();
             SystemUiBarsConfig.notifyChanged(this);
-            if (!isDestroyed() && !isFinishing()) recreate();
-        }));
-    }
-
-    private List<String> forcedNavPackages() {
-        String saved = prefs.getString(SystemUiBarsConfig.FORCED_NAV_APPS, "");
-        return saved.isEmpty() ? Collections.emptyList() : Arrays.asList(saved.split(","));
-    }
-
-    private void chooseForcedNavApps(SystemUiBarsController controller, Runnable refresh) {
-        List<String> selected = forcedNavPackages();
-        LinkedHashMap<String, String> labels = new LinkedHashMap<>();
-        for (HomeActivity.AppEntry app : apps()) {
-            if (!app.shortcutProvider) labels.putIfAbsent(app.component.getPackageName(), app.label);
-        }
-        for (String pkg : selected) labels.putIfAbsent(pkg, pkg);
-        List<String> packages = new ArrayList<>(labels.keySet());
-        boolean[] checked = new boolean[packages.size()];
-        for (int i = 0; i < checked.length; i++) checked[i] = selected.contains(packages.get(i));
-        AlertDialog picker = new AlertDialog.Builder(this).setTitle("Открывать под нижним баром")
-                .setMultiChoiceItems(labels.values().toArray(new String[0]), checked,
-                        (dialog, index, enabled) -> checked[index] = enabled)
-                .setNegativeButton("Отмена", null)
-                .setNeutralButton("Очистить список", (dialog, which) -> controller.setForcedNavApps("", refresh))
-                .setPositiveButton("Применить", (dialog, which) -> {
-                    List<String> chosen = new ArrayList<>();
-                    for (int i = 0; i < checked.length; i++) {
-                        if (checked[i]) chosen.add(packages.get(i));
-                    }
-                    controller.setForcedNavApps(TextUtils.join(",", chosen), refresh);
-                }).show();
-        // Keep the action row above the floating dock even when it reserves no system inset.
-        sized(picker);
-        picker.getWindow().setLayout(picker.getWindow().getAttributes().width,
-                getResources().getDisplayMetrics().heightPixels * 7 / 10);
+            recreate();
+        });
     }
 
     @SuppressLint("ClickableViewAccessibility")
