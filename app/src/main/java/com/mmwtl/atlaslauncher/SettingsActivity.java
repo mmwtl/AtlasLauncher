@@ -2208,15 +2208,7 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout topCard = card(content, "Верхний бар (строка состояния)",
                 "Включайте элементы и перетаскивайте за «≡», чтобы менять порядок. "
                         + "Элементы до «Медиаплеер» идут слева, после — справа.");
-        topCard.addView(hint("Масштаб содержимого"));
-        choice(topCard, scalePresetLabels(SystemUiBarsConfig.CONTENT_SCALE_PRESETS),
-                nearestPresetIndex(SystemUiBarsConfig.CONTENT_SCALE_PRESETS,
-                        SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_SCALE_PCT)),
-                index -> {
-                    prefs.edit().putInt(SystemUiBarsConfig.TOP_SCALE_PCT,
-                            SystemUiBarsConfig.CONTENT_SCALE_PRESETS[index]).apply();
-                    notify.run();
-                });
+        addBarScaleSlider(topCard, SystemUiBarsConfig.TOP_SCALE_PCT, notify);
         LinearLayout topList = column();
         topCard.addView(topList);
         Runnable[] rebuildTop = new Runnable[1];
@@ -2227,15 +2219,7 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout bottomCard = card(content, "Нижний бар (навигация и климат)",
                 "Включайте элементы и перетаскивайте за «≡», чтобы менять порядок. "
                         + "По умолчанию показана одна зона температуры (водитель).");
-        bottomCard.addView(hint("Масштаб содержимого"));
-        choice(bottomCard, scalePresetLabels(SystemUiBarsConfig.CONTENT_SCALE_PRESETS),
-                nearestPresetIndex(SystemUiBarsConfig.CONTENT_SCALE_PRESETS,
-                        SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_SCALE_PCT)),
-                index -> {
-                    prefs.edit().putInt(SystemUiBarsConfig.BOTTOM_SCALE_PCT,
-                            SystemUiBarsConfig.CONTENT_SCALE_PRESETS[index]).apply();
-                    notify.run();
-                });
+        addBarScaleSlider(bottomCard, SystemUiBarsConfig.BOTTOM_SCALE_PCT, notify);
         LinearLayout bottomList = column();
         bottomCard.addView(bottomList);
         Runnable[] rebuildBottom = new Runnable[1];
@@ -2608,18 +2592,52 @@ public final class SettingsActivity extends ScaledActivity {
         }
     }
 
+    private void addBarScaleSlider(LinearLayout parent, String key, Runnable notify) {
+        int current = SystemUiBarsConfig.getInt(prefs, key);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = Ui.text(this, "Масштаб содержимого", 14, Ui.TEXT_SECONDARY);
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView valueView = Ui.text(this, current + "%", 14, Ui.TEXT);
+        valueView.setTypeface(Typeface.DEFAULT_BOLD);
+        header.addView(valueView);
+        parent.addView(header);
+        Ui.topMargin(header, 8);
+
+        SeekBar slider = new SeekBar(this);
+        slider.setContentDescription("Масштаб содержимого");
+        int steps = (SystemUiBarsConfig.MAX_SCALE_PCT - SystemUiBarsConfig.MIN_SCALE_PCT)
+                / SystemUiBarsConfig.SCALE_STEP_PCT;
+        slider.setMax(steps);
+        slider.setProgress(Math.max(0, Math.min(steps,
+                (current - SystemUiBarsConfig.MIN_SCALE_PCT) / SystemUiBarsConfig.SCALE_STEP_PCT)));
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                int pct = SystemUiBarsConfig.MIN_SCALE_PCT + progress * SystemUiBarsConfig.SCALE_STEP_PCT;
+                valueView.setText(pct + "%");
+                if (!user) return;
+                prefs.edit().putInt(key, pct).apply();
+                notify.run();
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+            }
+        });
+        parent.addView(slider);
+        Ui.topMargin(slider, 4);
+    }
+
     private static String[] heightPresetLabels(int[] presets) {
         String[] labels = new String[presets.length];
         for (int i = 0; i < presets.length; i++) {
             labels[i] = presets[i] + " px";
-        }
-        return labels;
-    }
-
-    private static String[] scalePresetLabels(int[] presets) {
-        String[] labels = new String[presets.length];
-        for (int i = 0; i < presets.length; i++) {
-            labels[i] = presets[i] + "%";
         }
         return labels;
     }

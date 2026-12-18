@@ -108,7 +108,9 @@ final class SystemUiBarsConfig {
     static final String TOP_SCALE_PCT = "sysui_bar_top_scale_pct";
     static final String BOTTOM_SCALE_PCT = "sysui_bar_bottom_scale_pct";
     static final int DEFAULT_SCALE_PCT = 100;
-    static final int[] CONTENT_SCALE_PRESETS = {85, 100, 115, 130, 145};
+    static final int MIN_SCALE_PCT = 75;
+    static final int MAX_SCALE_PCT = 150;
+    static final int SCALE_STEP_PCT = 5;
 
     static final String[] BOOL_KEYS = {
             TOP_CLOCK,
