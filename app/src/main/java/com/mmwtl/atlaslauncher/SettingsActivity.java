@@ -2208,6 +2208,15 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout topCard = card(content, "Верхний бар (строка состояния)",
                 "Включайте элементы и перетаскивайте за «≡», чтобы менять порядок. "
                         + "Элементы до «Медиаплеер» идут слева, после — справа.");
+        topCard.addView(hint("Масштаб содержимого"));
+        choice(topCard, scalePresetLabels(SystemUiBarsConfig.CONTENT_SCALE_PRESETS),
+                nearestPresetIndex(SystemUiBarsConfig.CONTENT_SCALE_PRESETS,
+                        SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_SCALE_PCT)),
+                index -> {
+                    prefs.edit().putInt(SystemUiBarsConfig.TOP_SCALE_PCT,
+                            SystemUiBarsConfig.CONTENT_SCALE_PRESETS[index]).apply();
+                    notify.run();
+                });
         LinearLayout topList = column();
         topCard.addView(topList);
         Runnable[] rebuildTop = new Runnable[1];
@@ -2218,6 +2227,15 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout bottomCard = card(content, "Нижний бар (навигация и климат)",
                 "Включайте элементы и перетаскивайте за «≡», чтобы менять порядок. "
                         + "По умолчанию показана одна зона температуры (водитель).");
+        bottomCard.addView(hint("Масштаб содержимого"));
+        choice(bottomCard, scalePresetLabels(SystemUiBarsConfig.CONTENT_SCALE_PRESETS),
+                nearestPresetIndex(SystemUiBarsConfig.CONTENT_SCALE_PRESETS,
+                        SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_SCALE_PCT)),
+                index -> {
+                    prefs.edit().putInt(SystemUiBarsConfig.BOTTOM_SCALE_PCT,
+                            SystemUiBarsConfig.CONTENT_SCALE_PRESETS[index]).apply();
+                    notify.run();
+                });
         LinearLayout bottomList = column();
         bottomCard.addView(bottomList);
         Runnable[] rebuildBottom = new Runnable[1];
@@ -2594,6 +2612,14 @@ public final class SettingsActivity extends ScaledActivity {
         String[] labels = new String[presets.length];
         for (int i = 0; i < presets.length; i++) {
             labels[i] = presets[i] + " px";
+        }
+        return labels;
+    }
+
+    private static String[] scalePresetLabels(int[] presets) {
+        String[] labels = new String[presets.length];
+        for (int i = 0; i < presets.length; i++) {
+            labels[i] = presets[i] + "%";
         }
         return labels;
     }

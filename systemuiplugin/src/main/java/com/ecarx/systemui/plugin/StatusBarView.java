@@ -519,7 +519,7 @@ final class StatusBarView extends LinearLayout {
         if (this.config.onHomeHint) {
             launcherHomeVisible = true;
         }
-        applyHeightScale(this.config.topHeightDp);
+        applyHeightScale(this.config.topHeightDp, this.config.topScalePct);
         applyElementVisibility();
         applyWindowState(lastWindowState);
         popupController.setAppearance(lightStyle, this.config.topHeightDp);
@@ -527,37 +527,43 @@ final class StatusBarView extends LinearLayout {
         refreshAll();
     }
 
-    private void applyHeightScale(int heightDp) {
-        float scale = Math.max(0.78f, Math.min(1.25f, heightDp / (float) BarConfig.DEFAULT_TOP_HEIGHT_DP));
+    private void applyHeightScale(int heightDp, int scalePct) {
+        float heightScale = Math.max(0.78f, Math.min(1.25f, heightDp / (float) BarConfig.DEFAULT_TOP_HEIGHT_DP));
+        float contentScale = Math.max(0.75f, Math.min(1.50f, scalePct / 100f));
+        float scale = heightScale * contentScale;
         currentBarScale = scale;
-        int padV = dp(Math.max(2, Math.round(4 * scale)));
+
+        int padV = dp(Math.max(1, Math.round(4 * heightScale)));
         setPadding(dp(28), padV, dp(24), padV);
+        int maxInnerPx = dp(Math.max(40, heightDp - 4));
 
         clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f * scale);
         dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f * scale);
         appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * scale);
-        int pillPadV = dp(Math.max(3, Math.round(5 * scale)));
+        int pillPadV = dp(Math.max(2, Math.round(5 * heightScale)));
         int chipPadH = dp(Math.max(10, Math.round(14 * scale)));
         appChipView.setPadding(chipPadH, pillPadV, chipPadH, pillPadV);
         appChipBg.setCornerRadius(dp(Math.max(12, Math.round(18 * scale))));
 
         volumePill.setPadding(dp(Math.max(12, Math.round(16 * scale))), pillPadV,
                 dp(Math.max(14, Math.round(18 * scale))), pillPadV);
-        resizeSquare(volumeIconView, dp(Math.max(28, Math.round(38 * scale))));
+        resizeSquare(volumeIconView, Math.min(maxInnerPx - pillPadV * 2, dp(Math.max(28, Math.round(38 * scale)))));
         volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * scale);
 
         mediaPill.setPadding(dp(Math.max(14, Math.round(18 * scale))), pillPadV,
                 dp(Math.max(10, Math.round(12 * scale))), pillPadV);
         mediaPillBg.setCornerRadius(dp(Math.max(16, Math.round(22 * scale))));
-        resizeSquare(mediaNoteView, dp(Math.max(30, Math.round(40 * scale))));
-        mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(21f, 25f * scale));
-        int mediaPad = dp(Math.max(4, Math.round(6 * scale)));
-        resizeStatusIcon(mediaPrevView, dp(Math.max(30, Math.round(40 * scale))), mediaPad);
-        resizeStatusIcon(mediaPlayPauseView, dp(Math.max(34, Math.round(44 * scale))), mediaPad);
-        resizeStatusIcon(mediaNextView, dp(Math.max(30, Math.round(40 * scale))), mediaPad);
+        resizeSquare(mediaNoteView, Math.min(maxInnerPx - pillPadV * 2, dp(Math.max(30, Math.round(40 * scale)))));
+        mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(20f, 25f * scale));
+        int mediaPad = dp(Math.max(2, Math.round(5 * heightScale)));
+        int maxMediaIcon = Math.max(dp(26), maxInnerPx - pillPadV * 2 - mediaPad * 2);
+        resizeStatusIcon(mediaPrevView, Math.min(maxMediaIcon, dp(Math.max(28, Math.round(40 * scale)))), mediaPad);
+        resizeStatusIcon(mediaPlayPauseView, Math.min(maxMediaIcon, dp(Math.max(32, Math.round(44 * scale)))), mediaPad);
+        resizeStatusIcon(mediaNextView, Math.min(maxMediaIcon, dp(Math.max(28, Math.round(40 * scale)))), mediaPad);
 
-        int iconSize = dp(Math.max(36, Math.round(48 * scale)));
-        int iconPad = dp(Math.max(4, Math.round(7 * scale)));
+        int iconPad = dp(Math.max(2, Math.round(6 * heightScale)));
+        int maxStatusIcon = Math.max(dp(30), maxInnerPx - iconPad * 2);
+        int iconSize = Math.min(maxStatusIcon, dp(Math.max(32, Math.round(48 * scale))));
         resizeStatusIcon(carPlayView, iconSize, iconPad);
         resizeStatusIcon(androidAutoView, iconSize, iconPad);
         resizeStatusIcon(gpsView, iconSize, iconPad);
@@ -566,7 +572,7 @@ final class StatusBarView extends LinearLayout {
         resizeStatusIcon(btView, iconSize, iconPad);
         resizeStatusIcon(settingsView, iconSize, iconPad);
 
-        resizeSquare(netImgView, dp(Math.max(28, Math.round(38 * scale))));
+        resizeSquare(netImgView, Math.min(maxInnerPx, dp(Math.max(26, Math.round(38 * scale)))));
         netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * scale);
     }
 

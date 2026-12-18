@@ -89,6 +89,10 @@ final class BarConfig {
     static final int DEFAULT_TOP_HEIGHT_DP = 96;
     static final int DEFAULT_BOTTOM_HEIGHT_DP = 120;
 
+    static final String TOP_SCALE_PCT = "sysui_bar_top_scale_pct";
+    static final String BOTTOM_SCALE_PCT = "sysui_bar_bottom_scale_pct";
+    static final int DEFAULT_SCALE_PCT = 100;
+
     static final BarConfig DEFAULT = new BarConfig(
             true, true, false, false, true, true, true, true, true, true, true, true, true, true, true,
             true, true, true, true, true, true, true, false, true,
@@ -96,7 +100,8 @@ final class BarConfig {
             "", "", "", "", "", "",
             "nav", "music", "star", "phone", "camera",
             "", "",
-            DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP
+            DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP,
+            DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT
     );
 
     final boolean topClock;
@@ -149,6 +154,8 @@ final class BarConfig {
 
     final int topHeightDp;
     final int bottomHeightDp;
+    final int topScalePct;
+    final int bottomScalePct;
 
     BarConfig(boolean topClock, boolean topDate, boolean topHideClockOnHome, boolean onHomeHint,
               boolean topAppChip, boolean topMedia,
@@ -168,7 +175,8 @@ final class BarConfig {
               String bottomShortcutCustomIcon, String bottomShortcutCustom2Icon,
               String bottomShortcutCustom3Icon,
               String topOrderRaw, String bottomOrderRaw,
-              int topHeightDp, int bottomHeightDp) {
+              int topHeightDp, int bottomHeightDp,
+              int topScalePct, int bottomScalePct) {
         this.topClock = topClock;
         this.topDate = topDate;
         this.topHideClockOnHome = topHideClockOnHome;
@@ -214,6 +222,8 @@ final class BarConfig {
         this.bottomOrder = normalizeOrder(bottomOrderRaw, DEFAULT_BOTTOM_ORDER);
         this.topHeightDp = clamp(topHeightDp, 56, 120);
         this.bottomHeightDp = clamp(bottomHeightDp, 72, 152);
+        this.topScalePct = clamp(topScalePct, 75, 150);
+        this.bottomScalePct = clamp(bottomScalePct, 75, 150);
     }
 
     static BarConfig fromBundle(Bundle b) {
@@ -263,7 +273,9 @@ final class BarConfig {
                 b.getString(TOP_ORDER, ""),
                 b.getString(BOTTOM_ORDER, ""),
                 b.getInt(TOP_HEIGHT_DP, DEFAULT_TOP_HEIGHT_DP),
-                b.getInt(BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP)
+                b.getInt(BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP),
+                b.getInt(TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
+                b.getInt(BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT)
         );
     }
 
@@ -324,7 +336,9 @@ final class BarConfig {
                         colStr(c, TOP_ORDER),
                         colStr(c, BOTTOM_ORDER),
                         colInt(c, TOP_HEIGHT_DP, DEFAULT_TOP_HEIGHT_DP),
-                        colInt(c, BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP)
+                        colInt(c, BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP),
+                        colInt(c, TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
+                        colInt(c, BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT)
                 );
             }
         } catch (Throwable t) {

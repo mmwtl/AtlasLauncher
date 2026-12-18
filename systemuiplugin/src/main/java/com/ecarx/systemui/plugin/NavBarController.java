@@ -70,6 +70,7 @@ final class NavBarController {
     private int activeWindowType = 0;
     private int navBarHeightResPx = 0;
     private int actualBarHeightPx = 120;
+    private int appliedScalePct = BarConfig.DEFAULT_SCALE_PCT;
     private String fallbackReason = "none";
     private String lastInsetsLog = "none";
     private boolean forceVisible = false;
@@ -173,6 +174,7 @@ final class NavBarController {
 
         navBarHeightResPx = SystemActions.getNavigationBarHeightPx();
         actualBarHeightPx = computeBarHeightPx(config != null ? config.bottomHeightDp : BarConfig.DEFAULT_BOTTOM_HEIGHT_DP);
+        appliedScalePct = config != null ? config.bottomScalePct : BarConfig.DEFAULT_SCALE_PCT;
         fallbackReason = "none";
 
         // OneOS SystemUI keeps its own empty NavigationBar0 window (type=2019) hidden/off-screen.
@@ -314,14 +316,25 @@ final class NavBarController {
         return Math.max(0.78f, Math.min(1.25f, actualBarHeightPx / ref));
     }
 
+    private float contentScale() {
+        int pct = config != null ? config.bottomScalePct : BarConfig.DEFAULT_SCALE_PCT;
+        return heightScale() * (Math.max(75, Math.min(150, pct)) / 100f);
+    }
+
+    private int maxIconDp() {
+        int barDp = config != null ? config.bottomHeightDp : BarConfig.DEFAULT_BOTTOM_HEIGHT_DP;
+        return Math.max(36, barDp - 10);
+    }
+
     private int scaledDp(int baseDp) {
-        return Math.max(1, Math.round(baseDp * heightScale()));
+        return Math.max(1, Math.min(maxIconDp(), Math.round(baseDp * contentScale())));
     }
 
     void applyConfig(BarConfig newConfig) {
         this.config = newConfig != null ? newConfig : BarConfig.DEFAULT;
         int desiredHeightPx = computeBarHeightPx(this.config.bottomHeightDp);
-        if (navWindowRoot != null && desiredHeightPx != actualBarHeightPx) {
+        if (navWindowRoot != null
+                && (desiredHeightPx != actualBarHeightPx || this.config.bottomScalePct != appliedScalePct)) {
             attachOrRecreate();
             return;
         }
@@ -375,7 +388,7 @@ final class NavBarController {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        int padV = dp(Math.max(2, scaledDp(6)));
+        int padV = dp(Math.max(2, Math.round(5 * heightScale())));
         row.setPadding(dp(16), padV, dp(16), padV);
         root.addView(row, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -488,7 +501,7 @@ final class NavBarController {
         muteBtn.addView(muteImg, new LinearLayout.LayoutParams(dp(speakerDp), dp(speakerDp)));
 
         TextView levelTxt = new TextView(context);
-        levelTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(18f, 22f * heightScale()));
+        levelTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(16f, 22f * contentScale()));
         levelTxt.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         levelTxt.setIncludeFontPadding(false);
         levelTxt.setSingleLine(true);
@@ -643,7 +656,7 @@ final class NavBarController {
 
         TextView value = new TextView(context);
         value.setText("--°");
-        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(28f, 36f * heightScale()));
+        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(24f, 36f * contentScale()));
         value.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         value.setIncludeFontPadding(false);
         value.setSingleLine(true);

@@ -104,6 +104,12 @@ final class SystemUiBarsConfig {
     static final int[] TOP_HEIGHT_PRESETS = {64, 72, 84, 96};
     static final int[] BOTTOM_HEIGHT_PRESETS = {80, 96, 108, 120};
 
+    // Content scale inside top/bottom bars (percentage, independent of bar height)
+    static final String TOP_SCALE_PCT = "sysui_bar_top_scale_pct";
+    static final String BOTTOM_SCALE_PCT = "sysui_bar_bottom_scale_pct";
+    static final int DEFAULT_SCALE_PCT = 100;
+    static final int[] CONTENT_SCALE_PRESETS = {85, 100, 115, 130, 145};
+
     static final String[] BOOL_KEYS = {
             TOP_CLOCK,
             TOP_DATE,
@@ -154,7 +160,9 @@ final class SystemUiBarsConfig {
 
     static final String[] INT_KEYS = {
             TOP_HEIGHT_DP,
-            BOTTOM_HEIGHT_DP
+            BOTTOM_HEIGHT_DP,
+            TOP_SCALE_PCT,
+            BOTTOM_SCALE_PCT
     };
 
     private static final String[] CURSOR_COLUMNS;
@@ -232,6 +240,7 @@ final class SystemUiBarsConfig {
     static int defaultInt(String key) {
         if (TOP_HEIGHT_DP.equals(key)) return DEFAULT_TOP_HEIGHT_DP;
         if (BOTTOM_HEIGHT_DP.equals(key)) return DEFAULT_BOTTOM_HEIGHT_DP;
+        if (TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return DEFAULT_SCALE_PCT;
         return 0;
     }
 
@@ -241,6 +250,10 @@ final class SystemUiBarsConfig {
 
     static int clampBottomHeightDp(int dp) {
         return Math.max(72, Math.min(152, dp));
+    }
+
+    static int clampScalePct(int pct) {
+        return Math.max(75, Math.min(150, pct));
     }
 
     static boolean isEnabled(SharedPreferences prefs, String key) {
@@ -259,6 +272,7 @@ final class SystemUiBarsConfig {
         int raw = prefs == null ? def : prefs.getInt(key, def);
         if (TOP_HEIGHT_DP.equals(key)) return clampTopHeightDp(raw);
         if (BOTTOM_HEIGHT_DP.equals(key)) return clampBottomHeightDp(raw);
+        if (TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return clampScalePct(raw);
         return raw;
     }
 
