@@ -145,7 +145,7 @@ public final class HomeActivity extends Activity {
     private static final int CLOCK_WIDGET_ID = -2;
     private static final int DOCK_WIDGET_ID = -3;
     private static final int VOLUME_WIDGET_ID = -4;
-    static final int CONNECTIVITY_WIDGET_ID = -5;
+    private static final int CONNECTIVITY_WIDGET_ID = -5;
     private static final int TEXT_WIDGET_ID = -6;
     static final int INFO_WIDGET_ID = -7;
     static final int ENGINE_HOURS_WIDGET_ID = -8;
@@ -693,7 +693,6 @@ public final class HomeActivity extends Activity {
         }
         loadSavedState();
         multiplePagesEnabled(this);
-        LauncherPermissions.check(this, ignored -> { });
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         widgetsHidden = prefs.getBoolean(WIDGETS_HIDDEN, false)
                 && (prefs.getBoolean(HIDE_BY_DOUBLE_TAP, false) || prefs.getBoolean(HIDE_BY_PANEL_HOME, false));
@@ -2689,7 +2688,7 @@ public final class HomeActivity extends Activity {
 
     // Some OneOS firmware has no system dialog that allows binding; only ADB can grant it.
     private void showBindUnavailable() {
-        Toast.makeText(this, "Привязка виджетов не разрешена. Включите автовыдачу в разделе «Система» или выполните:\n"
+        Toast.makeText(this, "Привязка виджетов не разрешена. Нажмите «Выдать все разрешения» в разделе «Система» или выполните:\n"
                 + "adb shell appwidget grantbind --package "
                 + getPackageName() + " --user 0", Toast.LENGTH_LONG).show();
     }
@@ -4113,7 +4112,7 @@ public final class HomeActivity extends Activity {
             });
     }
 
-    static boolean isBuiltIn(int id, int kind) {
+    private static boolean isBuiltIn(int id, int kind) {
         return BuiltInWidgets.isKind(id, kind, BUILT_IN_STEP);
     }
 

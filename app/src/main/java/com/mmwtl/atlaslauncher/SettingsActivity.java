@@ -857,29 +857,27 @@ public final class SettingsActivity extends ScaledActivity {
             catch (ActivityNotFoundException e) { Toast.makeText(this, "Настройки недоступны", Toast.LENGTH_SHORT).show(); }
         });
 
-        LinearLayout permissions = expandable(system, "Разрешения через ADB / Telnet");
-        permissions.addView(hint("Для прошивок 2026 года и Cityray. При включении и запуске Atlas выдаёт себе права "
-                + "на привязку виджетов, изменение системных и защищённых настроек, показ поверх окон "
-                + "и геолокацию для GPS или названия сети. Отключение не отзывает права."));
-        TextView result = hint(LauncherPermissions.options(this).getString("result", ""));
-        Runnable verify = () -> {
-            result.setText("Проверка…");
-            LauncherPermissions.check(this, report -> result.post(() -> result.setText(report)));
-        };
-        Switch auto = toggle(permissions, "Выдавать разрешения автоматически", LauncherPermissions.enabled(this),
-                checked -> {
-                    LauncherPermissions.enable(this, checked);
-                    if (checked) verify.run();
-                });
-        action(permissions, "Проверить ещё раз", () -> {
-            if (auto.isChecked()) verify.run();
-            else result.setText("Сначала включите автоматическую выдачу разрешений");
-        });
-        permissions.addView(result);
-
-        LinearLayout appWidgets = expandable(system, "Привязка виджетов приложений");
-        appWidgets.addView(hint("Если на автомобиле 2026 года появляется ошибка «Привязка виджетов не разрешена», "
-                + "включите автовыдачу выше или выполните команду с компьютера. Повторить её нужно только после переустановки Atlas или очистки данных."));
+        TextView result = hint("");
+        result.setVisibility(View.GONE);
+        action(system, "Выдать все разрешения", () -> show(new AlertDialog.Builder(this)
+                .setTitle("Выдать все разрешения Atlas?")
+                .setMessage("Через локальный ADB или Telnet Atlas получит права на привязку виджетов, "
+                        + "изменение системных и защищённых настроек, показ поверх окон и точную геолокацию.\n\n"
+                        + "Также включится служба специальных возможностей Atlas. Она может читать содержимое окон "
+                        + "для кнопок «Домой» и «Все приложения». Действия кнопок настраиваются отдельно.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Выдать", (dialog, which) -> {
+                    result.setVisibility(View.VISIBLE);
+                    result.setText("Проверка разрешений…");
+                    LauncherPermissions.grant(this, report -> result.post(() -> {
+                        result.setText(report);
+                        updateRedirectState();
+                    }));
+                })));
+        system.addView(result);
+        LinearLayout appWidgets = expandable(system, "Только привязка виджетов с компьютера");
+        appWidgets.addView(hint("Если на прошивке 2026 года нет окна привязки, нажмите «Выдать все разрешения» "
+                + "или выполните с компьютера только команду для виджетов."));
         TextView grantCommand = hint("adb shell appwidget grantbind --package " + getPackageName() + " --user 0");
         grantCommand.setTypeface(Typeface.MONOSPACE);
         appWidgets.addView(grantCommand);
