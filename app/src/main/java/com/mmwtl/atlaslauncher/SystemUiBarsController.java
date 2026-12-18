@@ -326,6 +326,44 @@ final class SystemUiBarsController {
     }
 
     /** Toggles custom SystemUI bars ON or OFF on a background thread and reports result via Toast and widget state. */
+    void setForcedNavApps(String packages, Runnable onSuccess) {
+        worker.execute(() -> {
+            try {
+                SharedPreferences prefs = appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+                String key = SystemUiBarsConfig.FORCED_NAV_APPS;
+                String previous = prefs.getString(key, "");
+                if (!packages.equals(previous)) {
+                    Endpoint endpoint = findReachableEndpoint();
+                    String current = readNavigationPolicy(endpoint);
+                    String next = NavigationPolicy.update(current, previous, packages);
+                    if (!next.equals(current)) {
+                        String command = next.isEmpty() ? "settings delete global policy_control"
+                                : "settings put global policy_control " + shellQuote(next);
+                        adb.exec(endpoint.host, endpoint.port, command, 4_000);
+                        if (!next.equals(readNavigationPolicy(endpoint))) {
+                            throw new IOException("OneOS не применила правило навигации");
+                        }
+                    }
+                    prefs.edit().putString(key, packages).apply();
+                    SystemUiBarsConfig.notifyChanged(appContext);
+                }
+                main.post(onSuccess);
+            } catch (IOException error) {
+                showToast("Режим навигации: " + shortError(error));
+            }
+        });
+    }
+
+    private String readNavigationPolicy(Endpoint endpoint) throws IOException {
+        String value = adb.exec(endpoint.host, endpoint.port,
+                "settings get global policy_control && echo ATLAS_END", 4_000).replace("\r", "");
+        if (!value.endsWith("\nATLAS_END\n")) {
+            throw new IOException("Не удалось прочитать policy_control");
+        }
+        value = value.substring(0, value.length() - "\nATLAS_END\n".length());
+        return "null".equals(value) ? "" : value;
+    }
+
     void toggle() {
         if (busy) return;
         busy = true;

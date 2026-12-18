@@ -107,6 +107,7 @@ final class SystemUiBarsConfig {
 
     // Content scale inside top/bottom bars (percentage, independent of bar height)
     static final String TOP_SCALE_PCT = "sysui_bar_top_scale_pct";
+    static final String FORCED_NAV_APPS = "sysui_bar_forced_nav_apps";
     static final String EDGE_TO_EDGE = "sysui_bar_edge_to_edge";
     static final String BOTTOM_SCALE_PCT = "sysui_bar_bottom_scale_pct";
     static final int DEFAULT_SCALE_PCT = 100;
@@ -161,7 +162,8 @@ final class SystemUiBarsConfig {
             BOTTOM_SHORTCUT_CUSTOM2_ICON,
             BOTTOM_SHORTCUT_CUSTOM3_ICON,
             TOP_ORDER,
-            BOTTOM_ORDER
+            BOTTOM_ORDER,
+            FORCED_NAV_APPS
     };
 
     static final String[] INT_KEYS = {

@@ -91,6 +91,7 @@ final class BarConfig {
     static final int DEFAULT_BOTTOM_HEIGHT_DP = 120;
 
     static final String TOP_SCALE_PCT = "sysui_bar_top_scale_pct";
+    static final String FORCED_NAV_APPS = "sysui_bar_forced_nav_apps";
     static final String EDGE_TO_EDGE = "sysui_bar_edge_to_edge";
     static final String BOTTOM_SCALE_PCT = "sysui_bar_bottom_scale_pct";
     static final int DEFAULT_SCALE_PCT = 100;
@@ -103,7 +104,7 @@ final class BarConfig {
             "nav", "music", "star", "phone", "camera",
             "", "",
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP,
-            DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, false
+            DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, false, ""
     );
 
     final boolean topClock;
@@ -160,6 +161,7 @@ final class BarConfig {
     final int topScalePct;
     final int bottomScalePct;
     final boolean edgeToEdge;
+    final List<String> forcedNavApps;
 
     BarConfig(boolean topClock, boolean topDate, boolean topHideClockOnHome, boolean onHomeHint,
               boolean topAppChip, boolean topMedia,
@@ -180,7 +182,7 @@ final class BarConfig {
               String bottomShortcutCustom3Icon,
               String topOrderRaw, String bottomOrderRaw,
               int topHeightDp, int bottomHeightDp,
-              int topScalePct, int bottomScalePct, boolean edgeToEdge) {
+              int topScalePct, int bottomScalePct, boolean edgeToEdge, String forcedPackages) {
         this.topClock = topClock;
         this.topDate = topDate;
         this.topHideClockOnHome = topHideClockOnHome;
@@ -229,6 +231,8 @@ final class BarConfig {
         this.bottomHeightDp = clamp(bottomHeightDp, 72, 152);
         this.topScalePct = clamp(topScalePct, 75, 150);
         this.edgeToEdge = edgeToEdge;
+        this.forcedNavApps = forcedPackages == null || forcedPackages.isEmpty()
+                ? Collections.emptyList() : java.util.Arrays.asList(forcedPackages.split(","));
         this.bottomScalePct = clamp(bottomScalePct, 75, 150);
     }
 
@@ -283,7 +287,8 @@ final class BarConfig {
                 b.getInt(BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP),
                 b.getInt(TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
                 b.getInt(BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT),
-                b.getBoolean(EDGE_TO_EDGE, false)
+                b.getBoolean(EDGE_TO_EDGE, false),
+                b.getString(FORCED_NAV_APPS, "")
         );
     }
 
@@ -348,7 +353,8 @@ final class BarConfig {
                         colInt(c, BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP),
                         colInt(c, TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
                         colInt(c, BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT),
-                        colBool(c, EDGE_TO_EDGE, false)
+                        colBool(c, EDGE_TO_EDGE, false),
+                        colStr(c, FORCED_NAV_APPS)
                 );
             }
         } catch (Throwable t) {

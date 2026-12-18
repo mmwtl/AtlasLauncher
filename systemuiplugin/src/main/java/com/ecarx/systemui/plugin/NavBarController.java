@@ -345,14 +345,15 @@ final class NavBarController {
     }
 
     void applyConfig(BarConfig newConfig) {
-        boolean previousEdge = config.edgeToEdge;
+        BarConfig previous = config;
         this.config = newConfig != null ? newConfig : BarConfig.DEFAULT;
         int desiredHeightPx = computeBarHeightPx(this.config.bottomHeightDp);
         if (navWindowRoot != null
-                && (previousEdge != config.edgeToEdge || desiredHeightPx != actualBarHeightPx || this.config.bottomScalePct != appliedScalePct)) {
+                && (previous.edgeToEdge != config.edgeToEdge || desiredHeightPx != actualBarHeightPx || this.config.bottomScalePct != appliedScalePct)) {
             attachOrRecreate();
             return;
         }
+        if (!previous.forcedNavApps.equals(config.forcedNavApps)) applyWindowState(lastWindowState);
         applyElementVisibility();
         refreshShortcutIcons();
         if (navWindowRoot != null && (config.bottomTempLeft || config.bottomTempRight)) {
@@ -373,7 +374,8 @@ final class NavBarController {
         }
 
         if (navWindowRoot != null) {
-            boolean shouldHide = !forceVisible && state.isNavBarHidden();
+            boolean shouldHide = !forceVisible && state.isNavBarHidden()
+                    && !config.forcedNavApps.contains(state.packageName);
             sampling.update(navWindowRoot, config.edgeToEdge && !shouldHide);
             int targetVis = shouldHide ? View.GONE : View.VISIBLE;
             if (navWindowRoot.getVisibility() != targetVis) {
