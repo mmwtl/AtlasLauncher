@@ -60,6 +60,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Custom top status bar returned by {@link MainActivity#createSystemUIWidget(Context, android.os.Bundle)}.
@@ -984,6 +985,10 @@ final class StatusBarView extends FrameLayout {
         Network target = activeWifiNetwork;
         ConnectivityHelper.probeInternetAsync(target, result -> {
             internetProbeInFlight = false;
+            if (!Objects.equals(target, activeWifiNetwork)) {
+                if (activeWifiNetwork != null) triggerInternetProbe(true);
+                return;
+            }
             if (!ConnectivityHelper.isWifiConnected(safeContext)) {
                 ConnectivityHelper.setLastInternetState(ConnectivityHelper.InternetState.UNKNOWN);
             } else {
@@ -1328,61 +1333,43 @@ final class StatusBarView extends FrameLayout {
     private void refreshGps() {
         try {
             ConnectivityHelper.GpsSnapshot gps = ConnectivityHelper.readGpsSnapshot(safeContext);
-            int badge = lightStyle ? 0xFF15803D : 0xFF4ADE80;
-            gpsIcon.setSignalState(gps.enabled, gps.hasFix ? 1 : 0, gps.enabled && gps.hasFix, badge);
+            gpsIcon.setConnectionState(gps.enabled, gps.hasFix);
         } catch (Throwable t) {
-            gpsIcon.setSignalState(false, 0, false, 0);
+            gpsIcon.setConnectionState(false, false);
         }
     }
 
     private void refreshHotspot() {
         try {
-            ConnectivityHelper.HotspotState state = ConnectivityHelper.readHotspotState(safeContext);
-            int badge = lightStyle ? 0xFF0284C7 : 0xFF38BDF8;
-            hotspotIcon.setSignalState(state.isOn(), state.isOn() ? 1 : 0, state.isOn(), badge);
+            boolean on = ConnectivityHelper.readHotspotState(safeContext).isOn();
+            hotspotIcon.setConnectionState(on, on);
         } catch (Throwable t) {
-            hotspotIcon.setSignalState(false, 0, false, 0);
+            hotspotIcon.setConnectionState(false, false);
         }
     }
 
     private void refreshWifi() {
         try {
-            if (!ConnectivityHelper.isWifiEnabled(safeContext)) {
-                wifiIcon.setSignalState(false, 0, false, 0);
-                return;
-            }
-            if (ConnectivityHelper.isWifiConnected(safeContext)) {
-                int level = ConnectivityHelper.getWifiSignalLevel(safeContext);
-                ConnectivityHelper.InternetState net = ConnectivityHelper.getLastInternetState();
-                boolean showBadge = net == ConnectivityHelper.InternetState.LIMITED
-                        || net == ConnectivityHelper.InternetState.OFFLINE;
-                int badgeColor = net == ConnectivityHelper.InternetState.LIMITED
-                        ? (lightStyle ? 0xFFD97706 : 0xFFFBBF24)
-                        : (lightStyle ? 0xFFDC2626 : 0xFFF87171);
-                wifiIcon.setSignalState(true, Math.max(1, level), showBadge, badgeColor);
-            } else {
-                wifiIcon.setSignalState(true, 0, false, 0);
-            }
+            boolean enabled = ConnectivityHelper.isWifiEnabled(safeContext);
+            boolean connected = enabled && ConnectivityHelper.isWifiConnected(safeContext);
+            wifiIcon.setConnectionState(enabled,
+                    connected ? Math.max(1, ConnectivityHelper.getWifiSignalLevel(safeContext)) : 0,
+                    connected ? ConnectivityHelper.getLastInternetState() : ConnectivityHelper.InternetState.UNKNOWN);
         } catch (Throwable t) {
-            wifiIcon.setSignalState(false, 0, false, 0);
+            wifiIcon.setConnectionState(false, false);
         }
     }
 
     private void refreshBluetooth() {
         try {
-            if (!ConnectivityHelper.isBluetoothEnabled()) {
-                btIcon.setSignalState(false, 0, false, 0);
-                return;
-            }
-            boolean connected = ConnectivityHelper.isAnyBluetoothConnected();
-            int badge = lightStyle ? 0xFF0284C7 : 0xFF38BDF8;
-            btIcon.setSignalState(true, connected ? 1 : 0, connected, badge);
+            boolean enabled = ConnectivityHelper.isBluetoothEnabled();
+            boolean connected = enabled && ConnectivityHelper.isAnyBluetoothConnected();
+            btIcon.setConnectionState(enabled, connected);
         } catch (Throwable t) {
-            btIcon.setSignalState(false, 0, false, 0);
+            btIcon.setConnectionState(false, false);
         }
     }
 
-    @SuppressLint("MissingPermission")
     private void refreshNetwork() {
         if (!config.topNetwork) {
             netGroup.setVisibility(View.GONE);
@@ -1410,7 +1397,9 @@ final class StatusBarView extends FrameLayout {
                 netLabelView.setText("4G");
             } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
                 ConnectivityHelper.InternetState net = ConnectivityHelper.getLastInternetState();
-                if (net == ConnectivityHelper.InternetState.LIMITED) {
+                if (config.topWifi) {
+                    netGroup.setVisibility(View.GONE);
+                } else if (net == ConnectivityHelper.InternetState.LIMITED) {
                     netGroup.setVisibility(View.VISIBLE);
                     netIcon.setSignalState(true, 2, false, 0);
                     netLabelView.setText("Бел. сп.");

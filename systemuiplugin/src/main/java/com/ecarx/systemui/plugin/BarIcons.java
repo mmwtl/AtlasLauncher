@@ -112,6 +112,8 @@ final class BarIcons {
         private int color;
         private int level = 4; // Used for Wi-Fi / network bars (0..4) or connected badge (1/0).
         private boolean enabled = true;
+        // Only top-bar indicators use connection states. Popup rows keep their own icon styling.
+        private ConnectivityHelper.InternetState internetState;
         private boolean accentBadge = false;
         private int badgeColor = 0xFF38BDF8;
 
@@ -138,6 +140,18 @@ final class BarIcons {
             }
         }
 
+        void setConnectionState(boolean enabled, boolean connected) {
+            setConnectionState(enabled, connected ? 1 : 0, ConnectivityHelper.InternetState.UNKNOWN);
+        }
+
+        void setConnectionState(boolean enabled, int level, ConnectivityHelper.InternetState internet) {
+            if (this.enabled == enabled && this.level == level && internetState == internet) return;
+            this.enabled = enabled;
+            this.level = level;
+            internetState = internet;
+            invalidateSelf();
+        }
+
         void setSignalState(boolean enabled, int level, boolean accentBadge, int badgeColor) {
             boolean changed = this.enabled != enabled || this.level != level
                     || this.accentBadge != accentBadge || this.badgeColor != badgeColor;
@@ -158,7 +172,9 @@ final class BarIcons {
             float cy = b.exactCenterY();
             float u = size / 24f; // 24x24 virtual viewport
 
-            int activeColor = enabled ? color : withAlpha(color, 95);
+            boolean indicator = internetState != null;
+            boolean active = enabled && (!indicator || level > 0);
+            int activeColor = active ? color : withAlpha(color, indicator ? 118 : 95);
             int mutedColor = withAlpha(color, 75);
             strokePaint.setColor(activeColor);
             strokePaint.setStrokeWidth(Math.max(1.5f, 2.1f * u));
@@ -631,31 +647,41 @@ final class BarIcons {
 
                 case WIFI:
                     strokePaint.setStrokeWidth(Math.max(1.4f, 2f * u));
-                    // 3 arcs + dot
+                    // Leave a gap between the right ends of the arcs and the shield.
+                    boolean limited = internetState == ConnectivityHelper.InternetState.LIMITED;
                     for (int ring = 1; ring <= 3; ring++) {
                         float radius = ring * 3.4f * u;
                         boolean lit = enabled && level >= ring;
-                        strokePaint.setColor(lit ? color : mutedColor);
+                        strokePaint.setColor(lit || (indicator && !active) ? activeColor : mutedColor);
                         rect.set(12f * u - radius, 18.5f * u - radius, 12f * u + radius, 18.5f * u + radius);
-                        canvas.drawArc(rect, -135f, 90f, false, strokePaint);
+                        canvas.drawArc(rect, -135f, limited ? 73f : 90f, false, strokePaint);
                     }
-                    fillPaint.setColor(enabled && level >= 0 ? color : mutedColor);
+                    if (!indicator && !enabled) fillPaint.setColor(mutedColor);
                     canvas.drawCircle(12f * u, 18.8f * u, 1.5f * u, fillPaint);
+                    strokePaint.setColor(activeColor);
                     if (!enabled) {
-                        strokePaint.setColor(activeColor);
-                        canvas.drawLine(5f * u, 5f * u, 19f * u, 19f * u, strokePaint);
-                    } else if (accentBadge) {
-                        fillPaint.setColor(badgeColor);
-                        canvas.drawCircle(19f * u, 18.5f * u, 2.3f * u, fillPaint);
+                        canvas.drawLine(4f * u, 4f * u, 20f * u, 20f * u, strokePaint);
+                    } else if (internetState == ConnectivityHelper.InternetState.OFFLINE) {
+                        canvas.drawLine(20f * u, 14f * u, 20f * u, 18f * u, strokePaint);
+                        canvas.drawCircle(20f * u, 21.5f * u, 1.15f * u, fillPaint);
+                    } else if (limited) {
+                        strokePaint.setStrokeWidth(1.6f * u);
+                        path.reset();
+                        path.moveTo(19.5f * u, 13f * u);
+                        path.lineTo(23f * u, 14.5f * u);
+                        path.lineTo(23f * u, 17.5f * u);
+                        path.quadTo(23f * u, 20.5f * u, 19.5f * u, 22.5f * u);
+                        path.quadTo(16f * u, 20.5f * u, 16f * u, 17.5f * u);
+                        path.lineTo(16f * u, 14.5f * u);
+                        path.close();
+                        canvas.drawPath(path, strokePaint);
                     }
                     break;
 
                 case HOTSPOT:
                     // Concentric dual broadcast arcs around a central emitter dot
                     strokePaint.setStrokeWidth(Math.max(1.3f, 1.85f * u));
-                    int hsArcColor = enabled ? color : mutedColor;
-                    strokePaint.setColor(hsArcColor);
-                    fillPaint.setColor(enabled ? color : activeColor);
+                    if (!indicator && !enabled) strokePaint.setColor(mutedColor);
                     canvas.drawCircle(12f * u, 12f * u, 2.0f * u, fillPaint);
                     for (int ring = 1; ring <= 2; ring++) {
                         float rad = ring * 3.8f * u + 1.2f * u;
@@ -663,27 +689,26 @@ final class BarIcons {
                         canvas.drawArc(rect, -42f, 84f, false, strokePaint);
                         canvas.drawArc(rect, 138f, 84f, false, strokePaint);
                     }
-                    if (accentBadge) {
-                        fillPaint.setColor(badgeColor);
-                        canvas.drawCircle(19f * u, 18.5f * u, 2.2f * u, fillPaint);
+                    if (indicator && !enabled) {
+                        canvas.drawLine(4f * u, 4f * u, 20f * u, 20f * u, strokePaint);
                     }
                     break;
 
                 case GPS:
                     // Clean satellite crosshair / location target
                     strokePaint.setStrokeWidth(Math.max(1.3f, 1.85f * u));
-                    int gpsRingColor = enabled ? color : activeColor;
-                    strokePaint.setColor(gpsRingColor);
                     canvas.drawCircle(12f * u, 12f * u, 5.5f * u, strokePaint);
                     canvas.drawLine(12f * u, 3.2f * u, 12f * u, 6.2f * u, strokePaint);
                     canvas.drawLine(12f * u, 17.8f * u, 12f * u, 20.8f * u, strokePaint);
                     canvas.drawLine(3.2f * u, 12f * u, 6.2f * u, 12f * u, strokePaint);
                     canvas.drawLine(17.8f * u, 12f * u, 20.8f * u, 12f * u, strokePaint);
-                    if (enabled) {
-                        fillPaint.setColor(accentBadge ? badgeColor : mutedColor);
-                        canvas.drawCircle(12f * u, 12f * u, (accentBadge ? 2.4f : 1.7f) * u, fillPaint);
-                    } else {
+                    if (!enabled) {
                         canvas.drawLine(5f * u, 5f * u, 19f * u, 19f * u, strokePaint);
+                    } else if (indicator && level > 0) {
+                        canvas.drawCircle(12f * u, 12f * u, 2.4f * u, fillPaint);
+                    } else if (!indicator) {
+                        fillPaint.setColor(mutedColor);
+                        canvas.drawCircle(12f * u, 12f * u, 1.7f * u, fillPaint);
                     }
                     break;
 
@@ -697,7 +722,9 @@ final class BarIcons {
                     path.lineTo(16.2f * u, 8.2f * u);
                     path.lineTo(7.5f * u, 15.8f * u);
                     canvas.drawPath(path, strokePaint);
-                    if (accentBadge) {
+                    if (indicator && !enabled) {
+                        canvas.drawLine(4f * u, 4f * u, 20f * u, 20f * u, strokePaint);
+                    } else if (accentBadge) {
                         fillPaint.setColor(badgeColor);
                         canvas.drawCircle(18.5f * u, 12f * u, 2.1f * u, fillPaint);
                     }
