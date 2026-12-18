@@ -66,10 +66,19 @@ final class NavBarController {
     private View navWindowRoot;
     private View diagOverlayView;
 
-    private static final int ITYPE_EXTRA_NAVIGATION_BAR = 19;
+    private static int extraNavigationType() {
+        try {
+            return Class.forName("android.view.InsetsState").getField("ITYPE_EXTRA_NAVIGATION_BAR").getInt(null);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return 19; // Verified on G636 when hidden fields are inaccessible.
+        }
+    }
+
+    private static final int ITYPE_EXTRA_NAVIGATION_BAR = extraNavigationType();
     private boolean extraInsetAttached;
     private final BarSampling sampling = new BarSampling(this::applyTheme);
-    private boolean preferTypeNavBar = true;
+    private boolean preferTypeNavBar;
+    private boolean preview;
     private int activeWindowType = 0;
     private int navBarHeightResPx = 0;
     private int actualBarHeightPx = 120;
@@ -163,7 +172,7 @@ final class NavBarController {
     }
 
     void enableDemoHvac() {
-        preferTypeNavBar = false;
+        preview = true;
         hvacControl.enableDemoFallback();
     }
 
@@ -185,7 +194,8 @@ final class NavBarController {
         // [0, 1800]), rendering our bar in OEM type=2059 (geely_dock) fills that exact reserved
         // strip reliably without fighting SystemUI's hidden NavigationBar0 surface.
         extraInsetAttached = false;
-        int[] candidates = config.edgeToEdge
+        int[] candidates = preview ? new int[]{WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
+                : config.autoInset
                 ? new int[]{TYPE_OEM_DOCK, TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
                 : preferTypeNavBar
                 ? new int[]{TYPE_NAVIGATION_BAR, TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
@@ -194,7 +204,7 @@ final class NavBarController {
         int attachedType = 0;
         for (int i = 0; i < candidates.length; i++) {
             int candidateType = candidates[i];
-            boolean provideInset = config.edgeToEdge && i == 0;
+            boolean provideInset = !preview && config.autoInset && i == 0;
             View candidateView = buildNavBarView(safeContext, true);
             candidateView.setOnApplyWindowInsetsListener((v, insets) -> {
                 try {
@@ -349,11 +359,12 @@ final class NavBarController {
         this.config = newConfig != null ? newConfig : BarConfig.DEFAULT;
         int desiredHeightPx = computeBarHeightPx(this.config.bottomHeightDp);
         if (navWindowRoot != null
-                && (previous.edgeToEdge != config.edgeToEdge || desiredHeightPx != actualBarHeightPx || this.config.bottomScalePct != appliedScalePct)) {
+                && (previous.autoInset != config.autoInset || desiredHeightPx != actualBarHeightPx
+                        || config.bottomScalePct != appliedScalePct)) {
             attachOrRecreate();
             return;
         }
-        if (!previous.forcedNavApps.equals(config.forcedNavApps)) applyWindowState(lastWindowState);
+        applyWindowState(lastWindowState);
         applyElementVisibility();
         refreshShortcutIcons();
         if (navWindowRoot != null && (config.bottomTempLeft || config.bottomTempRight)) {
@@ -367,8 +378,6 @@ final class NavBarController {
                 && !SystemActions.HVAC_PACKAGE.equals(state.packageName);
         lastWindowState = state;
         boolean light = state.isNavLightStyle(safeContext);
-        applyTheme(light);
-
         if (leftHvac && navWindowRoot != null && (config.bottomTempLeft || config.bottomTempRight)) {
             hvacControl.refreshAsync();
         }
@@ -376,7 +385,7 @@ final class NavBarController {
         if (navWindowRoot != null) {
             boolean shouldHide = !forceVisible && state.isNavBarHidden()
                     && !config.forcedNavApps.contains(state.packageName);
-            sampling.update(navWindowRoot, config.edgeToEdge && !shouldHide);
+            sampling.update(navWindowRoot, config.bottomTheme == BarConfig.THEME_BACKGROUND && !shouldHide);
             int targetVis = shouldHide ? View.GONE : View.VISIBLE;
             if (navWindowRoot.getVisibility() != targetVis) {
                 navWindowRoot.setVisibility(targetVis);
@@ -384,6 +393,7 @@ final class NavBarController {
                         + " (" + state.summary() + ")");
             }
         }
+        applyTheme(light);
     }
 
     private View buildNavBarView(Context context, boolean bindLiveRefs) {
@@ -818,11 +828,12 @@ final class NavBarController {
     }
 
     private void applyTheme(boolean light) {
-        light = sampling.resolve(light);
+        light = config.isLight(config.bottomTheme, safeContext, sampling.resolve(light));
         this.lightStyle = light;
-        int bgColor = light ? 0xE8EEF2F7 : 0xEB10141C;
-        if (config.edgeToEdge) bgColor = light ? 0x66EEF2F7 : 0x6610141C;
-        int fgColor = light ? 0xFF1A1F28 : 0xFFF3F6FA;
+        boolean atlas = config.bottomTheme == BarConfig.THEME_ATLAS;
+        int bgColor = BarConfig.background(atlas ? config.surface : light ? 0xFFEEF2F7 : 0xFF10141C,
+                config.bottomTransparency);
+        int fgColor = atlas ? config.text : light ? 0xFF1A1F28 : 0xFFF3F6FA;
         int dividerColor = light ? 0x22000000 : 0x26FFFFFF;
         int rippleColor = light ? 0x22000000 : 0x2EFFFFFF;
 
@@ -903,11 +914,14 @@ final class NavBarController {
         DisplayMetrics dm = safeContext.getResources().getDisplayMetrics();
         String typeDesc = activeWindowType == TYPE_NAVIGATION_BAR ? "2019 (TYPE_NAVIGATION_BAR)"
                 : activeWindowType == TYPE_OEM_DOCK ? "2059 (geely_dock OEM)"
+                : activeWindowType == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY ? "2038 (overlay)"
                 : activeWindowType + " (detached)";
         return "UID: " + Process.myUid() + " | PID: " + Process.myPid()
                 + "\nNavWindow: " + typeDesc
-                + "\nExtra inset 19: " + (config.edgeToEdge ? (extraInsetAttached ? "attached" : "fallback") : "off")
-                + "\nPreferred: " + (!config.edgeToEdge && preferTypeNavBar ? "2019" : "2059")
+                + (preview ? "\nExtra inset: unavailable in preview"
+                        : "\nExtra inset " + ITYPE_EXTRA_NAVIGATION_BAR + ": "
+                        + (config.autoInset ? (extraInsetAttached ? "attached" : "fallback") : "off"))
+                + "\nPreferred: " + (preview ? "2038" : !config.autoInset && preferTypeNavBar ? "2019" : "2059")
                 + " | Fallback: " + fallbackReason
                 + "\nnavigation_bar_height: " + navBarHeightResPx + "px | Bar: " + actualBarHeightPx + "px"
                 + "\nDisplay: " + dm.widthPixels + "x" + dm.heightPixels + " @" + dm.densityDpi + "dpi"
@@ -965,7 +979,7 @@ final class NavBarController {
         card.addView(actions, actionsLp);
 
         String switchLabel = preferTypeNavBar ? "Режим 2059 (OEM)" : "Режим 2019 (NavBar)";
-        actions.addView(makeDiagButton(switchLabel, 0xFF2563EB, v -> {
+        if (!preview && !config.autoInset) actions.addView(makeDiagButton(switchLabel, 0xFF2563EB, v -> {
             preferTypeNavBar = !preferTypeNavBar;
             dismissDiagnostics();
             attachOrRecreate();

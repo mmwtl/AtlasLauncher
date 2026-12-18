@@ -738,7 +738,7 @@ final class StatusBarView extends FrameLayout {
     void applyWindowState(WindowState state) {
         if (state == null) return;
         lastWindowState = state;
-        sampling.update(this, attachedToWindow && config.edgeToEdge);
+        sampling.update(this, attachedToWindow && config.topTheme == BarConfig.THEME_BACKGROUND);
         boolean light = state.isLightStyle(safeContext);
         applyTheme(light);
         applyClockDateVisibility();
@@ -754,16 +754,14 @@ final class StatusBarView extends FrameLayout {
     }
 
     private void applyTheme(boolean light) {
-        light = sampling.resolve(light);
+        light = config.isLight(config.topTheme, safeContext, sampling.resolve(light));
         this.lightStyle = light;
-        int primary = light ? 0xFF1A1F28 : 0xFFF5F8FC;
-        int muted = light ? 0xFF566070 : 0xFFB8C6D8;
+        boolean atlas = config.topTheme == BarConfig.THEME_ATLAS;
+        int primary = atlas ? config.text : light ? 0xFF1A1F28 : 0xFFF5F8FC;
+        int muted = atlas ? config.muted : light ? 0xFF566070 : 0xFFB8C6D8;
         int pillFill = light ? 0x1A000000 : 0x24FFFFFF;
-        // Solid light frosted fill in light mode overrides dark system statusBarColor behind the bar.
-        int barScrim = light ? 0xE8EEF2F7 : 0x6E0B0F17;
-
-        if (config.edgeToEdge) barScrim = light ? 0x66EEF2F7 : 0x660B0F17;
-        setBackgroundColor(barScrim);
+        int surface = atlas ? config.surface : light ? 0xFFEEF2F7 : 0xFF0B0F17;
+        setBackgroundColor(BarConfig.background(surface, config.topTransparency));
         clockView.setTextColor(primary);
         dateView.setTextColor(muted);
         appChipView.setTextColor(primary);
@@ -817,7 +815,7 @@ final class StatusBarView extends FrameLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         attachedToWindow = true;
-        sampling.update(this, config.edgeToEdge);
+        sampling.update(this, config.topTheme == BarConfig.THEME_BACKGROUND);
         registerReceivers();
         mediaTracker.start();
         projectionController.start();

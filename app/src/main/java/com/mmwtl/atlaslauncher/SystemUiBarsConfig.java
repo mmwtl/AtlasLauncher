@@ -108,6 +108,12 @@ final class SystemUiBarsConfig {
     // Content scale inside top/bottom bars (percentage, independent of bar height)
     static final String TOP_SCALE_PCT = "sysui_bar_top_scale_pct";
     static final String FORCED_NAV_APPS = "sysui_bar_forced_nav_apps";
+    static final String AUTO_INSET = "sysui_bar_auto_inset";
+    static final String TOP_TRANSPARENCY = "sysui_bar_top_transparency";
+    static final String BOTTOM_TRANSPARENCY = "sysui_bar_bottom_transparency";
+    static final String TOP_THEME = "sysui_bar_top_theme";
+    static final String BOTTOM_THEME = "sysui_bar_bottom_theme";
+    static final int THEME_ATLAS = 1;
     static final String EDGE_TO_EDGE = "sysui_bar_edge_to_edge";
     static final String BOTTOM_SCALE_PCT = "sysui_bar_bottom_scale_pct";
     static final int DEFAULT_SCALE_PCT = 100;
@@ -145,7 +151,7 @@ final class SystemUiBarsConfig {
             BOTTOM_SHORTCUT_CUSTOM2,
             BOTTOM_SHORTCUT_CUSTOM3,
             BOTTOM_SHORTCUTS_MONOCHROME,
-            EDGE_TO_EDGE
+            AUTO_INSET
     };
 
     static final String[] STRING_KEYS = {
@@ -170,12 +176,15 @@ final class SystemUiBarsConfig {
             TOP_HEIGHT_DP,
             BOTTOM_HEIGHT_DP,
             TOP_SCALE_PCT,
-            BOTTOM_SCALE_PCT
+            BOTTOM_SCALE_PCT, TOP_THEME, BOTTOM_THEME, TOP_TRANSPARENCY, BOTTOM_TRANSPARENCY
     };
 
     private static final String[] CURSOR_COLUMNS;
     static {
-        CURSOR_COLUMNS = new String[BOOL_KEYS.length + STRING_KEYS.length + INT_KEYS.length];
+        CURSOR_COLUMNS = new String[BOOL_KEYS.length + STRING_KEYS.length + INT_KEYS.length + 3];
+        CURSOR_COLUMNS[CURSOR_COLUMNS.length - 3] = ThemeProvider.COL_COLOR_SURFACE;
+        CURSOR_COLUMNS[CURSOR_COLUMNS.length - 2] = ThemeProvider.COL_COLOR_TEXT_PRIMARY;
+        CURSOR_COLUMNS[CURSOR_COLUMNS.length - 1] = ThemeProvider.COL_COLOR_TEXT_SECONDARY;
         System.arraycopy(BOOL_KEYS, 0, CURSOR_COLUMNS, 0, BOOL_KEYS.length);
         System.arraycopy(STRING_KEYS, 0, CURSOR_COLUMNS, BOOL_KEYS.length, STRING_KEYS.length);
         System.arraycopy(INT_KEYS, 0, CURSOR_COLUMNS, BOOL_KEYS.length + STRING_KEYS.length, INT_KEYS.length);
@@ -192,7 +201,7 @@ final class SystemUiBarsConfig {
                 || BOTTOM_SHORTCUT_CUSTOM.equals(key)
                 || BOTTOM_SHORTCUT_CUSTOM2.equals(key)
                 || BOTTOM_SHORTCUT_CUSTOM3.equals(key)
-                || EDGE_TO_EDGE.equals(key) || BOTTOM_SHORTCUTS_MONOCHROME.equals(key));
+                || BOTTOM_SHORTCUTS_MONOCHROME.equals(key));
     }
 
     static String defaultShortcutIcon(String iconKey) {
@@ -246,6 +255,7 @@ final class SystemUiBarsConfig {
     }
 
     static int defaultInt(String key) {
+        if (TOP_TRANSPARENCY.equals(key) || BOTTOM_TRANSPARENCY.equals(key)) return 60;
         if (TOP_HEIGHT_DP.equals(key)) return DEFAULT_TOP_HEIGHT_DP;
         if (BOTTOM_HEIGHT_DP.equals(key)) return DEFAULT_BOTTOM_HEIGHT_DP;
         if (TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return DEFAULT_SCALE_PCT;
@@ -277,7 +287,14 @@ final class SystemUiBarsConfig {
 
     static int getInt(SharedPreferences prefs, String key) {
         int def = defaultInt(key);
+        // Preserve the window-based appearance for users who explicitly disabled the old experiment.
+        if (prefs != null && !prefs.getBoolean(EDGE_TO_EDGE, true)) {
+            if (TOP_THEME.equals(key) || BOTTOM_THEME.equals(key)) def = 3;
+            if (TOP_TRANSPARENCY.equals(key) || BOTTOM_TRANSPARENCY.equals(key)) def = 10;
+        }
         int raw = prefs == null ? def : prefs.getInt(key, def);
+        if (TOP_TRANSPARENCY.equals(key) || BOTTOM_TRANSPARENCY.equals(key)) return Math.max(0, Math.min(100, raw));
+        if (TOP_THEME.equals(key) || BOTTOM_THEME.equals(key)) return Math.max(0, Math.min(3, raw));
         if (TOP_HEIGHT_DP.equals(key)) return clampTopHeightDp(raw);
         if (BOTTOM_HEIGHT_DP.equals(key)) return clampBottomHeightDp(raw);
         if (TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return clampScalePct(raw);
@@ -296,23 +313,23 @@ final class SystemUiBarsConfig {
         for (String key : INT_KEYS) {
             bundle.putInt(key, getInt(prefs, key));
         }
+        AtlasTheme.Palette palette = AtlasTheme.palette(context, ThemeMode.isNight(context));
+        bundle.putInt(ThemeProvider.COL_COLOR_SURFACE, palette.surface);
+        bundle.putInt(ThemeProvider.COL_COLOR_TEXT_PRIMARY, palette.text);
+        bundle.putInt(ThemeProvider.COL_COLOR_TEXT_SECONDARY, palette.textMuted);
         bundle.putBoolean(EXTRA_ON_HOME, homeVisible);
         return bundle;
     }
 
     static MatrixCursor toCursor(Context context) {
-        SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+        Bundle values = toBundle(context);
         MatrixCursor cursor = new MatrixCursor(CURSOR_COLUMNS, 1);
         Object[] row = new Object[CURSOR_COLUMNS.length];
-        for (int i = 0; i < BOOL_KEYS.length; i++) {
-            row[i] = isEnabled(prefs, BOOL_KEYS[i]) ? 1 : 0;
-        }
-        for (int i = 0; i < STRING_KEYS.length; i++) {
-            row[BOOL_KEYS.length + i] = getTarget(prefs, STRING_KEYS[i]);
-        }
-        int intOffset = BOOL_KEYS.length + STRING_KEYS.length;
-        for (int i = 0; i < INT_KEYS.length; i++) {
-            row[intOffset + i] = getInt(prefs, INT_KEYS[i]);
+        for (int i = 0; i < CURSOR_COLUMNS.length; i++) {
+            String key = CURSOR_COLUMNS[i];
+            if (i < BOOL_KEYS.length) row[i] = values.getBoolean(key) ? 1 : 0;
+            else if (i < BOOL_KEYS.length + STRING_KEYS.length) row[i] = values.getString(key);
+            else row[i] = values.getInt(key);
         }
         cursor.addRow(row);
         return cursor;

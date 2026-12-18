@@ -4,6 +4,7 @@ import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.database.Cursor;
@@ -338,6 +339,11 @@ public final class ThemeProvider extends ContentProvider {
     static void notifyChanged(Context context) {
         Context app = context.getApplicationContext();
         app.getContentResolver().notifyChange(Uri.parse(CONTENT_URI_STRING), null);
+        SharedPreferences bars = app.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+        if (SystemUiBarsConfig.getInt(bars, SystemUiBarsConfig.TOP_THEME) == SystemUiBarsConfig.THEME_ATLAS
+                || SystemUiBarsConfig.getInt(bars, SystemUiBarsConfig.BOTTOM_THEME) == SystemUiBarsConfig.THEME_ATLAS) {
+            SystemUiBarsConfig.notifyChanged(app);
+        }
         Snapshot snap = snapshot(app, null);
         Bundle extras = snap.toBundle("");
         Set<String> packages = new LinkedHashSet<>();

@@ -1,0 +1,40 @@
+package com.mmwtl.atlaslauncher;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import android.content.SharedPreferences;
+
+import org.junit.Test;
+
+import java.lang.reflect.Proxy;
+import java.util.HashMap;
+import java.util.Map;
+
+public class SystemUiBarsConfigTest {
+    private final Map<String, Object> values = new HashMap<>();
+    private final SharedPreferences prefs = (SharedPreferences) Proxy.newProxyInstance(
+            SharedPreferences.class.getClassLoader(), new Class<?>[]{SharedPreferences.class},
+            (proxy, method, args) -> values.getOrDefault(args[0], args[1]));
+
+    @Test
+    public void automaticInsetIsIndependentOfLegacyAppearance() {
+        assertTrue(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.AUTO_INSET));
+        assertEquals(60, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_TRANSPARENCY));
+        values.put(SystemUiBarsConfig.EDGE_TO_EDGE, false);
+        assertTrue(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.AUTO_INSET));
+        assertEquals(10, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_TRANSPARENCY));
+        assertEquals(3, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_THEME));
+    }
+
+    @Test
+    public void panelsKeepSeparateThemeAndTransparencyWithinBounds() {
+        values.put(SystemUiBarsConfig.TOP_THEME, SystemUiBarsConfig.THEME_ATLAS);
+        values.put(SystemUiBarsConfig.TOP_TRANSPARENCY, -5);
+        values.put(SystemUiBarsConfig.BOTTOM_TRANSPARENCY, 105);
+        assertEquals(1, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_THEME));
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_THEME));
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_TRANSPARENCY));
+        assertEquals(100, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_TRANSPARENCY));
+    }
+}

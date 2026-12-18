@@ -2121,11 +2121,11 @@ public final class SettingsActivity extends ScaledActivity {
         controlCard.addView(autoHintView);
         refreshAutoHint.run();
 
-        LinearLayout edgeCard = card(content, "Поверх карты (эксперимент)",
-                "Панели становятся полупрозрачными и подстраивают цвет под фон. Док сообщает приложениям свою высоту. "
-                        + "Показ карты под панелями зависит от навигатора. Системные отступы ниже не меняются.");
-        toggle(edgeCard, "Включить Edge-to-Edge", SystemUiBarsConfig.EDGE_TO_EDGE, false, notify);
-
+        LinearLayout edgeCard = card(content, "Отступ нижнего бара",
+                "Док сообщает приложениям свою высоту. Приложение само решает, рисовать ли фон под доком. "
+                        + "Если прошивка не поддерживает отступ, док останется видимым поверх приложений.");
+        toggle(edgeCard, "Отступ по высоте дока", SystemUiBarsConfig.AUTO_INSET, true, notify);
+        edgeCard.addView(hint("Принудительный режим для отдельных приложений"));
         Button forcedApps = action(edgeCard, "Выбрать приложения", null);
         TextView selectedApps = hint("");
         edgeCard.addView(selectedApps);
@@ -2148,21 +2148,13 @@ public final class SettingsActivity extends ScaledActivity {
                 + "Кнопки могут оказаться под доком. Правило действует независимо от прозрачности и сохраняется после перезагрузки. "
                 + "Для отмены очистите список. Нужен локальный ADB."));
 
-        LinearLayout insetCard = card(content, "Высота и отступы баров",
-                "Задаёт высоту баров и системные отступы приложений разом (в кэше /data/resource-cache/, "
-                        + "read-only разделы прошивки не затрагиваются). Применение требует перезапуска Android (~15–20 сек).");
+        LinearLayout insetCard = card(content, "Высота панелей",
+                "Высота дока и его автоматический отступ меняются сразу. Высоту окна верхней панели задаёт OneOS.");
         int currentNavInsetPx = SystemUiBarsController.getSystemNavBarHeightPx();
         int currentStatusInsetPx = SystemUiBarsController.getSystemStatusBarHeightPx();
         boolean navInsetActive = currentNavInsetPx > 0;
         boolean statusInsetCustom = currentStatusInsetPx > 0
                 && currentStatusInsetPx != SystemUiBarsConfig.DEFAULT_TOP_HEIGHT_DP;
-        TextView insetStatusView = hint(navInsetActive
-                ? "Сейчас в системе: верх " + currentStatusInsetPx + " px, низ " + currentNavInsetPx
-                        + " px (приложения выше нижнего бара)"
-                : "Сейчас в системе: верх " + currentStatusInsetPx
-                        + " px, низ 0 px (приложения заходят под нижний бар)");
-        insetCard.addView(insetStatusView);
-
         insetCard.addView(hint("Верхний бар"));
         Button[] applyBtnHolder = new Button[1];
         Button[] rollbackBtnHolder = new Button[1];
@@ -2199,8 +2191,17 @@ public final class SettingsActivity extends ScaledActivity {
                     refreshInsetControls.run();
                 });
 
-        Button applyInsetBtn = action(insetCard, "", null);
-        Button rollbackInsetBtn = action(insetCard, "Вернуть штатные отступы OneOS", null);
+        Button advanced = action(insetCard, "Резервные системные отступы (idmap)", null);
+        LinearLayout reserve = column();
+        insetCard.addView(reserve);
+        reserve.setVisibility(View.GONE);
+        advanced.setOnClickListener(v -> reserve.setVisibility(
+                reserve.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        reserve.addView(hint("Системные значения OneOS без учёта дока: верх " + currentStatusInsetPx
+                + " px, низ " + currentNavInsetPx + " px. Если автоматический отступ не работает, "
+                + "можно задать отступы обеих панелей через idmap. Потребуется перезапуск Android."));
+        Button applyInsetBtn = action(reserve, "", null);
+        Button rollbackInsetBtn = action(reserve, "Вернуть штатные отступы OneOS", null);
         applyBtnHolder[0] = applyInsetBtn;
         rollbackBtnHolder[0] = rollbackInsetBtn;
         applyInsetBtn.setOnClickListener(v -> {
@@ -2236,7 +2237,7 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout topCard = card(content, "Верхний бар (строка состояния)",
                 "Включайте элементы и перетаскивайте за «≡», чтобы менять порядок. "
                         + "Элементы до «Медиаплеер» идут слева, после — справа.");
-        addBarScaleSlider(topCard, SystemUiBarsConfig.TOP_SCALE_PCT, notify);
+        addBarAppearance(topCard, true, notify);
         LinearLayout topList = column();
         topCard.addView(topList);
         Runnable[] rebuildTop = new Runnable[1];
@@ -2247,7 +2248,7 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout bottomCard = card(content, "Нижний бар (навигация и климат)",
                 "Включайте элементы и перетаскивайте за «≡», чтобы менять порядок. "
                         + "По умолчанию показана одна зона температуры (водитель).");
-        addBarScaleSlider(bottomCard, SystemUiBarsConfig.BOTTOM_SCALE_PCT, notify);
+        addBarAppearance(bottomCard, false, notify);
         LinearLayout bottomList = column();
         bottomCard.addView(bottomList);
         Runnable[] rebuildBottom = new Runnable[1];
@@ -2343,6 +2344,7 @@ public final class SettingsActivity extends ScaledActivity {
                 "Вернуть настройки элементов, порядок и высоту верхнего и нижнего баров по умолчанию.");
         action(actionsCard, "Сбросить настройки баров", () -> controller.setForcedNavApps("", () -> {
             SharedPreferences.Editor editor = prefs.edit();
+            editor.remove(SystemUiBarsConfig.EDGE_TO_EDGE);
             for (String key : SystemUiBarsConfig.BOOL_KEYS) {
                 editor.putBoolean(key, SystemUiBarsConfig.defaultBool(key));
             }
@@ -2660,12 +2662,28 @@ public final class SettingsActivity extends ScaledActivity {
         }
     }
 
-    private void addBarScaleSlider(LinearLayout parent, String key, Runnable notify) {
+    private void addBarAppearance(LinearLayout parent, boolean top, Runnable notify) {
+        String theme = top ? SystemUiBarsConfig.TOP_THEME : SystemUiBarsConfig.BOTTOM_THEME;
+        parent.addView(hint("Цвет панели и значков"));
+        choice(parent, new String[]{"По фону", "Atlas", "OneOS", "По окну"},
+                SystemUiBarsConfig.getInt(prefs, theme), index -> {
+                    prefs.edit().putInt(theme, index).apply();
+                    notify.run();
+                });
+        addBarSlider(parent, "Прозрачность фона",
+                top ? SystemUiBarsConfig.TOP_TRANSPARENCY : SystemUiBarsConfig.BOTTOM_TRANSPARENCY,
+                0, 100, notify);
+        addBarSlider(parent, "Масштаб содержимого",
+                top ? SystemUiBarsConfig.TOP_SCALE_PCT : SystemUiBarsConfig.BOTTOM_SCALE_PCT,
+                SystemUiBarsConfig.MIN_SCALE_PCT, SystemUiBarsConfig.MAX_SCALE_PCT, notify);
+    }
+
+    private void addBarSlider(LinearLayout parent, String label, String key, int min, int max, Runnable notify) {
         int current = SystemUiBarsConfig.getInt(prefs, key);
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Ui.text(this, "Масштаб содержимого", 14, Ui.TEXT_SECONDARY);
+        TextView title = Ui.text(this, label, 14, Ui.TEXT_SECONDARY);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView valueView = Ui.text(this, current + "%", 14, Ui.TEXT);
         valueView.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2674,16 +2692,16 @@ public final class SettingsActivity extends ScaledActivity {
         Ui.topMargin(header, 8);
 
         SeekBar slider = new SeekBar(this);
-        slider.setContentDescription("Масштаб содержимого");
-        int steps = (SystemUiBarsConfig.MAX_SCALE_PCT - SystemUiBarsConfig.MIN_SCALE_PCT)
+        slider.setContentDescription(label);
+        int steps = (max - min)
                 / SystemUiBarsConfig.SCALE_STEP_PCT;
         slider.setMax(steps);
         slider.setProgress(Math.max(0, Math.min(steps,
-                (current - SystemUiBarsConfig.MIN_SCALE_PCT) / SystemUiBarsConfig.SCALE_STEP_PCT)));
+                (current - min) / SystemUiBarsConfig.SCALE_STEP_PCT)));
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar bar, int progress, boolean user) {
-                int pct = SystemUiBarsConfig.MIN_SCALE_PCT + progress * SystemUiBarsConfig.SCALE_STEP_PCT;
+                int pct = min + progress * SystemUiBarsConfig.SCALE_STEP_PCT;
                 valueView.setText(pct + "%");
                 if (!user) return;
                 prefs.edit().putInt(key, pct).apply();

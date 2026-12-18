@@ -92,7 +92,14 @@ final class BarConfig {
 
     static final String TOP_SCALE_PCT = "sysui_bar_top_scale_pct";
     static final String FORCED_NAV_APPS = "sysui_bar_forced_nav_apps";
-    static final String EDGE_TO_EDGE = "sysui_bar_edge_to_edge";
+    static final String AUTO_INSET = "sysui_bar_auto_inset";
+    static final String TOP_TRANSPARENCY = "sysui_bar_top_transparency";
+    static final String BOTTOM_TRANSPARENCY = "sysui_bar_bottom_transparency";
+    static final String TOP_THEME = "sysui_bar_top_theme";
+    static final String BOTTOM_THEME = "sysui_bar_bottom_theme";
+    static final int THEME_ATLAS = 1;
+    static final int THEME_BACKGROUND = 0;
+    static final int THEME_SYSTEM = 2;
     static final String BOTTOM_SCALE_PCT = "sysui_bar_bottom_scale_pct";
     static final int DEFAULT_SCALE_PCT = 100;
 
@@ -104,7 +111,8 @@ final class BarConfig {
             "nav", "music", "star", "phone", "camera",
             "", "",
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP,
-            DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, false, ""
+            DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true, "",
+            0, 0, 60, 60, 0, 0, 0
     );
 
     final boolean topClock;
@@ -160,7 +168,9 @@ final class BarConfig {
     final int bottomHeightDp;
     final int topScalePct;
     final int bottomScalePct;
-    final boolean edgeToEdge;
+    final boolean autoInset;
+    final int topTheme, bottomTheme, topTransparency, bottomTransparency;
+    final int surface, text, muted;
     final List<String> forcedNavApps;
 
     BarConfig(boolean topClock, boolean topDate, boolean topHideClockOnHome, boolean onHomeHint,
@@ -182,7 +192,9 @@ final class BarConfig {
               String bottomShortcutCustom3Icon,
               String topOrderRaw, String bottomOrderRaw,
               int topHeightDp, int bottomHeightDp,
-              int topScalePct, int bottomScalePct, boolean edgeToEdge, String forcedPackages) {
+              int topScalePct, int bottomScalePct, boolean autoInset, String forcedPackages,
+              int topTheme, int bottomTheme, int topTransparency, int bottomTransparency,
+              int surface, int text, int muted) {
         this.topClock = topClock;
         this.topDate = topDate;
         this.topHideClockOnHome = topHideClockOnHome;
@@ -230,10 +242,31 @@ final class BarConfig {
         this.topHeightDp = clamp(topHeightDp, 56, 120);
         this.bottomHeightDp = clamp(bottomHeightDp, 72, 152);
         this.topScalePct = clamp(topScalePct, 75, 150);
-        this.edgeToEdge = edgeToEdge;
+        this.autoInset = autoInset;
+        this.topTheme = topTheme;
+        this.bottomTheme = bottomTheme;
+        this.topTransparency = clamp(topTransparency, 0, 100);
+        this.bottomTransparency = clamp(bottomTransparency, 0, 100);
+        this.surface = surface;
+        this.text = text;
+        this.muted = muted;
         this.forcedNavApps = forcedPackages == null || forcedPackages.isEmpty()
                 ? Collections.emptyList() : java.util.Arrays.asList(forcedPackages.split(","));
         this.bottomScalePct = clamp(bottomScalePct, 75, 150);
+    }
+
+    boolean isLight(int mode, Context context, boolean windowLight) {
+        if (mode == THEME_ATLAS) return android.graphics.Color.luminance(surface) > 0.4f;
+        if (mode == THEME_SYSTEM) {
+            int uiMode = context.getResources().getConfiguration().uiMode;
+            return (uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                    != android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        }
+        return windowLight;
+    }
+
+    static int background(int color, int transparency) {
+        return (color & 0x00FFFFFF) | (Math.round(255 * (100 - transparency) / 100f) << 24);
     }
 
     static BarConfig fromBundle(Bundle b) {
@@ -287,8 +320,11 @@ final class BarConfig {
                 b.getInt(BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP),
                 b.getInt(TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
                 b.getInt(BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT),
-                b.getBoolean(EDGE_TO_EDGE, false),
-                b.getString(FORCED_NAV_APPS, "")
+                b.getBoolean(AUTO_INSET, true),
+                b.getString(FORCED_NAV_APPS, ""),
+                b.getInt(TOP_THEME), b.getInt(BOTTOM_THEME),
+                b.getInt(TOP_TRANSPARENCY, 60), b.getInt(BOTTOM_TRANSPARENCY, 60),
+                b.getInt("color_surface"), b.getInt("color_text_primary"), b.getInt("color_text_secondary")
         );
     }
 
@@ -353,8 +389,12 @@ final class BarConfig {
                         colInt(c, BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP),
                         colInt(c, TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
                         colInt(c, BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT),
-                        colBool(c, EDGE_TO_EDGE, false),
-                        colStr(c, FORCED_NAV_APPS)
+                        colBool(c, AUTO_INSET, true),
+                        colStr(c, FORCED_NAV_APPS),
+                        colInt(c, TOP_THEME, 0), colInt(c, BOTTOM_THEME, 0),
+                        colInt(c, TOP_TRANSPARENCY, 60), colInt(c, BOTTOM_TRANSPARENCY, 60),
+                        colInt(c, "color_surface", 0), colInt(c, "color_text_primary", 0),
+                        colInt(c, "color_text_secondary", 0)
                 );
             }
         } catch (Throwable t) {
