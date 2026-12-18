@@ -124,7 +124,8 @@ final class FuelWidget {
             this.fuelColor = palette.accent;
             this.topValueColor = palette.text;
             this.topLabelColor = palette.textMuted;
-            this.bottomTextColor = palette.onAccent;
+            this.bottomTextColor = palette == AtlasTheme.ATLAS.day || palette == AtlasTheme.ATLAS.night
+                    ? 0xFF171717 : CustomThemes.bestOnAccent(fuelColor);
             this.dotColor = palette.text;
             this.night = night;
             // Subtle luminous meniscus separating empty surface from fuel fill in both day and night palettes.
