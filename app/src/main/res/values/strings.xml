@@ -1,4 +1,11 @@
 <resources>
+    <string name="permission_accessibility">Специальные возможности Atlas · %1$s ↗</string>
+    <string name="permission_overlay">Поверх других приложений · %1$s ↗</string>
+    <string name="permission_write">Изменение системных настроек · %1$s ↗</string>
+    <string name="permission_location">Точная геолокация · %1$s ↗</string>
+    <string name="permission_widgets">Привязка виджетов · %1$s · Подробнее</string>
+    <string name="permission_secure">Защищённые настройки · %1$s · Подробнее</string>
+
     <string name="app_name">AtlasLauncher</string>
     <string name="stock_home_redirect_label">AtlasLauncher: кнопки панели климата</string>
     <string name="stock_home_redirect_description">Перехватывает кнопки «Домой» и «Все приложения» панели климата. «Домой» возвращает на AtlasLauncher, когда он выбран домашним экраном. «Все приложения» выполняет действие кнопки в доке Atlas даже с другим домашним экраном. Получает только события Launcher3 и панели климата; содержимое экрана читает лишь для того, чтобы узнать нажатую кнопку панели и на каком дисплее открыт Launcher3. Пока функции выключены в настройках AtlasLauncher, служба не получает никаких событий.</string>

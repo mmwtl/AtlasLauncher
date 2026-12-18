@@ -156,6 +156,7 @@ public final class SettingsActivity extends ScaledActivity {
     private boolean editNight;
     private LinearLayout redirectState;
     private Runnable refreshOverlayPermission;
+    private Runnable refreshPermissions;
     private LinearLayout gestureRows;
     // Index of the finger count shown in the gesture table: two, three, four.
     private int gestureFingers;
@@ -278,6 +279,7 @@ public final class SettingsActivity extends ScaledActivity {
         super.onResume();
         // The accessibility service may have been enabled in Android settings.
         updateRedirectState();
+        if (refreshPermissions != null) refreshPermissions.run();
         if (refreshClocks != null) refreshClocks.run();
         if (refreshOverlayPermission != null) refreshOverlayPermission.run();
         if (refreshColorThemes != null) {
@@ -537,13 +539,8 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout permission = column();
         gestures.addView(permission);
         permission.addView(hint("Разрешите показ поверх приложений для шкалы, карточек и запуска приложений жестами."));
-        action(permission, "Разрешить показ поверх приложений  ↗", () -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
-            } catch (ActivityNotFoundException e) {
-                Toast.makeText(this, "Настройка разрешения недоступна", Toast.LENGTH_SHORT).show();
-            }
-        });
+        action(permission, "Разрешить показ поверх приложений  ↗",
+                () -> openPermissionSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
 
         refreshOverlayPermission = () -> {
             boolean granted = Settings.canDrawOverlays(this);
@@ -837,8 +834,82 @@ public final class SettingsActivity extends ScaledActivity {
         showGestureRows();
     }
 
+    private void openPermissionSettings(String action) {
+        Intent intent = new Intent(action);
+        if (!Settings.ACTION_ACCESSIBILITY_SETTINGS.equals(action))
+            intent.setData(Uri.parse("package:" + getPackageName()));
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, "Эта настройка недоступна на устройстве", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void buildPermissions(LinearLayout page) {
+        LinearLayout system = card(page, "Разрешения",
+                "Автоматически — через локальный ADB или Telnet. Для ручной настройки нажмите на нужную строку.");
+        TextView result = hint("");
+        result.setVisibility(View.GONE);
+        action(system, "Выдать всё автоматически", () -> show(new AlertDialog.Builder(this)
+                .setTitle("Выдать все разрешения Atlas?")
+                .setMessage("Через локальный ADB или Telnet Atlas получит права на привязку виджетов, "
+                        + "изменение системных и защищённых настроек, показ поверх окон и точную геолокацию.\n\n"
+                        + "Также включится служба специальных возможностей Atlas. Она может читать содержимое окон "
+                        + "для кнопок «Домой» и «Все приложения». Действия кнопок настраиваются отдельно.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Выдать", (dialog, which) -> {
+                    result.setVisibility(View.VISIBLE);
+                    result.setText("Проверка разрешений…");
+                    LauncherPermissions.grant(this, report -> result.post(() -> {
+                        result.setText(report);
+                        refreshPermissions.run();
+                        result.postDelayed(refreshPermissions, 1000);
+                        refreshOverlayPermission.run();
+                        updateRedirectState();
+                    }));
+                })));
+        system.addView(result);
+        Button accessibility = action(system, "", () -> openPermissionSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        Button overlay = action(system, "", () -> openPermissionSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+        Button write = action(system, "", () -> openPermissionSettings(Settings.ACTION_MANAGE_WRITE_SETTINGS));
+        Button location = action(system, "", () -> {
+            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+                openPermissionSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            else requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION_PERMISSION);
+        });
+        Button widgets = action(system, "", () -> show(new AlertDialog.Builder(this)
+                .setTitle("Привязка виджетов")
+                .setMessage("Удерживайте свободное место на рабочем столе, нажмите «＋» и выберите виджет приложения. "
+                        + "Если Android запросит разрешение, подтвердите его.\n\n"
+                        + "На прошивках без такого окна выберите «Выдать всё автоматически» или выполните с компьютера:\n\n"
+                        + "adb shell appwidget grantbind --package " + getPackageName() + " --user 0")
+                .setPositiveButton("Закрыть", null)));
+        Button secure = action(system, "", () -> show(new AlertDialog.Builder(this)
+                .setTitle("Защищённые настройки")
+                .setMessage("Нужны для прямого переключения GPS. В Android нет ручного переключателя этого права. "
+                        + "Выберите «Выдать всё автоматически» или выполните с компьютера:\n\n"
+                        + "adb shell pm grant --user 0 " + getPackageName() + " android.permission.WRITE_SECURE_SETTINGS")
+                .setPositiveButton("Закрыть", null)));
+        refreshPermissions = () -> {
+            String service = StockHomeRedirectService.isActive(this) ? "служба работает"
+                    : LauncherPermissions.redirectEnabled(this) ? "включена, нет связи" : "выключены";
+            accessibility.setText(getString(R.string.permission_accessibility, service));
+            overlay.setText(getString(R.string.permission_overlay, permissionStatus(Settings.canDrawOverlays(this))));
+            write.setText(getString(R.string.permission_write, permissionStatus(Settings.System.canWrite(this))));
+            location.setText(getString(R.string.permission_location, permissionStatus(checkSelfPermission(
+                    Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)));
+            widgets.setText(getString(R.string.permission_widgets, LauncherPermissions.widgetStatus(this)));
+            secure.setText(getString(R.string.permission_secure, permissionStatus(checkSelfPermission(
+                    Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED)));
+        };
+    }
+
+    private static String permissionStatus(boolean granted) {
+        return granted ? "разрешено" : "нет разрешения";
+    }
+
     private void buildSystemTab(LinearLayout page) {
-        LinearLayout system = card(page, "Система и разрешения", null);
+        LinearLayout system = card(page, "Система", null);
         action(system, "Настройки HOME в Android  ↗", () -> {
             try { startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)); }
             catch (ActivityNotFoundException e) { Toast.makeText(this, "Настройки HOME недоступны", Toast.LENGTH_SHORT).show(); }
@@ -857,30 +928,7 @@ public final class SettingsActivity extends ScaledActivity {
             catch (ActivityNotFoundException e) { Toast.makeText(this, "Настройки недоступны", Toast.LENGTH_SHORT).show(); }
         });
 
-        TextView result = hint("");
-        result.setVisibility(View.GONE);
-        action(system, "Выдать все разрешения", () -> show(new AlertDialog.Builder(this)
-                .setTitle("Выдать все разрешения Atlas?")
-                .setMessage("Через локальный ADB или Telnet Atlas получит права на привязку виджетов, "
-                        + "изменение системных и защищённых настроек, показ поверх окон и точную геолокацию.\n\n"
-                        + "Также включится служба специальных возможностей Atlas. Она может читать содержимое окон "
-                        + "для кнопок «Домой» и «Все приложения». Действия кнопок настраиваются отдельно.")
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton("Выдать", (dialog, which) -> {
-                    result.setVisibility(View.VISIBLE);
-                    result.setText("Проверка разрешений…");
-                    LauncherPermissions.grant(this, report -> result.post(() -> {
-                        result.setText(report);
-                        updateRedirectState();
-                    }));
-                })));
-        system.addView(result);
-        LinearLayout appWidgets = expandable(system, "Только привязка виджетов с компьютера");
-        appWidgets.addView(hint("Если на прошивке 2026 года нет окна привязки, нажмите «Выдать все разрешения» "
-                + "или выполните с компьютера только команду для виджетов."));
-        TextView grantCommand = hint("adb shell appwidget grantbind --package " + getPackageName() + " --user 0");
-        grantCommand.setTypeface(Typeface.MONOSPACE);
-        appWidgets.addView(grantCommand);
+        buildPermissions(page);
 
         LinearLayout carData = card(page, "Автомобиль и датчики", null);
         toggle(carData, "Яркость приборной панели как у экрана", HomeActivity.CLUSTER_BRIGHTNESS, false, () -> { });
@@ -955,10 +1003,8 @@ public final class SettingsActivity extends ScaledActivity {
                 this::updateRedirectState);
         redirectState = column();
         redirectState.addView(hint(""));
-        action(redirectState, "Специальные возможности Android  ↗", () -> {
-            try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
-            catch (ActivityNotFoundException e) { Toast.makeText(this, "Специальные возможности недоступны", Toast.LENGTH_SHORT).show(); }
-        });
+        action(redirectState, "Специальные возможности Android  ↗",
+                () -> openPermissionSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         redirect.addView(redirectState);
 
         LinearLayout ui = card(page, "Интерфейс настроек",
@@ -3131,7 +3177,18 @@ public final class SettingsActivity extends ScaledActivity {
 
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
-        if (request == LOCATION_PERMISSION && connectivityChanged != null) connectivityChanged.run();
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != LOCATION_PERMISSION) return;
+        if (connectivityChanged != null) connectivityChanged.run();
+        if (refreshPermissions == null) return;
+        refreshPermissions.run();
+        if (results.length > 0 && results[0] != PackageManager.PERMISSION_GRANTED
+                && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION))
+            show(new AlertDialog.Builder(this).setTitle("Геолокация недоступна")
+                    .setMessage("В настройках AtlasLauncher откройте «Разрешения» и разрешите доступ к местоположению.")
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Открыть настройки", (dialog, which) ->
+                            openPermissionSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)));
     }
 
     // ---- Фон ----

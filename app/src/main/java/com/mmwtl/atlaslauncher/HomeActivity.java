@@ -2675,7 +2675,9 @@ public final class HomeActivity extends Activity {
     private void addProviderWidget(AppWidgetProviderInfo provider, WidgetPlacement stackTarget) {
         pendingStackTargetId = stackTarget == null ? AppWidgetManager.INVALID_APPWIDGET_ID : stackTarget.id;
         pendingWidgetId = widgetHost.allocateAppWidgetId();
-        if (widgetManager.bindAppWidgetIdIfAllowed(pendingWidgetId, provider.provider)) {
+        boolean allowed = widgetManager.bindAppWidgetIdIfAllowed(pendingWidgetId, provider.provider);
+        LauncherPermissions.recordWidgetGrant(this, allowed);
+        if (allowed) {
             configureWidget(provider);
         } else {
             Intent bind = new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND);
@@ -2688,7 +2690,7 @@ public final class HomeActivity extends Activity {
 
     // Some OneOS firmware has no system dialog that allows binding; only ADB can grant it.
     private void showBindUnavailable() {
-        Toast.makeText(this, "Привязка виджетов не разрешена. Нажмите «Выдать все разрешения» в разделе «Система» или выполните:\n"
+        Toast.makeText(this, "Привязка виджетов не разрешена. Нажмите «Выдать всё автоматически» в разделе «Система» или выполните:\n"
                 + "adb shell appwidget grantbind --package "
                 + getPackageName() + " --user 0", Toast.LENGTH_LONG).show();
     }

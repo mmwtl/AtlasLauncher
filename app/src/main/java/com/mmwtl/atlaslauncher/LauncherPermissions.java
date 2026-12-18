@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
 
@@ -27,7 +28,7 @@ final class LauncherPermissions {
             try {
                 result = apply(app, connection);
             } catch (IOException e) {
-                result = "Не удалось проверить разрешения. Проверьте локальное подключение ADB / Telnet.";
+                result = "Нет связи с ADB / Telnet. Доступные разрешения можно выдать вручную ниже.";
             } finally {
                 connection.close();
                 running.set(false);
@@ -58,14 +59,22 @@ final class LauncherPermissions {
         if (!granted(app, Manifest.permission.ACCESS_FINE_LOCATION))
             commands.append(grant).append(Manifest.permission.ACCESS_FINE_LOCATION).append("; ");
         if (commands.length() > 0) widgets = hasWidgetGrant(connection.execLocal(commands + query, 12000), pkg);
-        boolean secure = granted(app, Manifest.permission.WRITE_SECURE_SETTINGS);
-        boolean service = StockHomeRedirectService.isActive(app) || (secure && enableRedirectService(app));
-        return connection.address() + "\nПривязка виджетов " + status(widgets)
-                + "\nИзменение настроек " + status(Settings.System.canWrite(app))
-                + " · Поверх окон " + status(Settings.canDrawOverlays(app))
-                + "\nЗащищённые настройки " + status(secure)
-                + " · Геолокация " + status(granted(app, Manifest.permission.ACCESS_FINE_LOCATION))
-                + "\nСпециальные возможности Atlas " + (service ? "— включены" : "— включите вручную в Android");
+        recordWidgetGrant(app, widgets);
+        if (!StockHomeRedirectService.isActive(app) && granted(app, Manifest.permission.WRITE_SECURE_SETTINGS)
+                && !enableRedirectService(app)) return "Включите службу Atlas вручную в специальных возможностях Android.";
+        return "Проверено через " + connection.address() + ". Результаты ниже.";
+    }
+
+    // The public API checks binding only while adding a concrete widget.
+    static void recordWidgetGrant(Context app, boolean allowed) {
+        app.getSharedPreferences("launcher_permissions", Context.MODE_PRIVATE).edit()
+                .putBoolean("widget_bind", allowed).apply();
+    }
+
+    static String widgetStatus(Context app) {
+        SharedPreferences prefs = app.getSharedPreferences("launcher_permissions", Context.MODE_PRIVATE);
+        if (!prefs.contains("widget_bind")) return "не проверено";
+        return prefs.getBoolean("widget_bind", false) ? "при проверке разрешено" : "при проверке не подтверждено";
     }
 
     static boolean hasWidgetGrant(String output, String pkg) {
@@ -73,6 +82,14 @@ final class LauncherPermissions {
             if (line.trim().endsWith(" user=0 package=" + pkg)) return true;
         }
         return false;
+    }
+
+    static boolean redirectEnabled(Context app) {
+        ContentResolver resolver = app.getContentResolver();
+        String saved = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        String component = new ComponentName(app, StockHomeRedirectService.class).flattenToString();
+        return withService(saved, component).equals(saved)
+                && Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1;
     }
 
     private static boolean enableRedirectService(Context app) {
@@ -85,9 +102,7 @@ final class LauncherPermissions {
             if (!updated.equals(current) && !Settings.Secure.putString(resolver, key, updated)) return false;
             if (Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 0
                     && !Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)) return false;
-            String saved = Settings.Secure.getString(resolver, key);
-            return withService(saved, component).equals(saved)
-                    && Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1;
+            return redirectEnabled(app);
         } catch (SecurityException denied) {
             return false;
         }
@@ -99,9 +114,5 @@ final class LauncherPermissions {
             if (component.equals(entry)) return current;
         }
         return current + ":" + component;
-    }
-
-    private static String status(boolean granted) {
-        return granted ? "✓" : "— не подтверждено";
     }
 }
