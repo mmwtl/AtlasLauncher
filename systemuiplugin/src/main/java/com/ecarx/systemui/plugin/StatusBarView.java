@@ -43,7 +43,9 @@ import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.util.Log;
 import android.util.TypedValue;
+import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
@@ -69,6 +71,7 @@ final class StatusBarView extends FrameLayout {
     private static final String ACTION_STREAM_MUTE_CHANGED = "android.media.STREAM_MUTE_CHANGED_ACTION";
     private static final long TICK_INTERVAL_MS = 15_000L;
     private static final long VOLUME_BAR_HOLD_MS = 2_600L;
+    private static final long CAR_VOLUME_SETTLE_MS = 1_500L;
 
     private final Context safeContext;
     private final Runnable onDiagnosticsRequest;
@@ -142,6 +145,11 @@ final class StatusBarView extends FrameLayout {
     private int lastVolumeLevel = -1;
     private boolean lastVolumeMuted;
     private boolean volumeBarExpanded;
+    private boolean touchingVolume;
+    private int volumeTarget;
+    private int sentCarLevel;
+    private long lastCarStep;
+    private final Runnable carVolumeStep = this::stepCarVolume;
     private float currentBarScale = 1.0f;
     private ValueAnimator volumeBarAnimator;
 
@@ -364,15 +372,9 @@ final class StatusBarView extends FrameLayout {
         volumePill.setBackground(volumePillBg);
         volumePill.setOnClickListener(v -> {
             showVolumeOverlay();
-            SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_SAME);
-            handler.postDelayed(() -> refreshVolume(true), 150);
+            refreshVolume();
         });
-        volumePill.setOnLongClickListener(v -> {
-            showVolumeOverlay();
-            SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_TOGGLE_MUTE);
-            handler.postDelayed(() -> refreshVolume(true), 150);
-            return true;
-        });
+        volumePill.setOnLongClickListener(v -> toggleVolumeMute());
 
         volumeIcon = BarIcons.of(BarIcons.Kind.VOLUME, Color.WHITE);
         volumeMuteIcon = BarIcons.of(BarIcons.Kind.VOLUME_MUTE, Color.WHITE);
@@ -469,13 +471,8 @@ final class StatusBarView extends FrameLayout {
         volumeOverlay.setPadding(dp(22), dp(8), dp(24), dp(8));
         volumeOverlay.setVisibility(View.GONE);
         volumeOverlay.setAlpha(0f);
-        volumeOverlay.setOnClickListener(v -> hideVolumeOverlay());
-        volumeOverlay.setOnLongClickListener(v -> {
-            showVolumeOverlay();
-            SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_TOGGLE_MUTE);
-            handler.postDelayed(() -> refreshVolume(true), 150);
-            return true;
-        });
+        volumeOverlay.setContentDescription("Громкость мультимедиа");
+        volumeOverlay.setOnLongClickListener(v -> toggleVolumeMute());
 
         overlayVolIcon = BarIcons.of(BarIcons.Kind.VOLUME, Color.WHITE);
         overlayVolMuteIcon = BarIcons.of(BarIcons.Kind.VOLUME_MUTE, Color.WHITE);
@@ -793,6 +790,8 @@ final class StatusBarView extends FrameLayout {
         sampling.stop();
         attachedToWindow = false;
         handler.removeCallbacks(periodicRefresh);
+        touchingVolume = false;
+        cancelCarVolumeSteps();
         handler.removeCallbacks(collapseVolumeBarTask);
         if (volumeBarAnimator != null) {
             volumeBarAnimator.cancel();
@@ -1085,11 +1084,63 @@ final class StatusBarView extends FrameLayout {
         }
     }
 
+    private boolean toggleVolumeMute() {
+        showVolumeOverlay();
+        cancelCarVolumeSteps();
+        SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_TOGGLE_MUTE, 0);
+        handler.postDelayed(() -> refreshVolume(true), 150);
+        return true;
+    }
+
+    private void setVolumeAt(float x) {
+        float fraction = Math.max(0f, Math.min(1f, x / volumeOverlay.getWidth()));
+        SystemActions.VolumeState state = SystemActions.readVolume(safeContext);
+        int target = Math.round(fraction * state.max);
+        if (!state.carScale) {
+            if (state.level != target || (state.muted && target > 0)) {
+                try {
+                    AudioManager audio = safeContext.getSystemService(AudioManager.class);
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+                    refreshVolume();
+                } catch (RuntimeException e) {
+                    Log.w(SystemActions.TAG, "Cannot set media volume", e);
+                }
+            }
+            return;
+        }
+
+        // OneOS routes relative adjustments to CarAudioService. Its settings lag behind the steps.
+        handler.removeCallbacks(carVolumeStep);
+        if (lastCarStep == 0 || SystemClock.uptimeMillis() - lastCarStep > CAR_VOLUME_SETTLE_MS) {
+            sentCarLevel = state.level;
+        }
+        volumeTarget = target;
+        if (state.muted && target > 0 && target == state.level && target == sentCarLevel) {
+            SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_UNMUTE, 0);
+        }
+        stepCarVolume();
+    }
+
+    private void stepCarVolume() {
+        int step = Integer.compare(volumeTarget, sentCarLevel);
+        if (step == 0) return;
+        SystemActions.adjustVolume(safeContext, step > 0
+                ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, 0);
+        sentCarLevel += step;
+        lastCarStep = SystemClock.uptimeMillis();
+        if (sentCarLevel != volumeTarget) handler.postDelayed(carVolumeStep, 16);
+    }
+
+    private void cancelCarVolumeSteps() {
+        handler.removeCallbacks(carVolumeStep);
+        lastCarStep = 0;
+    }
+
     private void showVolumeOverlay() {
         handler.removeCallbacks(collapseVolumeBarTask);
-        handler.postDelayed(collapseVolumeBarTask, VOLUME_BAR_HOLD_MS);
+        if (!touchingVolume) handler.postDelayed(collapseVolumeBarTask, VOLUME_BAR_HOLD_MS);
 
-        if (volumeBarExpanded && volumeBarAnimator == null && volumeOverlay.getVisibility() == View.VISIBLE) {
+        if (volumeBarExpanded && volumeOverlay.getVisibility() == View.VISIBLE) {
             return;
         }
         volumeBarExpanded = true;
@@ -1145,7 +1196,9 @@ final class StatusBarView extends FrameLayout {
         anim.start();
     }
 
-    private static final class VolumePillLayout extends LinearLayout {
+    private final class VolumePillLayout extends LinearLayout {
+        private final GestureDetector gestures;
+        private boolean dragging;
         private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1156,6 +1209,28 @@ final class StatusBarView extends FrameLayout {
 
         VolumePillLayout(Context context) {
             super(context);
+            gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+                @Override public boolean onDown(MotionEvent e) {
+                    return true;
+                }
+
+                @Override public boolean onSingleTapUp(MotionEvent e) {
+                    setVolumeAt(e.getX());
+                    return true;
+                }
+
+                @Override public boolean onScroll(MotionEvent down, MotionEvent e, float dx, float dy) {
+                    if (!dragging && Math.abs(dx) <= Math.abs(dy)) return false;
+                    dragging = true;
+                    setVolumeAt(e.getX());
+                    return true;
+                }
+
+                @Override public void onLongPress(MotionEvent e) {
+                    performLongClick();
+                }
+            });
+            gestures.setOnDoubleTapListener(null);
             setWillNotDraw(false);
             trackPaint.setStyle(Paint.Style.FILL);
             trackPaint.setColor(0xF2151B26);
@@ -1165,6 +1240,27 @@ final class StatusBarView extends FrameLayout {
             fillPaint.setStyle(Paint.Style.FILL);
             fillPaint.setColor(0xF5FFFFFF);
             invertPaint.setColorFilter(new PorterDuffColorFilter(0xFF141923, PorterDuff.Mode.SRC_IN));
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                dragging = false;
+                touchingVolume = true;
+                showVolumeOverlay();
+            }
+            if (!touchingVolume) return true;
+            gestures.onTouchEvent(event);
+            // A second finger must not move the level to the midpoint of the two touches.
+            if (action == MotionEvent.ACTION_POINTER_DOWN) action = MotionEvent.ACTION_CANCEL;
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (action == MotionEvent.ACTION_CANCEL) cancelCarVolumeSteps();
+                else if (dragging) setVolumeAt(event.getX());
+                touchingVolume = false;
+                showVolumeOverlay();
+            }
+            return true;
         }
 
         void setThemeColors(int trackColor, int fillColor, int invertedFgColor, int strokeColor) {
@@ -1193,7 +1289,7 @@ final class StatusBarView extends FrameLayout {
             canvas.drawRoundRect(rect, r, r, trackPaint);
 
             if (fraction > 0f) {
-                float fillW = Math.min(w, Math.max(h * 0.6f, w * fraction));
+                float fillW = w * fraction;
                 clipPath.reset();
                 clipPath.addRoundRect(rect, r, r, Path.Direction.CW);
                 canvas.save();
@@ -1214,7 +1310,7 @@ final class StatusBarView extends FrameLayout {
                 super.dispatchDraw(canvas);
                 return;
             }
-            float fillW = Math.min(w, Math.max(h * 0.6f, w * fraction));
+            float fillW = w * fraction;
             if (fillW < w) {
                 canvas.save();
                 canvas.clipRect(fillW, 0f, w, h);

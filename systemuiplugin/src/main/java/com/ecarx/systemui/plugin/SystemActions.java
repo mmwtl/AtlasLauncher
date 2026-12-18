@@ -416,11 +416,15 @@ final class SystemActions {
     }
 
     static void adjustVolume(Context context, int direction) {
+        adjustVolume(context, direction, AudioManager.FLAG_SHOW_UI);
+    }
+
+    static void adjustVolume(Context context, int direction, int flags) {
         if (context == null) return;
         try {
             AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
             if (audio != null) {
-                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI);
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, flags);
             }
         } catch (Throwable t) {
             Log.w(TAG, "adjustVolume failed", t);
