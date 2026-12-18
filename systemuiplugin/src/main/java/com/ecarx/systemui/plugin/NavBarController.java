@@ -418,7 +418,7 @@ final class NavBarController {
         View recents = addNavButton(context, row, BarIcons.Kind.RECENTS, "Недавние", 0.82f, navIconDp, bindLiveRefs,
                 v -> SystemActions.toggleRecents(safeContext, lastWindowState), null);
         View allApps = addNavButton(context, row, BarIcons.Kind.ALL_APPS, "Приложения", 0.82f, navIconDp, bindLiveRefs,
-                v -> SystemActions.openAllApps(safeContext), null);
+                v -> triggerAllAppsAction(), null);
         View carSettings = addNavButton(context, row, BarIcons.Kind.CAR_SETTINGS, "Настройки авто", 0.82f, navIconDp, bindLiveRefs,
                 v -> SystemActions.openCarSettings(safeContext), null);
 
@@ -562,6 +562,14 @@ final class NavBarController {
             updateTemperatureViews(hvacControl.getDriverTemp(), hvacControl.getPassengerTemp());
         }
         return root;
+    }
+
+    private void triggerAllAppsAction() {
+        if (config != null && !config.bottomAllAppsTarget.isEmpty()) {
+            SystemActions.launchTarget(safeContext, config.bottomAllAppsTarget);
+        } else {
+            SystemActions.openAllApps(safeContext);
+        }
     }
 
     private void triggerClimateAction() {

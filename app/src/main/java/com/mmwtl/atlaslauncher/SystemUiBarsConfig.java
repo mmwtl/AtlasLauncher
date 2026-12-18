@@ -61,6 +61,7 @@ final class SystemUiBarsConfig {
     static final String BOTTOM_SHORTCUTS_MONOCHROME = "sysui_bar_bottom_shortcuts_monochrome";
 
     // Custom target keys (empty = default/unset; otherwise app:<component> or shortcut:<json>)
+    static final String BOTTOM_ALL_APPS_TARGET = "sysui_bar_bottom_all_apps_target";
     static final String BOTTOM_CLIMATE_TARGET = "sysui_bar_bottom_climate_target";
     static final String BOTTOM_SHORTCUT_NAV_TARGET = "sysui_bar_bottom_shortcut_nav_target";
     static final String BOTTOM_SHORTCUT_MUSIC_TARGET = "sysui_bar_bottom_shortcut_music_target";
@@ -145,6 +146,7 @@ final class SystemUiBarsConfig {
     };
 
     static final String[] STRING_KEYS = {
+            BOTTOM_ALL_APPS_TARGET,
             BOTTOM_CLIMATE_TARGET,
             BOTTOM_SHORTCUT_NAV_TARGET,
             BOTTOM_SHORTCUT_MUSIC_TARGET,

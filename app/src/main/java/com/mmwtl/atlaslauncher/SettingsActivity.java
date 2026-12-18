@@ -2228,11 +2228,12 @@ public final class SettingsActivity extends ScaledActivity {
         rebuildBottom[0].run();
 
         LinearLayout shortcutsCard = card(content, "Ярлыки и действия нижнего бара",
-                "Назначьте приложения или ярлыки для кнопки «Климат» и 5 слотов быстрого запуска. "
+                "Назначьте приложения или ярлыки для кнопок «Приложения», «Климат» и 5 слотов быстрого запуска. "
                         + "Справа от каждого слота можно выбрать монохромную иконку.");
         toggle(shortcutsCard, "Монохромные иконки ярлыков",
                 SystemUiBarsConfig.BOTTOM_SHORTCUTS_MONOCHROME, false, notify);
         shortcutsCard.addView(hint("Если включено, на нижнем баре остаются выбранные монохромные иконки в стиле панели даже для назначенных приложений."));
+        Button allAppsTargetBtn = action(shortcutsCard, "", null);
         Button climateTargetBtn = action(shortcutsCard, "", null);
 
         String[][] shortcutSlots = {
@@ -2285,6 +2286,9 @@ public final class SettingsActivity extends ScaledActivity {
         }
 
         refreshBarTargets = () -> {
+            allAppsTargetBtn.setText("Действие «Приложения»: "
+                    + describeBarTarget(SystemUiBarsConfig.getTarget(prefs, SystemUiBarsConfig.BOTTOM_ALL_APPS_TARGET),
+                    "Список приложений Atlas"));
             climateTargetBtn.setText("Действие «Климат»: "
                     + describeBarTarget(SystemUiBarsConfig.getTarget(prefs, SystemUiBarsConfig.BOTTOM_CLIMATE_TARGET),
                     "Штатный климат OneOS"));
@@ -2299,6 +2303,9 @@ public final class SettingsActivity extends ScaledActivity {
             }
             rebuildBottom[0].run();
         };
+        allAppsTargetBtn.setOnClickListener(v -> chooseBarTarget(
+                "Действие кнопки «Приложения»", SystemUiBarsConfig.BOTTOM_ALL_APPS_TARGET, null,
+                "Список приложений Atlas"));
         climateTargetBtn.setOnClickListener(v -> chooseBarTarget(
                 "Действие кнопки «Климат»", SystemUiBarsConfig.BOTTOM_CLIMATE_TARGET, null,
                 "Штатный климат OneOS"));

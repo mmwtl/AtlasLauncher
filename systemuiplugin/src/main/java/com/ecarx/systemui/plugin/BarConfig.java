@@ -56,6 +56,7 @@ final class BarConfig {
     static final String BOTTOM_SHORTCUT_CUSTOM3 = "sysui_bar_bottom_shortcut_custom3";
     static final String BOTTOM_SHORTCUTS_MONOCHROME = "sysui_bar_bottom_shortcuts_monochrome";
 
+    static final String BOTTOM_ALL_APPS_TARGET = "sysui_bar_bottom_all_apps_target";
     static final String BOTTOM_CLIMATE_TARGET = "sysui_bar_bottom_climate_target";
     static final String BOTTOM_SHORTCUT_NAV_TARGET = "sysui_bar_bottom_shortcut_nav_target";
     static final String BOTTOM_SHORTCUT_MUSIC_TARGET = "sysui_bar_bottom_shortcut_music_target";
@@ -97,7 +98,7 @@ final class BarConfig {
             true, true, false, false, true, true, true, true, true, true, true, true, true, true, true,
             true, true, true, true, true, true, true, false, true,
             false, false, false, false, false, false,
-            "", "", "", "", "", "",
+            "", "", "", "", "", "", "",
             "nav", "music", "star", "phone", "camera",
             "", "",
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP,
@@ -136,6 +137,7 @@ final class BarConfig {
     final boolean bottomShortcutCustom3;
     final boolean bottomShortcutsMonochrome;
 
+    final String bottomAllAppsTarget;
     final String bottomClimateTarget;
     final String bottomShortcutNavTarget;
     final String bottomShortcutMusicTarget;
@@ -168,7 +170,7 @@ final class BarConfig {
               boolean bottomShortcutNav, boolean bottomShortcutMusic, boolean bottomShortcutCustom,
               boolean bottomShortcutCustom2, boolean bottomShortcutCustom3,
               boolean bottomShortcutsMonochrome,
-              String bottomClimateTarget, String bottomShortcutNavTarget,
+              String bottomAllAppsTarget, String bottomClimateTarget, String bottomShortcutNavTarget,
               String bottomShortcutMusicTarget, String bottomShortcutCustomTarget,
               String bottomShortcutCustom2Target, String bottomShortcutCustom3Target,
               String bottomShortcutNavIcon, String bottomShortcutMusicIcon,
@@ -207,6 +209,7 @@ final class BarConfig {
         this.bottomShortcutCustom2 = bottomShortcutCustom2;
         this.bottomShortcutCustom3 = bottomShortcutCustom3;
         this.bottomShortcutsMonochrome = bottomShortcutsMonochrome;
+        this.bottomAllAppsTarget = safe(bottomAllAppsTarget);
         this.bottomClimateTarget = safe(bottomClimateTarget);
         this.bottomShortcutNavTarget = safe(bottomShortcutNavTarget);
         this.bottomShortcutMusicTarget = safe(bottomShortcutMusicTarget);
@@ -259,6 +262,7 @@ final class BarConfig {
                 b.getBoolean(BOTTOM_SHORTCUT_CUSTOM2, false),
                 b.getBoolean(BOTTOM_SHORTCUT_CUSTOM3, false),
                 b.getBoolean(BOTTOM_SHORTCUTS_MONOCHROME, false),
+                b.getString(BOTTOM_ALL_APPS_TARGET, ""),
                 b.getString(BOTTOM_CLIMATE_TARGET, ""),
                 b.getString(BOTTOM_SHORTCUT_NAV_TARGET, ""),
                 b.getString(BOTTOM_SHORTCUT_MUSIC_TARGET, ""),
@@ -322,6 +326,7 @@ final class BarConfig {
                         colBool(c, BOTTOM_SHORTCUT_CUSTOM2, false),
                         colBool(c, BOTTOM_SHORTCUT_CUSTOM3, false),
                         colBool(c, BOTTOM_SHORTCUTS_MONOCHROME, false),
+                        colStr(c, BOTTOM_ALL_APPS_TARGET),
                         colStr(c, BOTTOM_CLIMATE_TARGET),
                         colStr(c, BOTTOM_SHORTCUT_NAV_TARGET),
                         colStr(c, BOTTOM_SHORTCUT_MUSIC_TARGET),
