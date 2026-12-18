@@ -1,0 +1,250 @@
+package com.ecarx.systemui.plugin;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.LinearLayout.LayoutParams;
+import android.widget.SeekBar;
+import android.widget.TextView;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Locale;
+import java.util.concurrent.ForkJoinPool;
+
+import static android.view.View.GONE;
+import static android.view.View.VISIBLE;
+
+final class MediaCard {
+    private final Context context;
+    private final MediaSessionTracker tracker;
+    private final int ink;
+    private final int muted;
+    private final int tile;
+    private final int inverse;
+    final TextView source;
+    private final TextView title;
+    private final TextView artist;
+    private final TextView elapsed;
+    private final TextView duration;
+    private final ImageView cover;
+    private final ImageView play;
+    private final SeekBar progress;
+    private final LinearLayout times;
+    private MediaSessionTracker.Snapshot state;
+    private boolean dragging;
+    private Uri coverUri;
+    private final Runnable tick = this::refreshPosition;
+
+    MediaCard(LinearLayout parent, MediaSessionTracker tracker, StatusPopupController popup) {
+        context = parent.getContext();
+        this.tracker = tracker;
+        ink = popup.primaryTextColor();
+        muted = popup.mutedTextColor();
+        tile = popup.tileBgColor();
+        inverse = popup.inverseColor();
+        source = label(22, muted);
+        BarIcons.IconDrawable note = BarIcons.of(BarIcons.Kind.MUSIC, muted);
+        note.setBounds(0, 0, dp(32), dp(32));
+        source.setCompoundDrawables(note, null, null, null);
+        source.setCompoundDrawablePadding(dp(14));
+        source.setGravity(Gravity.CENTER_VERTICAL);
+
+        View.OnClickListener open = v -> {
+            popup.dismiss();
+            tracker.openPlayer();
+        };
+        LinearLayout row = new LinearLayout(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        cover = new ImageView(context);
+        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        cover.setBackground(background(tile, 22));
+        cover.setClipToOutline(true);
+        cover.setOnClickListener(open);
+        cover.setContentDescription("Открыть плеер");
+        row.addView(cover, new LayoutParams(dp(160), dp(160)));
+        LinearLayout details = new LinearLayout(context);
+        details.setOrientation(LinearLayout.VERTICAL);
+        details.setPadding(dp(24), 0, 0, 0);
+        title = label(31, ink);
+        title.setSingleLine(false);
+        title.setMaxLines(2);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        artist = label(24, muted);
+        details.addView(title);
+        details.addView(artist);
+        progress = new SeekBar(context) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) dragging = false;
+                return super.dispatchTouchEvent(event);
+            }
+        };
+        progress.setMax(10000);
+        progress.setContentDescription("Позиция воспроизведения");
+        ColorStateList accent = ColorStateList.valueOf(popup.progressColor());
+        progress.setProgressTintList(accent);
+        progress.setThumbTintList(accent);
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(tile));
+        progress.setPadding(dp(12), 0, dp(12), 0);
+        progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onStartTrackingTouch(SeekBar bar) {
+                dragging = true;
+            }
+
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                if (fromUser) elapsed.setText(time(state.duration * value / bar.getMax()));
+            }
+
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                if (dragging) tracker.seekTo(state.duration * bar.getProgress() / bar.getMax());
+                dragging = false;
+            }
+        });
+        details.addView(progress, new LayoutParams(-1, dp(56)));
+        times = new LinearLayout(context);
+        elapsed = label(19, muted);
+        duration = label(19, muted);
+        times.addView(elapsed, new LayoutParams(0, -2, 1));
+        times.addView(duration);
+        details.addView(times);
+        row.addView(details, new LayoutParams(0, -2, 1));
+        parent.addView(row);
+
+        LinearLayout controls = new LinearLayout(context);
+        controls.setGravity(Gravity.CENTER);
+        controls.setPadding(0, dp(28), 0, dp(28));
+        control(controls, BarIcons.Kind.MEDIA_PREV, "Предыдущий трек", tracker::previous, false);
+        play = control(controls, BarIcons.Kind.MEDIA_PLAY, "Воспроизвести", tracker::playPause, true);
+        control(controls, BarIcons.Kind.MEDIA_NEXT, "Следующий трек", tracker::next, false);
+        parent.addView(controls);
+        TextView button = label(23, ink);
+        button.setText("Открыть плеер");
+        button.setGravity(Gravity.CENTER);
+        button.setBackground(background(tile, 36));
+        button.setOnClickListener(open);
+        parent.addView(button, new LayoutParams(-1, dp(72)));
+    }
+
+    void update(MediaSessionTracker.Snapshot next) {
+        if (state == null || !state.title.equals(next.title) || !state.artist.equals(next.artist)
+                || !state.packageName.equals(next.packageName) || state.duration != next.duration
+                || !state.source.equals(next.source) || state.fromWidget != next.fromWidget
+                || !next.canSeek) dragging = false;
+        state = next;
+        source.setText(next.source.isEmpty() ? "Медиаплеер" : next.source);
+        title.setText(next.title.isEmpty() ? next.displayLabel() : next.title);
+        artist.setText(next.artist);
+        artist.setVisibility(next.title.isEmpty() || next.artist.isEmpty() ? GONE : VISIBLE);
+        play.setImageDrawable(BarIcons.of(next.playing
+                ? BarIcons.Kind.MEDIA_PAUSE : BarIcons.Kind.MEDIA_PLAY, inverse));
+        play.setContentDescription(next.playing ? "Пауза" : "Воспроизвести");
+        updateCover(next);
+        progress.setEnabled(next.canSeek);
+        if (progress.getThumb() != null) progress.getThumb().setAlpha(next.canSeek ? 255 : 0);
+        refreshPosition();
+    }
+
+    private void refreshPosition() {
+        progress.removeCallbacks(tick);
+        long position = state.positionNow();
+        progress.setVisibility(position < 0 ? GONE : VISIBLE);
+        times.setVisibility(progress.getVisibility());
+        if (position < 0) return;
+        if (!dragging) {
+            elapsed.setText(time(position));
+            duration.setText(time(state.duration));
+            progress.setProgress((int) (position * progress.getMax() / state.duration));
+        }
+        if (state.playing && state.positionElapsed > 0 && state.speed != 0 && position < state.duration) {
+            progress.postDelayed(tick, 500);
+        }
+    }
+
+    private void updateCover(MediaSessionTracker.Snapshot next) {
+        if (next.artwork != null) {
+            coverUri = null;
+            cover.setPadding(0, 0, 0, 0);
+            cover.setImageBitmap(next.artwork);
+            return;
+        }
+        Uri uri = TextUtils.isEmpty(next.artworkUri) ? null : Uri.parse(next.artworkUri);
+        if (uri != null && uri.equals(coverUri)) return;
+        coverUri = null;
+        cover.setPadding(dp(42), dp(42), dp(42), dp(42));
+        cover.setImageDrawable(BarIcons.of(BarIcons.Kind.MUSIC, muted));
+        if (uri == null || !"content".equals(uri.getScheme())
+                || !MediaSessionTracker.AUTHORITY.equals(uri.getAuthority())) return;
+        coverUri = uri;
+        ForkJoinPool.commonPool().execute(() -> {
+            try (InputStream stream = context.getContentResolver().openInputStream(uri)) {
+                Bitmap bitmap = BitmapFactory.decodeStream(stream);
+                cover.post(() -> {
+                    if (uri.equals(coverUri) && bitmap != null) {
+                        cover.setPadding(0, 0, 0, 0);
+                        cover.setImageBitmap(bitmap);
+                    }
+                });
+            } catch (IOException | RuntimeException ignored) {
+                // Source changed or the widget no longer has a cover.
+            }
+        });
+    }
+
+    void stop() {
+        progress.removeCallbacks(tick);
+        coverUri = null;
+    }
+
+    private ImageView control(LinearLayout parent, BarIcons.Kind icon, String label,
+                              Runnable action, boolean main) {
+        ImageView button = new ImageView(context);
+        int size = dp(main ? 104 : 84);
+        int padding = dp(main ? 24 : 20);
+        button.setPadding(padding, padding, padding, padding);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(main ? inverse : ink),
+                background(main ? ink : tile, 52), null));
+        button.setImageDrawable(BarIcons.of(icon, main ? inverse : ink));
+        button.setOnClickListener(v -> action.run());
+        button.setContentDescription(label);
+        LayoutParams lp = new LayoutParams(size, size);
+        if (main) lp.leftMargin = lp.rightMargin = dp(38);
+        parent.addView(button, lp);
+        return button;
+    }
+
+    private GradientDrawable background(int color, int radius) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(radius));
+        return bg;
+    }
+
+    private TextView label(int size, int color) {
+        TextView label = new TextView(context);
+        label.setTextSize(size);
+        label.setTextColor(color);
+        label.setSingleLine();
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        return label;
+    }
+
+    private static String time(long ms) {
+        return String.format(Locale.ROOT, "%d:%02d", ms / 60000, ms / 1000 % 60);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+}

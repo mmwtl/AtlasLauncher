@@ -73,7 +73,7 @@ final class StatusBarView extends FrameLayout {
     private final Context safeContext;
     private final Runnable onDiagnosticsRequest;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final ConnectivityPopupController popupController;
+    private final StatusPopupController popupController;
     private final MediaSessionTracker mediaTracker;
     private final ProjectionController projectionController;
 
@@ -88,14 +88,6 @@ final class StatusBarView extends FrameLayout {
     private final ImageView mediaNoteView;
     private final BarIcons.IconDrawable mediaNoteIcon;
     private final TextView mediaTitleView;
-    private final ImageView mediaPrevView;
-    private final BarIcons.IconDrawable mediaPrevIcon;
-    private final ImageView mediaPlayPauseView;
-    private final BarIcons.IconDrawable mediaPlayIcon;
-    private final BarIcons.IconDrawable mediaPauseIcon;
-    private final ImageView mediaNextView;
-    private final BarIcons.IconDrawable mediaNextIcon;
-
     private final BarIcons.IconDrawable carPlayIcon;
     private final ImageView carPlayView;
     private final BarIcons.IconDrawable androidAutoIcon;
@@ -263,12 +255,12 @@ final class StatusBarView extends FrameLayout {
         this.safeContext = app != null ? app : context;
         this.onDiagnosticsRequest = onDiagnosticsRequest;
         this.projectionController = new ProjectionController(this.safeContext, this::onProjectionStateChanged);
-        this.popupController = new ConnectivityPopupController(
+        this.mediaTracker = new MediaSessionTracker(this.safeContext, this::applyMediaSnapshot);
+        this.popupController = new StatusPopupController(
                 this.safeContext,
-                this.projectionController,
+                this.projectionController, mediaTracker,
                 () -> triggerInternetProbe(true),
                 this::refreshAll);
-        this.mediaTracker = new MediaSessionTracker(this.safeContext, this::applyMediaSnapshot);
 
         setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -351,21 +343,11 @@ final class StatusBarView extends FrameLayout {
         mediaTitleView.setSingleLine(true);
         mediaTitleView.setEllipsize(TextUtils.TruncateAt.END);
         mediaTitleView.setMaxWidth(dp(440));
-        mediaTitleView.setOnClickListener(v -> mediaTracker.openPlayer());
+        mediaPill.setOnClickListener(v -> popupController.toggle(StatusPopupController.Tab.MEDIA));
         LinearLayout.LayoutParams mediaTxtLp = wrapParams();
         mediaTxtLp.leftMargin = dp(10);
         mediaTxtLp.rightMargin = dp(12);
         mediaPill.addView(mediaTitleView, mediaTxtLp);
-
-        mediaPrevIcon = BarIcons.of(BarIcons.Kind.MEDIA_PREV, Color.WHITE);
-        mediaPrevView = addMediaControlIcon(mediaPill, mediaPrevIcon, dp(40), v -> mediaTracker.previous());
-
-        mediaPlayIcon = BarIcons.of(BarIcons.Kind.MEDIA_PLAY, Color.WHITE);
-        mediaPauseIcon = BarIcons.of(BarIcons.Kind.MEDIA_PAUSE, Color.WHITE);
-        mediaPlayPauseView = addMediaControlIcon(mediaPill, mediaPlayIcon, dp(44), v -> mediaTracker.playPause());
-
-        mediaNextIcon = BarIcons.of(BarIcons.Kind.MEDIA_NEXT, Color.WHITE);
-        mediaNextView = addMediaControlIcon(mediaPill, mediaNextIcon, dp(40), v -> mediaTracker.next());
 
         barRow.addView(mediaPill, wrapParams());
 
@@ -413,29 +395,29 @@ final class StatusBarView extends FrameLayout {
 
         gpsIcon = BarIcons.of(BarIcons.Kind.GPS, Color.WHITE);
         gpsView = addStatusIcon(gpsIcon, dp(48), dp(8),
-                v -> popupController.toggle(ConnectivityPopupController.Tab.GPS),
+                v -> popupController.toggle(StatusPopupController.Tab.GPS),
                 null);
 
         hotspotIcon = BarIcons.of(BarIcons.Kind.HOTSPOT, Color.WHITE);
         hotspotView = addStatusIcon(hotspotIcon, dp(48), dp(8),
-                v -> popupController.toggle(ConnectivityPopupController.Tab.WIFI),
+                v -> popupController.toggle(StatusPopupController.Tab.WIFI),
                 null);
 
         wifiIcon = BarIcons.of(BarIcons.Kind.WIFI, Color.WHITE);
         wifiView = addStatusIcon(wifiIcon, dp(48), dp(8),
-                v -> popupController.toggle(ConnectivityPopupController.Tab.WIFI),
+                v -> popupController.toggle(StatusPopupController.Tab.WIFI),
                 null);
 
         btIcon = BarIcons.of(BarIcons.Kind.BLUETOOTH, Color.WHITE);
         btView = addStatusIcon(btIcon, dp(48), dp(8),
-                v -> popupController.toggle(ConnectivityPopupController.Tab.BLUETOOTH),
+                v -> popupController.toggle(StatusPopupController.Tab.BLUETOOTH),
                 null);
 
         // Network indicator + compact label (shown for cellular/LAN/offline/whitelist/no-internet)
         netGroup = new LinearLayout(context);
         netGroup.setOrientation(LinearLayout.HORIZONTAL);
         netGroup.setGravity(Gravity.CENTER_VERTICAL);
-        netGroup.setOnClickListener(v -> popupController.toggle(ConnectivityPopupController.Tab.WIFI));
+        netGroup.setOnClickListener(v -> popupController.toggle(StatusPopupController.Tab.WIFI));
         netIcon = BarIcons.of(BarIcons.Kind.NETWORK, Color.WHITE);
         netImgView = new ImageView(context);
         netImgView.setImageDrawable(netIcon);
@@ -457,7 +439,7 @@ final class StatusBarView extends FrameLayout {
         carPlayView = addStatusIcon(carPlayIcon, dp(48), dp(8),
                 v -> projectionController.openCarPlayUi(),
                 v -> {
-                    popupController.toggle(ConnectivityPopupController.Tab.BLUETOOTH);
+                    popupController.toggle(StatusPopupController.Tab.BLUETOOTH);
                     return true;
                 });
         carPlayView.setVisibility(View.GONE);
@@ -530,17 +512,6 @@ final class StatusBarView extends FrameLayout {
         applyElementVisibility();
         applyWindowState(lastWindowState);
         refreshAll();
-    }
-
-    private ImageView addMediaControlIcon(LinearLayout parent, BarIcons.IconDrawable drawable,
-                                          int iconPx, OnClickListener onClick) {
-        ImageView img = new ImageView(getContext());
-        img.setImageDrawable(drawable);
-        int pad = dp(6);
-        img.setPadding(pad, pad, pad, pad);
-        img.setOnClickListener(onClick);
-        parent.addView(img, new LinearLayout.LayoutParams(iconPx + pad * 2, iconPx + pad * 2));
-        return img;
     }
 
     private ImageView addStatusIcon(BarIcons.IconDrawable drawable, int iconDp, int rightMarginDp,
@@ -617,11 +588,6 @@ final class StatusBarView extends FrameLayout {
         mediaPillBg.setCornerRadius(dp(Math.max(16, Math.round(22 * scale))));
         resizeSquare(mediaNoteView, Math.min(maxInnerPx - pillPadV * 2, dp(Math.max(30, Math.round(40 * scale)))));
         mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(20f, 25f * scale));
-        int mediaPad = dp(Math.max(2, Math.round(5 * heightScale)));
-        int maxMediaIcon = Math.max(dp(26), maxInnerPx - pillPadV * 2 - mediaPad * 2);
-        resizeStatusIcon(mediaPrevView, Math.min(maxMediaIcon, dp(Math.max(28, Math.round(40 * scale)))), mediaPad);
-        resizeStatusIcon(mediaPlayPauseView, Math.min(maxMediaIcon, dp(Math.max(32, Math.round(44 * scale)))), mediaPad);
-        resizeStatusIcon(mediaNextView, Math.min(maxMediaIcon, dp(Math.max(28, Math.round(40 * scale)))), mediaPad);
 
         int iconPad = dp(Math.max(2, Math.round(6 * heightScale)));
         int maxStatusIcon = Math.max(dp(30), maxInnerPx - iconPad * 2);
@@ -770,10 +736,6 @@ final class StatusBarView extends FrameLayout {
         mediaPillBg.setColor(pillFill);
         mediaNoteIcon.setIconColor(primary);
         mediaTitleView.setTextColor(primary);
-        mediaPrevIcon.setIconColor(primary);
-        mediaPlayIcon.setIconColor(primary);
-        mediaPauseIcon.setIconColor(primary);
-        mediaNextIcon.setIconColor(primary);
 
         volumePillBg.setColor(pillFill);
         volumeTextView.setTextColor(primary);
@@ -846,12 +808,12 @@ final class StatusBarView extends FrameLayout {
 
     private void applyMediaSnapshot(MediaSessionTracker.Snapshot snapshot) {
         try {
+            popupController.updateMedia(config.topMedia ? snapshot : null);
             if (!config.topMedia || snapshot == null || !snapshot.hasVisibleContent()) {
                 mediaPill.setVisibility(View.GONE);
                 return;
             }
             mediaTitleView.setText(snapshot.displayLabel());
-            mediaPlayPauseView.setImageDrawable(snapshot.playing ? mediaPauseIcon : mediaPlayIcon);
             mediaPill.setVisibility(View.VISIBLE);
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "applyMediaSnapshot failed", t);

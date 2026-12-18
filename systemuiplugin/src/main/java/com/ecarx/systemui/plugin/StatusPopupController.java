@@ -6,10 +6,12 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.hardware.display.DisplayManager;
 import android.location.LocationManager;
 import android.net.wifi.WifiManager;
@@ -22,6 +24,7 @@ import android.util.Log;
 import android.util.TypedValue;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -36,13 +39,14 @@ import java.util.Locale;
 
 /**
  * Floating popup panel anchored below the custom top status bar for quick Wi-Fi, Hotspot,
- * Bluetooth, and GPS controls without leaving the current app.
+ * Bluetooth, GPS and media controls without leaving the current app.
  */
-final class ConnectivityPopupController {
+final class StatusPopupController {
     enum Tab {
         WIFI,
         BLUETOOTH,
-        GPS
+        GPS,
+        MEDIA
     }
 
     private static final long LIVE_REFRESH_MS = 2_000L;
@@ -54,6 +58,10 @@ final class ConnectivityPopupController {
     private final Runnable onBarRefresh;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
+    private final MediaSessionTracker mediaTracker;
+    private MediaCard mediaCard;
+    private ScrollView scroll;
+    private boolean touching;
     private View popupRoot;
     private LinearLayout contentContainer;
     private TextView tabWifiBtn;
@@ -84,8 +92,9 @@ final class ConnectivityPopupController {
         }
     };
 
-    ConnectivityPopupController(Context context, ProjectionController projectionController,
-                                Runnable onRequestInternetProbe, Runnable onBarRefresh) {
+    StatusPopupController(Context context, ProjectionController projectionController,
+                                MediaSessionTracker mediaTracker, Runnable onRequestInternetProbe, Runnable onBarRefresh) {
+        this.mediaTracker = mediaTracker;
         Context host = SystemActions.getHostContext(context);
         Context displayCtx = createDefaultDisplayContext(host);
         this.safeContext = displayCtx != null ? displayCtx : host;
@@ -95,6 +104,12 @@ final class ConnectivityPopupController {
         this.projectionController = projectionController;
         this.onRequestInternetProbe = onRequestInternetProbe;
         this.onBarRefresh = onBarRefresh;
+    }
+
+    void updateMedia(MediaSessionTracker.Snapshot snapshot) {
+        if (mediaCard == null) return;
+        if (snapshot == null || !snapshot.hasVisibleContent()) dismiss();
+        else mediaCard.update(snapshot);
     }
 
     void refreshIfShowing() {
@@ -138,6 +153,7 @@ final class ConnectivityPopupController {
     void show(Tab tab) {
         try {
             if (windowManager == null) return;
+            if (popupRoot != null && (tab == Tab.MEDIA || activeTab == Tab.MEDIA)) dismiss();
             activeTab = tab != null ? tab : Tab.WIFI;
             if (popupRoot != null) {
                 updateTabButtons();
@@ -166,7 +182,7 @@ final class ConnectivityPopupController {
                         lp.token = new Binder();
                         lp.packageName = "com.android.systemui";
                     }
-                    lp.setTitle("AtlasConnectivityPopup");
+                    lp.setTitle(activeTab == Tab.MEDIA ? "AtlasMediaPopup" : "AtlasConnectivityPopup");
                     windowManager.addView(root, lp);
                     popupRoot = root;
                     attached = true;
@@ -180,7 +196,12 @@ final class ConnectivityPopupController {
                 }
             }
             if (!attached) {
-                Log.e(SystemActions.TAG, "Failed to attach connectivity popup");
+                dismiss();
+                Log.e(SystemActions.TAG, "Failed to attach status popup");
+                return;
+            }
+            if (activeTab == Tab.MEDIA) {
+                updateMedia(mediaTracker.snapshot());
                 return;
             }
             registerReceivers();
@@ -190,7 +211,8 @@ final class ConnectivityPopupController {
             handler.removeCallbacks(liveRefreshTask);
             handler.postDelayed(liveRefreshTask, LIVE_REFRESH_MS);
         } catch (Throwable t) {
-            Log.e(SystemActions.TAG, "show connectivity popup failed", t);
+            dismiss();
+            Log.e(SystemActions.TAG, "show status popup failed", t);
         }
     }
 
@@ -199,6 +221,10 @@ final class ConnectivityPopupController {
         unregisterReceivers();
         View old = popupRoot;
         popupRoot = null;
+        if (mediaCard != null) mediaCard.stop();
+        mediaCard = null;
+        scroll = null;
+        touching = false;
         contentContainer = null;
         tabWifiBtn = null;
         tabBtBtn = null;
@@ -236,31 +262,51 @@ final class ConnectivityPopupController {
         scrimLp.topMargin = dp(topBarHeightDp);
         backdrop.addView(belowBarScrim, scrimLp);
 
-        LinearLayout card = new LinearLayout(safeContext);
+        LinearLayout card = new LinearLayout(safeContext) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent event) {
+                int action = event.getActionMasked();
+                touching = action != MotionEvent.ACTION_UP
+                        && action != MotionEvent.ACTION_CANCEL;
+                return super.dispatchTouchEvent(event);
+            }
+        };
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(28), dp(24), dp(28), dp(24));
         card.setClickable(true); // Prevent taps inside the card from dismissing via backdrop.
         GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(lightStyle ? 0xF7F2F5F9 : 0xF5141923);
+        cardBg.setColor(lightStyle ? 0xFAF4F5F7 : 0xF7181A1E);
         cardBg.setCornerRadius(dp(30));
-        cardBg.setStroke(Math.max(1, dp(1)), lightStyle ? 0x26000000 : 0x33FFFFFF);
+        cardBg.setStroke(Math.max(1, dp(1)), lightStyle ? 0x15000000 : 0x1CFFFFFF);
         card.setBackground(cardBg);
 
-        // Header: 3 tab pills + close button
+        contentContainer = new LinearLayout(safeContext);
+        contentContainer.setOrientation(LinearLayout.VERTICAL);
+        boolean media = activeTab == Tab.MEDIA;
         LinearLayout header = new LinearLayout(safeContext);
-        header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-
-        tabWifiBtn = makeTabButton("Wi-Fi", Tab.WIFI);
-        tabBtBtn = makeTabButton("Bluetooth", Tab.BLUETOOTH);
-        tabGpsBtn = makeTabButton("GPS", Tab.GPS);
-
-        header.addView(tabWifiBtn, tabLp(0));
-        header.addView(tabBtBtn, tabLp(dp(10)));
-        header.addView(tabGpsBtn, tabLp(dp(10)));
+        if (media) {
+            mediaCard = new MediaCard(contentContainer, mediaTracker, this);
+            header.addView(mediaCard.source, new LinearLayout.LayoutParams(0, -2, 1f));
+        } else {
+            LinearLayout tabs = new LinearLayout(safeContext);
+            tabs.setPadding(dp(6), dp(6), dp(6), dp(6));
+            GradientDrawable track = new GradientDrawable();
+            track.setColor(tileBgColor());
+            track.setCornerRadius(dp(40));
+            tabs.setBackground(track);
+            tabWifiBtn = makeTabButton("Wi-Fi", Tab.WIFI);
+            tabBtBtn = makeTabButton("Bluetooth", Tab.BLUETOOTH);
+            tabGpsBtn = makeTabButton("GPS", Tab.GPS);
+            tabs.addView(tabWifiBtn, tabLp(0));
+            tabs.addView(tabBtBtn, tabLp(dp(4)));
+            tabs.addView(tabGpsBtn, tabLp(dp(4)));
+            header.addView(tabs, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
 
         TextView closeBtn = new TextView(safeContext);
         closeBtn.setText("✕");
+        closeBtn.setContentDescription("Закрыть");
         closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
         closeBtn.setTextColor(mutedTextColor());
         closeBtn.setGravity(Gravity.CENTER);
@@ -272,20 +318,28 @@ final class ConnectivityPopupController {
         card.addView(header, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        contentContainer = new LinearLayout(safeContext);
-        contentContainer.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams contentLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         contentLp.topMargin = dp(18);
-        card.addView(contentContainer, contentLp);
+        scroll = new ScrollView(safeContext);
+        scroll.addView(contentContainer);
+        card.addView(scroll, contentLp);
 
         int screenWidth = safeContext.getResources().getDisplayMetrics().widthPixels;
-        int cardWidth = screenWidth > 0 ? Math.min(dp(700), Math.max(dp(440), screenWidth - dp(48))) : dp(700);
+        int cardWidth = Math.min(dp(media ? 720 : 800), screenWidth - dp(48));
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
-                cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+                cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | (media ? Gravity.CENTER_HORIZONTAL : Gravity.END));
         cardLp.topMargin = dp(topBarHeightDp + 12);
-        cardLp.rightMargin = dp(24);
+        cardLp.bottomMargin = dp(24);
+        if (!media) cardLp.rightMargin = dp(24);
         backdrop.addView(card, cardLp);
+        card.setPivotY(0);
+        card.setPivotX(media ? cardWidth / 2f : cardWidth);
+        card.setScaleX(.95f);
+        card.setScaleY(.95f);
+        card.setAlpha(0f);
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start();
         return backdrop;
     }
 
@@ -296,9 +350,10 @@ final class ConnectivityPopupController {
         btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         btn.setGravity(Gravity.CENTER);
         btn.setSingleLine(true);
-        btn.setPadding(dp(16), dp(14), dp(16), dp(14));
+        btn.setPadding(dp(16), dp(18), dp(16), dp(18));
         btn.setOnClickListener(v -> {
             if (activeTab != tab) {
+                scroll.scrollTo(0, 0);
                 activeTab = tab;
                 updateTabButtons();
                 renderActiveTab();
@@ -323,19 +378,14 @@ final class ConnectivityPopupController {
     private void styleTabButton(TextView btn, boolean selected) {
         if (btn == null) return;
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(18));
-        if (selected) {
-            bg.setColor(accentColor());
-            btn.setTextColor(Color.WHITE);
-        } else {
-            bg.setColor(tileBgColor());
-            btn.setTextColor(primaryTextColor());
-        }
+        bg.setCornerRadius(dp(36));
+        bg.setColor(selected ? primaryTextColor() : Color.TRANSPARENT);
+        btn.setTextColor(selected ? inverseColor() : mutedTextColor());
         btn.setBackground(bg);
     }
 
     private void renderActiveTab() {
-        if (contentContainer == null) return;
+        if (contentContainer == null || activeTab == Tab.MEDIA || touching) return;
         contentContainer.removeAllViews();
         switch (activeTab) {
             case WIFI:
@@ -366,16 +416,14 @@ final class ConnectivityPopupController {
         } else {
             String netLabel = netState.label();
             wifiSubtitle = ssid.isEmpty() ? netLabel : (ssid + " • " + netLabel);
-            if (netState == ConnectivityHelper.InternetState.FULL) {
-                wifiAccentStatus = okColor();
-            } else if (netState == ConnectivityHelper.InternetState.LIMITED) {
+            if (netState == ConnectivityHelper.InternetState.LIMITED) {
                 wifiAccentStatus = warnColor();
             } else if (netState == ConnectivityHelper.InternetState.OFFLINE) {
                 wifiAccentStatus = errColor();
             }
         }
 
-        parent.addView(makeToggleRow("Wi-Fi", wifiSubtitle, wifiAccentStatus, wifiOn, false, () -> {
+        parent.addView(makeToggleRow(BarIcons.Kind.WIFI, "Wi-Fi", wifiSubtitle, wifiAccentStatus, wifiOn, false, () -> {
             boolean ok = ConnectivityHelper.setWifiEnabled(safeContext, !wifiOn);
             if (!ok) {
                 SystemActions.toast(safeContext, "Не удалось переключить Wi-Fi");
@@ -391,8 +439,8 @@ final class ConnectivityPopupController {
         String hsSub = hsState.isOn() && !hsSsid.isEmpty()
                 ? ("Включена • " + hsSsid + " • " + bandLabel)
                 : (hsState.label() + " • " + bandLabel);
-        LinearLayout hsRow = makeToggleRow("Точка доступа", hsSub,
-                hsState.isOn() ? okColor() : mutedTextColor(),
+        LinearLayout hsRow = makeToggleRow(BarIcons.Kind.HOTSPOT, "Точка доступа", hsSub,
+                mutedTextColor(),
                 hsState.isOn(), hsState.isBusy(), () -> {
                     ConnectivityHelper.setHotspotEnabled(safeContext, !hsState.isOn(),
                             () -> SystemActions.toast(safeContext, "Не удалось переключить точку доступа"));
@@ -416,8 +464,8 @@ final class ConnectivityPopupController {
         refreshBtn.setText("Обновить");
         refreshBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         refreshBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        refreshBtn.setTextColor(accentColor());
-        refreshBtn.setPadding(dp(14), dp(8), dp(6), dp(8));
+        refreshBtn.setTextColor(primaryTextColor());
+        refreshBtn.setPadding(dp(20), dp(16), dp(12), dp(16));
         refreshBtn.setOnClickListener(v -> {
             ConnectivityHelper.startWifiScan(safeContext);
             if (onRequestInternetProbe != null) onRequestInternetProbe.run();
@@ -434,7 +482,6 @@ final class ConnectivityPopupController {
             if (networks.isEmpty()) {
                 addWithTopMargin(parent, makeEmptyHint("Сети не найдены (идёт сканирование…)"), dp(8));
             } else {
-                ScrollView scroller = makeBoundedScrollView(dp(460));
                 LinearLayout list = new LinearLayout(safeContext);
                 list.setOrientation(LinearLayout.VERTICAL);
                 for (int i = 0; i < networks.size(); i++) {
@@ -443,8 +490,7 @@ final class ConnectivityPopupController {
                     if (i > 0) addWithTopMargin(list, row, dp(10));
                     else list.addView(row);
                 }
-                scroller.addView(list);
-                addWithTopMargin(parent, scroller, dp(10));
+                addWithTopMargin(parent, list, dp(10));
             }
         }
 
@@ -461,16 +507,11 @@ final class ConnectivityPopupController {
         row.setPadding(dp(18), dp(16), dp(18), dp(16));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(18));
-        if (item.connected) {
-            bg.setColor(selectedTileBgColor());
-            bg.setStroke(Math.max(1, dp(1)), accentColor());
-        } else {
-            bg.setColor(tileBgColor());
-        }
+        bg.setColor(item.connected ? selectedTileBgColor() : tileBgColor());
         row.setBackground(bg);
 
         BarIcons.IconDrawable icon = BarIcons.of(BarIcons.Kind.WIFI,
-                item.connected ? accentColor() : primaryTextColor());
+                primaryTextColor());
         icon.setSignalState(true, item.level, false, 0);
         ImageView img = new ImageView(safeContext);
         img.setImageDrawable(icon);
@@ -494,7 +535,7 @@ final class ConnectivityPopupController {
                 : "Защищена • открыть настройки";
         sub.setText(desc);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        sub.setTextColor(item.connected ? okColor() : mutedTextColor());
+        sub.setTextColor(mutedTextColor());
         sub.setSingleLine(true);
         texts.addView(sub);
 
@@ -571,6 +612,7 @@ final class ConnectivityPopupController {
     private TextView makeBandChip(String text, boolean selected, boolean enabled, Runnable onClick) {
         TextView chip = new TextView(safeContext);
         chip.setText(text);
+        chip.setMinimumHeight(dp(58));
         chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         chip.setGravity(Gravity.CENTER);
@@ -578,8 +620,8 @@ final class ConnectivityPopupController {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(14));
         if (selected) {
-            bg.setColor(accentColor());
-            chip.setTextColor(Color.WHITE);
+            bg.setColor(primaryTextColor());
+            chip.setTextColor(inverseColor());
         } else {
             bg.setColor(lightStyle ? 0x22000000 : 0x26FFFFFF);
             chip.setTextColor(primaryTextColor());
@@ -601,8 +643,8 @@ final class ConnectivityPopupController {
                 : ConnectivityHelper.isAnyBluetoothConnected() ? "Подключено"
                 : "Не подключено";
 
-        parent.addView(makeToggleRow("Bluetooth", btSub,
-                !connectedName.isEmpty() ? okColor() : mutedTextColor(),
+        parent.addView(makeToggleRow(BarIcons.Kind.BLUETOOTH, "Bluetooth", btSub,
+                mutedTextColor(),
                 btOn, false, () -> {
                     boolean ok = ConnectivityHelper.setBluetoothEnabled(!btOn);
                     if (!ok) {
@@ -631,7 +673,6 @@ final class ConnectivityPopupController {
             if (devices.isEmpty()) {
                 addWithTopMargin(parent, makeEmptyHint("Нет сопряжённых устройств"), dp(8));
             } else {
-                ScrollView scroller = makeBoundedScrollView(dp(480));
                 LinearLayout list = new LinearLayout(safeContext);
                 list.setOrientation(LinearLayout.VERTICAL);
                 for (int i = 0; i < devices.size(); i++) {
@@ -639,8 +680,7 @@ final class ConnectivityPopupController {
                     if (i > 0) addWithTopMargin(list, row, dp(10));
                     else list.addView(row);
                 }
-                scroller.addView(list);
-                addWithTopMargin(parent, scroller, dp(10));
+                addWithTopMargin(parent, list, dp(10));
             }
         }
 
@@ -657,17 +697,12 @@ final class ConnectivityPopupController {
         row.setPadding(dp(18), dp(16), dp(18), dp(16));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(18));
-        if (item.connected) {
-            bg.setColor(selectedTileBgColor());
-            bg.setStroke(Math.max(1, dp(1)), accentColor());
-        } else {
-            bg.setColor(tileBgColor());
-        }
+        bg.setColor(item.connected ? selectedTileBgColor() : tileBgColor());
         row.setBackground(bg);
 
         BarIcons.IconDrawable icon = BarIcons.of(BarIcons.Kind.BLUETOOTH,
-                item.connected ? accentColor() : primaryTextColor());
-        icon.setSignalState(true, item.connected ? 1 : 0, item.connected, okColor());
+                primaryTextColor());
+        icon.setSignalState(true, item.connected ? 1 : 0, item.connected, mutedTextColor());
         ImageView img = new ImageView(safeContext);
         img.setImageDrawable(icon);
         row.addView(img, new LinearLayout.LayoutParams(dp(38), dp(38)));
@@ -686,7 +721,7 @@ final class ConnectivityPopupController {
         TextView sub = new TextView(safeContext);
         sub.setText(item.connected ? "Подключено • нажать для отключения" : "Сопряжено • нажать для подключения");
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        sub.setTextColor(item.connected ? okColor() : mutedTextColor());
+        sub.setTextColor(mutedTextColor());
         sub.setSingleLine(true);
         texts.addView(sub);
 
@@ -762,7 +797,7 @@ final class ConnectivityPopupController {
         String cpSub = cpActive
                 ? (cpName.isEmpty() ? "Подключено • открыть" : cpName)
                 : "Подключить";
-        View cpTile = makeProjectionTile(BarIcons.Kind.CARPLAY, "CarPlay", cpSub, cpActive, 0xFF22C55E,
+        View cpTile = makeProjectionTile(BarIcons.Kind.CARPLAY, "CarPlay", cpSub, cpActive,
                 () -> {
                     boolean wasActive = projectionController.isCarPlayActive();
                     projectionController.handleCarPlayTap(findPreferredBtDevice());
@@ -783,7 +818,7 @@ final class ConnectivityPopupController {
         String aaSub = aaActive ? "Подключено • открыть"
                 : ohuInstalled ? "Подключить"
                 : "Не установлен";
-        View aaTile = makeProjectionTile(BarIcons.Kind.ANDROID_AUTO, "Android Auto", aaSub, aaActive, 0xFF0EA5E9,
+        View aaTile = makeProjectionTile(BarIcons.Kind.ANDROID_AUTO, "Android Auto", aaSub, aaActive,
                 () -> {
                     boolean wasActive = projectionController.isAndroidAutoActive();
                     projectionController.handleAndroidAutoTap(findPreferredBtDevice());
@@ -803,17 +838,14 @@ final class ConnectivityPopupController {
     }
 
     private View makeProjectionTile(BarIcons.Kind kind, String title, String subtitle, boolean active,
-                                    int activeBorderColor, Runnable onTap, Runnable onLongTap) {
+                                    Runnable onTap, Runnable onLongTap) {
         LinearLayout tile = new LinearLayout(safeContext);
         tile.setOrientation(LinearLayout.HORIZONTAL);
         tile.setGravity(Gravity.CENTER_VERTICAL);
-        tile.setPadding(dp(16), dp(14), dp(16), dp(14));
+        tile.setPadding(dp(16), dp(18), dp(16), dp(18));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(18));
         bg.setColor(active ? selectedTileBgColor() : tileBgColor());
-        if (active) {
-            bg.setStroke(Math.max(1, dp(1)), activeBorderColor);
-        }
         tile.setBackground(bg);
 
         BarIcons.IconDrawable badge = BarIcons.of(kind, Color.WHITE);
@@ -835,7 +867,7 @@ final class ConnectivityPopupController {
         TextView subView = new TextView(safeContext);
         subView.setText(subtitle);
         subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        subView.setTextColor(active ? okColor() : mutedTextColor());
+        subView.setTextColor(mutedTextColor());
         subView.setSingleLine(true);
         subView.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(subView);
@@ -876,9 +908,9 @@ final class ConnectivityPopupController {
 
     private void renderGpsTab(LinearLayout parent) {
         ConnectivityHelper.GpsSnapshot gps = ConnectivityHelper.readGpsSnapshot(safeContext);
-        int statusColor = !gps.enabled ? mutedTextColor() : gps.hasFix ? okColor() : warnColor();
+        int statusColor = gps.enabled && !gps.hasFix ? warnColor() : mutedTextColor();
 
-        parent.addView(makeToggleRow("Геолокация (GPS)", gps.statusLabel(), statusColor,
+        parent.addView(makeToggleRow(BarIcons.Kind.GPS, "Геолокация (GPS)", gps.statusLabel(), statusColor,
                 gps.enabled, false, () -> {
                     boolean direct = ConnectivityHelper.toggleGps(safeContext, !gps.enabled);
                     if (!direct) {
@@ -919,16 +951,19 @@ final class ConnectivityPopupController {
 
     // ---- Reusable UI pieces ----
 
-    private LinearLayout makeToggleRow(String title, String subtitle, int subtitleColor,
+    private LinearLayout makeToggleRow(BarIcons.Kind kind, String title, String subtitle, int subtitleColor,
                                        boolean isOn, boolean busy, Runnable onToggle) {
         LinearLayout row = new LinearLayout(safeContext);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(22), dp(18), dp(18), dp(18));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(tileBgColor());
-        bg.setCornerRadius(dp(20));
-        row.setBackground(bg);
+        ImageView icon = new ImageView(safeContext);
+        BarIcons.IconDrawable drawable = BarIcons.of(kind, primaryTextColor());
+        drawable.setSignalState(isOn, isOn ? 4 : 0, false, 0);
+        icon.setImageDrawable(drawable);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        iconLp.rightMargin = dp(20);
+        row.addView(icon, iconLp);
 
         LinearLayout texts = new LinearLayout(safeContext);
         texts.setOrientation(LinearLayout.VERTICAL);
@@ -949,27 +984,29 @@ final class ConnectivityPopupController {
 
         row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView pill = new TextView(safeContext);
-        pill.setText(busy ? "…" : isOn ? "Вкл" : "Выкл");
-        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
-        pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        pill.setGravity(Gravity.CENTER);
-        pill.setPadding(dp(22), dp(14), dp(22), dp(14));
-        GradientDrawable pillBg = new GradientDrawable();
-        pillBg.setCornerRadius(dp(18));
-        if (isOn) {
-            pillBg.setColor(accentColor());
-            pill.setTextColor(Color.WHITE);
-        } else {
-            pillBg.setColor(lightStyle ? 0x22000000 : 0x28FFFFFF);
-            pill.setTextColor(primaryTextColor());
-        }
-        pill.setBackground(pillBg);
-        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(dp(116), ViewGroup.LayoutParams.WRAP_CONTENT);
-        pillLp.leftMargin = dp(16);
-        row.addView(pill, pillLp);
+        FrameLayout track = new FrameLayout(safeContext);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(24));
+        bg.setColor(isOn ? primaryTextColor() : (lightStyle ? 0x30000000 : 0x38FFFFFF));
+        track.setBackground(bg);
+        View thumb = new View(safeContext);
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(isOn ? inverseColor() : primaryTextColor());
+        thumb.setBackground(dot);
+        track.setPadding(dp(5), 0, dp(5), 0);
+        track.addView(thumb, new FrameLayout.LayoutParams(dp(36), dp(36),
+                Gravity.CENTER_VERTICAL | (isOn ? Gravity.END : Gravity.START)));
+        track.setContentDescription(busy ? "Переключение" : isOn ? "Включено" : "Выключено");
+        track.setAlpha(busy ? .5f : 1f);
+        row.addView(track, new LinearLayout.LayoutParams(dp(82), dp(46)));
 
         if (!busy && onToggle != null) {
+            GradientDrawable mask = new GradientDrawable();
+            mask.setColor(Color.WHITE);
+            mask.setCornerRadius(dp(20));
+            row.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(primaryTextColor()), null, mask));
             row.setOnClickListener(v -> onToggle.run());
         }
         return row;
@@ -1008,7 +1045,7 @@ final class ConnectivityPopupController {
         btn.setText(label);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        btn.setTextColor(accentColor());
+        btn.setTextColor(primaryTextColor());
         btn.setGravity(Gravity.CENTER);
         btn.setPadding(dp(20), dp(18), dp(20), dp(18));
         GradientDrawable bg = new GradientDrawable();
@@ -1017,16 +1054,6 @@ final class ConnectivityPopupController {
         btn.setBackground(bg);
         btn.setOnClickListener(v -> onClick.run());
         return btn;
-    }
-
-    private ScrollView makeBoundedScrollView(int maxHeightPx) {
-        return new ScrollView(safeContext) {
-            @Override
-            protected void onMeasure(int widthSpec, int heightSpec) {
-                int capped = MeasureSpec.makeMeasureSpec(maxHeightPx, MeasureSpec.AT_MOST);
-                super.onMeasure(widthSpec, capped);
-            }
-        };
     }
 
     private void addWithTopMargin(LinearLayout parent, View child, int topMarginPx) {
@@ -1078,28 +1105,28 @@ final class ConnectivityPopupController {
         receiverRegistered = false;
     }
 
-    private int primaryTextColor() {
+    int primaryTextColor() {
         return lightStyle ? 0xFF1A1F28 : 0xFFF5F8FC;
     }
 
-    private int mutedTextColor() {
-        return lightStyle ? 0xFF566070 : 0xFF94A3B8;
+    int mutedTextColor() {
+        return lightStyle ? 0xFF566070 : 0xFFB6BAC1;
     }
 
-    private int tileBgColor() {
+    int tileBgColor() {
         return lightStyle ? 0x12000000 : 0x16FFFFFF;
     }
 
     private int selectedTileBgColor() {
-        return lightStyle ? 0x180284C7 : 0x262563EB;
+        return lightStyle ? 0x20000000 : 0x2EFFFFFF;
     }
 
-    private int accentColor() {
-        return lightStyle ? 0xFF0284C7 : 0xFF38BDF8;
+    int progressColor() {
+        return lightStyle ? 0xFF0067A5 : 0xFF94D8FF;
     }
 
-    private int okColor() {
-        return lightStyle ? 0xFF15803D : 0xFF4ADE80;
+    int inverseColor() {
+        return lightStyle ? Color.WHITE : 0xFF181A1E;
     }
 
     private int warnColor() {

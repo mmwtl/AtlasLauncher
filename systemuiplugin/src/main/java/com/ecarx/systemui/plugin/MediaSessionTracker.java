@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.database.ContentObserver;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -16,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.KeyEvent;
@@ -63,6 +65,20 @@ final class MediaSessionTracker {
         final String packageName;
         final boolean fromWidget;
         final long updatedAt;
+        long duration = -1;
+        long position = -1;
+        long positionElapsed;
+        float speed = 1f;
+        boolean canSeek;
+        String artworkUri;
+        Bitmap artwork;
+
+        long positionNow() {
+            if (position < 0 || duration <= 0) return -1;
+            long delta = playing && positionElapsed > 0
+                    ? Math.max(0, SystemClock.elapsedRealtime() - positionElapsed) : 0;
+            return Math.min(duration, Math.max(0, position + (long) (delta * speed)));
+        }
 
         Snapshot(boolean active, boolean playing, String title, String artist,
                  String source, String packageName, boolean fromWidget, long updatedAt) {
@@ -312,12 +328,30 @@ final class MediaSessionTracker {
         }
     }
 
+    void seekTo(long position) {
+        if (!currentSnapshot.canSeek || position < 0 || position > currentSnapshot.duration) return;
+        if (currentSnapshot.fromWidget) {
+            sendWidgetCommand("SEEK_TO", position);
+        } else if (activeSystemController != null) {
+            try {
+                activeSystemController.getTransportControls().seekTo(position);
+            } catch (RuntimeException e) {
+                Log.w(SystemActions.TAG, "Media seek failed", e);
+            }
+        }
+    }
+
     private void sendWidgetCommand(String command) {
+        sendWidgetCommand(command, -1);
+    }
+
+    private void sendWidgetCommand(String command, long position) {
         if (safeContext == null) return;
         try {
             Intent intent = new Intent(ACTION_MEDIA_COMMAND)
                     .setPackage(MEDIA_WIDGET_PACKAGE)
                     .putExtra(EXTRA_COMMAND, command);
+            if (position >= 0) intent.putExtra("position_ms", position);
             safeContext.sendBroadcast(intent);
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "sendWidgetCommand failed: " + command, t);
@@ -335,7 +369,7 @@ final class MediaSessionTracker {
         }
         try (Cursor c = safeContext.getContentResolver().query(STATE_URI, null, null, null, null)) {
             if (c != null && c.moveToFirst()) {
-                return new Snapshot(
+                Snapshot snapshot = new Snapshot(
                         colBool(c, KEY_ACTIVE),
                         colBool(c, KEY_PLAYING),
                         colStr(c, KEY_TITLE),
@@ -345,6 +379,12 @@ final class MediaSessionTracker {
                         true,
                         colLong(c, KEY_UPDATED_AT)
                 );
+                snapshot.duration = colLong(c, "duration_ms");
+                if (c.getColumnIndex("position_ms") >= 0) snapshot.position = colLong(c, "position_ms");
+                snapshot.positionElapsed = colLong(c, "position_elapsed_ms");
+                snapshot.canSeek = colBool(c, "can_seek");
+                snapshot.artworkUri = colStr(c, "artwork_uri");
+                return snapshot;
             }
         } catch (Throwable ignored) {
         }
@@ -353,7 +393,7 @@ final class MediaSessionTracker {
 
     private static Snapshot fromBundle(Bundle b) {
         if (b == null) return Snapshot.EMPTY;
-        return new Snapshot(
+        Snapshot snapshot = new Snapshot(
                 b.getBoolean(KEY_ACTIVE, false),
                 b.getBoolean(KEY_PLAYING, false),
                 b.getString(KEY_TITLE, ""),
@@ -363,6 +403,12 @@ final class MediaSessionTracker {
                 true,
                 b.getLong(KEY_UPDATED_AT, 0L)
         );
+        snapshot.duration = b.getLong("duration_ms", -1);
+        snapshot.position = b.getLong("position_ms", -1);
+        snapshot.positionElapsed = b.getLong("position_elapsed_ms", 0);
+        snapshot.canSeek = b.getBoolean("can_seek", false);
+        snapshot.artworkUri = b.getString("artwork_uri");
+        return snapshot;
     }
 
     private void pollSystemSessions() {
@@ -435,6 +481,18 @@ final class MediaSessionTracker {
             boolean playing = isPlaying(chosen);
             boolean active = playing || !title.isEmpty() || !artist.isEmpty();
             systemSnapshot = new Snapshot(active, playing, title, artist, source, pkg, false, System.currentTimeMillis());
+            if (md != null) {
+                systemSnapshot.duration = md.getLong(MediaMetadata.METADATA_KEY_DURATION);
+                systemSnapshot.artwork = md.getDescription().getIconBitmap();
+            }
+            PlaybackState state = chosen.getPlaybackState();
+            if (state != null) {
+                systemSnapshot.position = state.getPosition();
+                systemSnapshot.positionElapsed = state.getLastPositionUpdateTime();
+                systemSnapshot.speed = state.getState() == PlaybackState.STATE_PLAYING
+                        ? state.getPlaybackSpeed() : 0f;
+                systemSnapshot.canSeek = (state.getActions() & PlaybackState.ACTION_SEEK_TO) != 0;
+            }
         }
         recomputeAndNotify();
     }
