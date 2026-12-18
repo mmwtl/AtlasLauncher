@@ -154,7 +154,7 @@ public final class HomeActivity extends Activity {
     static final String SHORTCUT_TARGET_PREFIX = "shortcut_target_";
     // Clocks, volume, Wi-Fi/Bluetooth and text may be added again: the n-th copy of a kind gets ID kind - 10 * n.
     static final int BUILT_IN_STEP = 10;
-    private static final int WIDGET_GRID_STEP_DP = 48;
+    static final int WIDGET_GRID_STEP_DP = 48;
     // Keep widget sizes and preferences based on the original 96 dp unit.
     static final int WIDGET_SIZE_UNIT_DP = 96;
     // The OneOS climate panel overlays the bottom of HOME; physical pixels, not dp.
@@ -2957,11 +2957,19 @@ public final class HomeActivity extends Activity {
         return tab;
     }
 
+    private Point shortcutDefaultSpan(WidgetGrid grid) {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        return new Point(
+                grid.span(DesktopShortcuts.defaultWidthDp(prefs), grid.cellWidth, grid.columns),
+                grid.span(DesktopShortcuts.defaultHeightDp(prefs), grid.cellHeight, grid.rows));
+    }
+
     private void addShortcutWidget(AppEntry app) {
         WidgetGrid grid = widgetGrid();
         if (grid == null) return;
-        int columns = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
-        int rows = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
+        Point size = shortcutDefaultSpan(grid);
+        int columns = size.x;
+        int rows = size.y;
         // Prefer placing below the top edit bar so a newly added shortcut is immediately visible.
         int wantedY = editingWidgets && grid.height > WIDGET_SIZE_UNIT_DP * 2 ? WIDGET_SIZE_UNIT_DP : 0;
         Point slot = findGridSlot(grid, 0, wantedY, columns, rows, onPage(widgets, currentPage));
@@ -2990,8 +2998,9 @@ public final class HomeActivity extends Activity {
     private void finishShortcut(Intent data, Point slot, int page) {
         WidgetGrid grid = widgetGrid();
         if (grid == null) return;
-        int columns = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
-        int rows = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
+        Point size = shortcutDefaultSpan(grid);
+        int columns = size.x;
+        int rows = size.y;
         if (page >= pages.size() || slot.x + columns > grid.columns || slot.y + rows > grid.rows
                 || !gridSlotFree(grid, slot.x, slot.y, columns, rows, onPage(widgets, page))) {
             Toast.makeText(this, "Нет места для ярлыка", Toast.LENGTH_SHORT).show();
@@ -3038,8 +3047,9 @@ public final class HomeActivity extends Activity {
             clearShortcutDropOutline();
             return false;
         }
-        int columns = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellWidth, grid.columns);
-        int rows = grid.initialSpan(WIDGET_SIZE_UNIT_DP, grid.cellHeight, grid.rows);
+        Point size = shortcutDefaultSpan(grid);
+        int columns = size.x;
+        int rows = size.y;
         if (action == DragEvent.ACTION_DRAG_LOCATION) {
             int edge = event.getX() < dp(PAGE_EDGE_DP) ? -1
                     : event.getX() > desktop.getWidth() - dp(PAGE_EDGE_DP) ? 1 : 0;

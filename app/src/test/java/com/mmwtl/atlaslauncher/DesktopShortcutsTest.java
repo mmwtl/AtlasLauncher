@@ -3,6 +3,7 @@ package com.mmwtl.atlaslauncher;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public final class DesktopShortcutsTest {
@@ -72,5 +73,25 @@ public final class DesktopShortcutsTest {
     public void manualIconSizeIsRespectedUpToCellFit() {
         assertEquals(80, DesktopShortcuts.computeIconPx(176, 176, 30, 80, 24));
         assertEquals(146, DesktopShortcuts.computeIconPx(176, 176, 30, 288, 24));
+    }
+
+    @Test
+    public void defaultShortcutSizeClampsAndSnapsToGridStep() {
+        assertEquals(96, DesktopShortcuts.clampDefaultSizeDp(0));
+        assertEquals(96, DesktopShortcuts.clampDefaultSizeDp(48));
+        assertEquals(96, DesktopShortcuts.clampDefaultSizeDp(96));
+        assertEquals(144, DesktopShortcuts.clampDefaultSizeDp(144));
+        assertEquals(144, DesktopShortcuts.clampDefaultSizeDp(150));
+        assertEquals(192, DesktopShortcuts.clampDefaultSizeDp(192));
+        assertEquals(288, DesktopShortcuts.clampDefaultSizeDp(400));
+
+        assertEquals(0, DesktopShortcuts.defaultSizeOptionIndex(96));
+        assertEquals(1, DesktopShortcuts.defaultSizeOptionIndex(144));
+        assertEquals(4, DesktopShortcuts.defaultSizeOptionIndex(288));
+        assertEquals(4, DesktopShortcuts.defaultSizeOptionIndex(500));
+
+        assertFalse(DesktopShortcuts.isShortcutPrefKey(DesktopShortcuts.DEFAULT_WIDTH));
+        assertFalse(DesktopShortcuts.isShortcutPrefKey(DesktopShortcuts.DEFAULT_HEIGHT));
+        assertTrue(DesktopShortcuts.isShortcutPrefKey(DesktopShortcuts.ICON_SHAPE));
     }
 }

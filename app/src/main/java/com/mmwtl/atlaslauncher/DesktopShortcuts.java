@@ -67,6 +67,9 @@ final class DesktopShortcuts {
     static final String LABEL_SHADOW = "shortcut_label_shadow";
     static final String CARD_ENABLED = "shortcut_card_enabled";
     static final String CARD_OPACITY = "shortcut_card_opacity";
+    static final String DEFAULT_WIDTH = "shortcut_default_width";
+    static final String DEFAULT_HEIGHT = "shortcut_default_height";
+    static final int[] DEFAULT_SIZE_OPTIONS_DP = {96, 144, 192, 240, 288};
 
     // Per-shortcut keys (suffixed with widgetId via perKey).
     static final String OWN_STYLE = "shortcut_own_style";
@@ -83,7 +86,32 @@ final class DesktopShortcuts {
     }
 
     static boolean isShortcutPrefKey(String key) {
-        return key != null && key.startsWith("shortcut_");
+        return key != null && key.startsWith("shortcut_")
+                && !DEFAULT_WIDTH.equals(key) && !DEFAULT_HEIGHT.equals(key);
+    }
+
+    static int defaultWidthDp(SharedPreferences prefs) {
+        return clampDefaultSizeDp(prefs.getInt(DEFAULT_WIDTH, HomeActivity.WIDGET_SIZE_UNIT_DP));
+    }
+
+    static int defaultHeightDp(SharedPreferences prefs) {
+        return clampDefaultSizeDp(prefs.getInt(DEFAULT_HEIGHT, HomeActivity.WIDGET_SIZE_UNIT_DP));
+    }
+
+    static int clampDefaultSizeDp(int dp) {
+        int min = DEFAULT_SIZE_OPTIONS_DP[0];
+        int max = DEFAULT_SIZE_OPTIONS_DP[DEFAULT_SIZE_OPTIONS_DP.length - 1];
+        int clamped = Math.max(min, Math.min(max, dp));
+        int step = HomeActivity.WIDGET_GRID_STEP_DP;
+        return Math.round((float) clamped / step) * step;
+    }
+
+    static int defaultSizeOptionIndex(int dp) {
+        int normalized = clampDefaultSizeDp(dp);
+        for (int i = 0; i < DEFAULT_SIZE_OPTIONS_DP.length; i++) {
+            if (DEFAULT_SIZE_OPTIONS_DP[i] == normalized) return i;
+        }
+        return 0;
     }
 
     static Style resolveStyle(SharedPreferences prefs, int widgetId) {

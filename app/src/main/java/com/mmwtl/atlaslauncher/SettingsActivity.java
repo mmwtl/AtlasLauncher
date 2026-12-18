@@ -487,6 +487,23 @@ public final class SettingsActivity extends ScaledActivity {
                 DesktopShortcuts.SHAPE_ROUNDED, () -> { });
         toggle(shortcuts, "Показывать подписи", DesktopShortcuts.SHOW_LABEL, true, () -> { });
         DesktopShortcuts.addPaddingControl(shortcuts, 0, () -> { });
+        LinearLayout shortcutSize = expandable(shortcuts, "Размер при добавлении", () ->
+                DesktopShortcuts.defaultWidthDp(prefs) + " × " + DesktopShortcuts.defaultHeightDp(prefs) + " dp");
+        String[] sizeLabels = new String[DesktopShortcuts.DEFAULT_SIZE_OPTIONS_DP.length];
+        for (int i = 0; i < sizeLabels.length; i++) {
+            sizeLabels[i] = String.valueOf(DesktopShortcuts.DEFAULT_SIZE_OPTIONS_DP[i]);
+        }
+        shortcutSize.addView(label("Ширина (dp)"));
+        choice(shortcutSize, sizeLabels,
+                DesktopShortcuts.defaultSizeOptionIndex(DesktopShortcuts.defaultWidthDp(prefs)),
+                index -> prefs.edit().putInt(DesktopShortcuts.DEFAULT_WIDTH,
+                        DesktopShortcuts.DEFAULT_SIZE_OPTIONS_DP[index]).apply());
+        shortcutSize.addView(label("Высота (dp)"));
+        choice(shortcutSize, sizeLabels,
+                DesktopShortcuts.defaultSizeOptionIndex(DesktopShortcuts.defaultHeightDp(prefs)),
+                index -> prefs.edit().putInt(DesktopShortcuts.DEFAULT_HEIGHT,
+                        DesktopShortcuts.DEFAULT_SIZE_OPTIONS_DP[index]).apply());
+        shortcutSize.addView(hint("Действует для новых ярлыков. Уже добавленные ярлыки не изменятся."));
 
         LinearLayout grid = card(page, "Сетка виджетов", null);
         LinearLayout margins = expandable(grid, "Отступы", () -> {
