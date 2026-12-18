@@ -61,6 +61,14 @@ final class VhalConnection {
     }
 
     String exec(String command, int timeoutMs) throws IOException {
+        return exec(command, timeoutMs, false);
+    }
+
+    String execLocal(String command, int timeoutMs) throws IOException {
+        return exec(command, timeoutMs, true);
+    }
+
+    private String exec(String command, int timeoutMs, boolean localOnly) throws IOException {
         int mode = mode(prefs);
         int last = cache.getInt(LAST_MODE, AUTO);
         int savedPort = cache.getInt(LAST_TELNET, 0);
@@ -88,6 +96,8 @@ final class VhalConnection {
                         host = prefs.getString(TelemetryHub.KEY_ADB_HOST, host);
                         port = prefs.getInt(TelemetryHub.KEY_ADB_PORT, port);
                     }
+                    if (localOnly && !LocalAdbClient.DEFAULT_HOST.equals(host) && !"::1".equals(host)
+                            && !"localhost".equalsIgnoreCase(host)) throw new IOException("Требуется локальный ADB");
                     address = "ADB " + host + ":" + port;
                     output = adb.exec(host, port, command, timeoutMs);
                 }
