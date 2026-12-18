@@ -63,12 +63,18 @@ public final class StockHomeRedirectService extends AccessibilityService {
     private long lastPanelClickAt;
     private boolean lastPanelClickAllApps;
     private boolean dockClickRegistered;
+    private boolean pausedForBars;
+    private final SystemUiBarsController.Listener barsListener = snapshot -> {
+        if (pausedForBars == snapshot.customActive) return;
+        pausedForBars = snapshot.customActive;
+        applyEnabled(getSharedPreferences(HomeActivity.PREFS, MODE_PRIVATE));
+    };
     // Cached so panel Home clicks do not wait on a PackageManager IPC before racing Launcher3.
     private boolean isDefaultHome;
 
     private final BroadcastReceiver dockClickReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (intent == null || !ACTION_DOCK_CLICK.equals(intent.getAction())) return;
+            if (pausedForBars || intent == null || !ACTION_DOCK_CLICK.equals(intent.getAction())) return;
             if (!STOCK_PACKAGE.equals(intent.getStringExtra(EXTRA_DOCK_PACKAGE))) return;
             if (intent.getIntExtra(EXTRA_DOCK_DISPLAY_ID, Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY) return;
             int screenId = intent.getIntExtra(EXTRA_DOCK_SCREEN_ID, -1);
@@ -107,6 +113,10 @@ public final class StockHomeRedirectService extends AccessibilityService {
         SharedPreferences prefs = getSharedPreferences(HomeActivity.PREFS, MODE_PRIVATE);
         prefs.registerOnSharedPreferenceChangeListener(prefsListener);
         isDefaultHome = checkDefaultHome();
+        SystemUiBarsController bars = SystemUiBarsController.get(this);
+        pausedForBars = bars.snapshot().customActive;
+        bars.addListener(barsListener);
+        bars.checkRedirectOnStartup(prefs);
         applyEnabled(prefs);
         prefs.edit().remove(WARNING_DISMISSED).apply();
         if (onConnected != null) onConnected.run();
@@ -114,13 +124,14 @@ public final class StockHomeRedirectService extends AccessibilityService {
 
     @Override public boolean onUnbind(Intent intent) {
         getSharedPreferences(HomeActivity.PREFS, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefsListener);
+        SystemUiBarsController.get(this).removeListener(barsListener);
         unregisterDockClickReceiver();
         return super.onUnbind(intent);
     }
 
     private void applyEnabled(SharedPreferences prefs) {
-        boolean home = prefs.getBoolean(ENABLED, false);
-        boolean allApps = prefs.getBoolean(ALL_APPS_ENABLED, false);
+        boolean home = !pausedForBars && prefs.getBoolean(ENABLED, false);
+        boolean allApps = !pausedForBars && prefs.getBoolean(ALL_APPS_ENABLED, false);
         boolean any = home || allApps;
         AccessibilityServiceInfo info = getServiceInfo();
         info.eventTypes = any
@@ -146,6 +157,7 @@ public final class StockHomeRedirectService extends AccessibilityService {
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (pausedForBars) return;
         SharedPreferences prefs = getSharedPreferences(HomeActivity.PREFS, MODE_PRIVATE);
         long now = SystemClock.elapsedRealtime();
         // The plugin has already asked to start Launcher3; starting AtlasLauncher right away puts it on top before

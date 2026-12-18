@@ -66,8 +66,15 @@ final class SystemUiBarsController {
     static final class Snapshot {
         final State state;
         final String message;
+        final boolean customActive;
 
         Snapshot(State state, String message) {
+            this(state, message, false);
+        }
+
+        Snapshot(State state, String message, boolean previouslyActive) {
+            // Busy and failed status reads provide no new information about the mount.
+            customActive = state == State.ON || (state != State.OFF && previouslyActive);
             this.state = state;
             this.message = message == null ? "" : message;
         }
@@ -106,6 +113,7 @@ final class SystemUiBarsController {
     private final AtomicBoolean autoStartScheduled = new AtomicBoolean(false);
     private volatile Snapshot snapshot = new Snapshot(State.UNKNOWN, "");
     private volatile boolean busy;
+    private boolean redirectStatusRequested;
 
     private SystemUiBarsController(Context context) {
         this.appContext = context.getApplicationContext();
@@ -135,6 +143,16 @@ final class SystemUiBarsController {
 
     void removeListener(Listener listener) {
         listeners.remove(listener);
+    }
+
+    // HOME and the service can start in either order after a process restart, without a bars widget.
+    void checkRedirectOnStartup(SharedPreferences prefs) {
+        if (redirectStatusRequested || snapshot.state != State.UNKNOWN
+                || prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false)) return;
+        if (!prefs.getBoolean(StockHomeRedirectService.ENABLED, false)
+                && !prefs.getBoolean(StockHomeRedirectService.ALL_APPS_ENABLED, false)) return;
+        redirectStatusRequested = true;
+        refreshStatus();
     }
 
     /** Passive read-only check against {@code /proc/mounts}; does not escalate to root or modify anything. */
@@ -240,7 +258,7 @@ final class SystemUiBarsController {
                 if (nextStrikes >= MAX_AUTO_STRIKES) {
                     tripAutoEnableBreaker(prefs, "ADB недоступен (" + MAX_AUTO_STRIKES + " попытки)");
                 }
-                publish(State.OFF, "Штатные");
+                publish(State.ERROR, reason);
                 return;
             }
 
@@ -294,7 +312,7 @@ final class SystemUiBarsController {
             if (currentStrikes >= MAX_AUTO_STRIKES) {
                 tripAutoEnableBreaker(prefs, shortError(error));
             }
-            publish(State.OFF, "Штатные");
+            publish(State.ERROR, shortError(error));
         } finally {
             busy = false;
         }
@@ -732,7 +750,7 @@ final class SystemUiBarsController {
     }
 
     private void publish(State state, String message) {
-        Snapshot next = new Snapshot(state, message);
+        Snapshot next = new Snapshot(state, message, snapshot.customActive);
         snapshot = next;
         main.post(() -> {
             for (Listener listener : listeners) {

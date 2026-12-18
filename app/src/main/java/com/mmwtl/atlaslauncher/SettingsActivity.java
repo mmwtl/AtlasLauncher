@@ -2257,6 +2257,7 @@ public final class SettingsActivity extends ScaledActivity {
             controller.removeListener(barsListener);
         }
         barsListener = snapshot -> {
+            updateRedirectState();
             SystemUiBarsController.State state = snapshot == null
                     ? SystemUiBarsController.State.UNKNOWN : snapshot.state;
             String msg = snapshot != null && !snapshot.message.isEmpty()
@@ -3749,7 +3750,11 @@ public final class SettingsActivity extends ScaledActivity {
                 || prefs.getBoolean(StockHomeRedirectService.ALL_APPS_ENABLED, false);
         redirectState.setVisibility(enabled ? View.VISIBLE : View.GONE);
         if (!enabled) return;
-        ((TextView) redirectState.getChildAt(0)).setText(StockHomeRedirectService.isActive(this)
+        boolean paused = SystemUiBarsController.get(this).snapshot().customActive;
+        redirectState.getChildAt(1).setVisibility(paused ? View.GONE : View.VISIBLE);
+        ((TextView) redirectState.getChildAt(0)).setText(paused
+                ? "Бары Atlas обрабатывают кнопки напрямую. Перехват возобновится при возврате штатных баров."
+                : StockHomeRedirectService.isActive(this)
                 ? "Служба работает."
                 : "Служба не работает: включите «" + getString(R.string.stock_home_redirect_label)
                         + "» в специальных возможностях Android. Если она уже включена, но AtlasLauncher "

@@ -569,7 +569,9 @@ public final class HomeActivity extends Activity {
     private TelemetryHub.Snapshot latestTelemetry;
     private SystemUiBarsController.Snapshot latestSystemUiBars;
     private final SystemUiBarsController.Listener systemUiBarsListener = snapshot -> {
+        boolean changed = latestSystemUiBars != null && latestSystemUiBars.customActive != snapshot.customActive;
         latestSystemUiBars = snapshot;
+        if (changed) updateRecoveryBanner();
         updateDesktopBuiltIns(SYSTEM_UI_BARS_WIDGET_ID);
     };
     private final TelemetryHub.Listener telemetryListener = snapshot -> {
@@ -729,6 +731,7 @@ public final class HomeActivity extends Activity {
         SystemUiBarsController barsController = SystemUiBarsController.get(this);
         barsController.addListener(systemUiBarsListener);
         latestSystemUiBars = barsController.snapshot();
+        barsController.checkRedirectOnStartup(prefs);
         barsController.maybeAutoEnableOnStartup();
         EngineHoursService.sync(this);
         getSharedPreferences(PREFS, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener);
@@ -799,7 +802,10 @@ public final class HomeActivity extends Activity {
         // bring its task to front there, and the redirect service returns AtlasLauncher when its window appears.
         // The DIM key service does not see Launcher3 start there, only once the service itself starts; if GIB stopped
         // it, binding from HOME restarts it, otherwise its own fallback timer reports.
-        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(StockHomeRedirectService.ENABLED, false)
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        // Preload runs before the delayed auto-start attempt. Keep the DIM boot report on its normal schedule.
+        if (latestSystemUiBars.customActive || prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false)
+                || !prefs.getBoolean(StockHomeRedirectService.ENABLED, false)
                 || !StockHomeRedirectService.isActive(this)) return;
         try {
             startActivity(new Intent(Intent.ACTION_MAIN).setClassName("com.android.launcher3", "com.android.launcher3.Launcher")
@@ -4279,7 +4285,8 @@ public final class HomeActivity extends Activity {
         if (!redirectWanted && prefs.contains(StockHomeRedirectService.WARNING_DISMISSED)) {
             prefs.edit().remove(StockHomeRedirectService.WARNING_DISMISSED).apply();
         }
-        boolean redirectMissing = redirectWanted && !prefs.getBoolean(StockHomeRedirectService.WARNING_DISMISSED, false)
+        boolean redirectMissing = redirectWanted && !SystemUiBarsController.get(this).snapshot().customActive
+                && !prefs.getBoolean(StockHomeRedirectService.WARNING_DISMISSED, false)
                 && !StockHomeRedirectService.isActive(this);
         // Give Android time to bind the service before showing a new warning.
         long now = SystemClock.uptimeMillis();

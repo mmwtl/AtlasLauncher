@@ -9,6 +9,21 @@ import org.junit.Test;
 public class SystemUiBarsControllerTest {
 
     @Test
+    public void pauseRedirectOnlyWhileCustomBarsAreConfirmed() {
+        SystemUiBarsController.Snapshot bars = new SystemUiBarsController.Snapshot(SystemUiBarsController.State.UNKNOWN, "");
+        assertFalse(bars.customActive);
+        for (boolean active : new boolean[]{false, true, false}) {
+            bars = new SystemUiBarsController.Snapshot(active ? SystemUiBarsController.State.ON
+                    : SystemUiBarsController.State.OFF, "", bars.customActive);
+            assertEquals(active, bars.customActive);
+            bars = new SystemUiBarsController.Snapshot(SystemUiBarsController.State.BUSY, "", bars.customActive);
+            assertEquals(active, bars.customActive);
+            bars = new SystemUiBarsController.Snapshot(SystemUiBarsController.State.ERROR, "", bars.customActive);
+            assertEquals(active, bars.customActive);
+        }
+    }
+
+    @Test
     public void parsesProcMountsOutputAccurately() {
         String mounted = "/dev/block/dm-0 /system ext4 ro,seclabel,relatime 0 0\n"
                 + "/dev/block/by-name/userdata /system/priv-app/oneOS_SystemUIPlugin/oneOS_SystemUIPlugin.apk ext4 rw,seclabel 0 0\n"
