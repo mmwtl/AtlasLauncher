@@ -140,6 +140,10 @@ final class BarIcons {
             }
         }
 
+        void setHotspotState(boolean enabled, int clients) {
+            setConnectionState(enabled, clients, ConnectivityHelper.InternetState.UNKNOWN);
+        }
+
         void setConnectionState(boolean enabled, boolean connected) {
             setConnectionState(enabled, connected ? 1 : 0, ConnectivityHelper.InternetState.UNKNOWN);
         }
@@ -173,7 +177,7 @@ final class BarIcons {
             float u = size / 24f; // 24x24 virtual viewport
 
             boolean indicator = internetState != null;
-            boolean active = enabled && (!indicator || level > 0);
+            boolean active = enabled && (!indicator || level != 0);
             int activeColor = active ? color : withAlpha(color, indicator ? 118 : 95);
             int mutedColor = withAlpha(color, 75);
             strokePaint.setColor(activeColor);
@@ -679,7 +683,12 @@ final class BarIcons {
                     break;
 
                 case HOTSPOT:
-                    // Concentric dual broadcast arcs around a central emitter dot
+                    boolean showCount = indicator && enabled && level > 0;
+                    if (showCount) {
+                        canvas.save();
+                        canvas.translate(level > 9 ? -1f * u : 0f, 4f * u);
+                        canvas.scale(0.82f, 0.82f);
+                    }
                     strokePaint.setStrokeWidth(Math.max(1.3f, 1.85f * u));
                     if (!indicator && !enabled) strokePaint.setColor(mutedColor);
                     canvas.drawCircle(12f * u, 12f * u, 2.0f * u, fillPaint);
@@ -689,7 +698,13 @@ final class BarIcons {
                         canvas.drawArc(rect, -42f, 84f, false, strokePaint);
                         canvas.drawArc(rect, 138f, 84f, false, strokePaint);
                     }
-                    if (indicator && !enabled) {
+                    if (showCount) {
+                        canvas.restore();
+                        fillPaint.setTextSize((level > 9 ? 9f : 11f) * u);
+                        fillPaint.setFakeBoldText(true);
+                        fillPaint.setTextAlign(Paint.Align.RIGHT);
+                        canvas.drawText(Integer.toString(level), 23.8f * u, (level > 9 ? 7.5f : 9f) * u, fillPaint);
+                    } else if (indicator && !enabled) {
                         canvas.drawLine(4f * u, 4f * u, 20f * u, 20f * u, strokePaint);
                     }
                     break;

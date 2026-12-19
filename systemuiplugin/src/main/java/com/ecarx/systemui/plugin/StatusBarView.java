@@ -113,6 +113,7 @@ final class StatusBarView extends FrameLayout {
     private final ImageView gpsView;
     private final BarIcons.IconDrawable hotspotIcon;
     private final ImageView hotspotView;
+    private HotspotClients hotspotClients;
     private final BarIcons.IconDrawable wifiIcon;
     private final ImageView wifiView;
     private final BarIcons.IconDrawable btIcon;
@@ -790,6 +791,7 @@ final class StatusBarView extends FrameLayout {
     protected void onDetachedFromWindow() {
         sampling.stop();
         attachedToWindow = false;
+        stopHotspotClients();
         handler.removeCallbacks(periodicRefresh);
         touchingVolume = false;
         cancelCarVolumeSteps();
@@ -1340,11 +1342,21 @@ final class StatusBarView extends FrameLayout {
     }
 
     private void refreshHotspot() {
-        try {
-            boolean on = ConnectivityHelper.readHotspotState(safeContext).isOn();
-            hotspotIcon.setConnectionState(on, on);
-        } catch (Throwable t) {
-            hotspotIcon.setConnectionState(false, false);
+        boolean on = ConnectivityHelper.readHotspotState(safeContext).isOn();
+        if (!on || !attachedToWindow || !config.topHotspot) {
+            stopHotspotClients();
+            hotspotIcon.setHotspotState(on, HotspotClients.UNKNOWN);
+        } else if (hotspotClients == null) {
+            hotspotIcon.setHotspotState(true, HotspotClients.UNKNOWN);
+            hotspotClients = new HotspotClients(handler, count -> hotspotIcon.setHotspotState(true, count));
+            hotspotClients.start(safeContext);
+        }
+    }
+
+    private void stopHotspotClients() {
+        if (hotspotClients != null) {
+            hotspotClients.stop();
+            hotspotClients = null;
         }
     }
 
