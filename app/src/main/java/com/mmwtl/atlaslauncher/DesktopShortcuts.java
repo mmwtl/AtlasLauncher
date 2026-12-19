@@ -69,6 +69,7 @@ final class DesktopShortcuts {
     static final String CARD_OPACITY = "shortcut_card_opacity";
     static final String DEFAULT_WIDTH = "shortcut_default_width";
     static final String DEFAULT_HEIGHT = "shortcut_default_height";
+    static final int DEFAULT_SIZE_DP = 144;
     static final int[] DEFAULT_SIZE_OPTIONS_DP = {96, 144, 192, 240, 288};
 
     // Per-shortcut keys (suffixed with widgetId via perKey).
@@ -91,11 +92,11 @@ final class DesktopShortcuts {
     }
 
     static int defaultWidthDp(SharedPreferences prefs) {
-        return clampDefaultSizeDp(prefs.getInt(DEFAULT_WIDTH, HomeActivity.WIDGET_SIZE_UNIT_DP));
+        return clampDefaultSizeDp(prefs.getInt(DEFAULT_WIDTH, DEFAULT_SIZE_DP));
     }
 
     static int defaultHeightDp(SharedPreferences prefs) {
-        return clampDefaultSizeDp(prefs.getInt(DEFAULT_HEIGHT, HomeActivity.WIDGET_SIZE_UNIT_DP));
+        return clampDefaultSizeDp(prefs.getInt(DEFAULT_HEIGHT, DEFAULT_SIZE_DP));
     }
 
     static int clampDefaultSizeDp(int dp) {

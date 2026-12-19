@@ -85,6 +85,9 @@ public final class DesktopShortcutsTest {
         assertEquals(192, DesktopShortcuts.clampDefaultSizeDp(192));
         assertEquals(288, DesktopShortcuts.clampDefaultSizeDp(400));
 
+        assertEquals(144, DesktopShortcuts.DEFAULT_SIZE_DP);
+        assertEquals(1, DesktopShortcuts.defaultSizeOptionIndex(DesktopShortcuts.DEFAULT_SIZE_DP));
+
         assertEquals(0, DesktopShortcuts.defaultSizeOptionIndex(96));
         assertEquals(1, DesktopShortcuts.defaultSizeOptionIndex(144));
         assertEquals(4, DesktopShortcuts.defaultSizeOptionIndex(288));
