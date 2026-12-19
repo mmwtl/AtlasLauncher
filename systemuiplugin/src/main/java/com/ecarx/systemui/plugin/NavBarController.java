@@ -69,6 +69,7 @@ final class NavBarController {
 
     private View navWindowRoot;
     private View imeObserver;
+    private ImageView backIcon;
     private View diagOverlayView;
 
     private static int extraNavigationType() {
@@ -283,6 +284,8 @@ final class NavBarController {
             lp.gravity = offset == 0 ? Gravity.BOTTOM : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
             try {
                 windowManager.updateViewLayout(dock, lp);
+                backIcon.setRotation(offset > 0 ? -90f : 0f);
+                bottomElements.get("back").setContentDescription(offset > 0 ? "Скрыть клавиатуру" : "Назад");
             } catch (RuntimeException e) {
                 Log.w(SystemActions.TAG, "Cannot reposition dock", e);
             }
@@ -305,6 +308,7 @@ final class NavBarController {
         sampling.stop();
         View old = navWindowRoot;
         navWindowRoot = null;
+        backIcon = null;
         if (old != null && windowManager != null) {
             try {
                 windowManager.removeViewImmediate(old);
@@ -874,6 +878,7 @@ final class NavBarController {
         parent.addView(btn, lp);
 
         if (bindLiveRefs) {
+            if (iconKind == BarIcons.Kind.BACK) backIcon = img;
             themedIcons.add(icon);
             rippleButtons.add(btn);
         }
