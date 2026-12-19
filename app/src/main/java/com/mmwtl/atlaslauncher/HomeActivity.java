@@ -208,14 +208,18 @@ public final class HomeActivity extends Activity {
             R.drawable.wallpaper_day_hills, R.drawable.wallpaper_day_dunes,
             R.drawable.wallpaper_day_forest_lake, R.drawable.wallpaper_day_lavender,
             R.drawable.wallpaper_day_sports_car, R.drawable.wallpaper_day_mountain_road,
-            R.drawable.wallpaper_day_beach, R.drawable.wallpaper_day_glass
+            R.drawable.wallpaper_day_beach, R.drawable.wallpaper_day_glass,
+            R.drawable.wallpaper_day_winter_chalet, R.drawable.wallpaper_night_winter_chalet,
+            R.drawable.wallpaper_day_christmas_tree, R.drawable.wallpaper_night_christmas_tree
     };
     static final String[] PRESET_NAMES = {"Внедорожник", "Огни дороги", "Графит", "Звёздная ночь",
             "Седан", "Красный карбон", "Синий поток", "Бирюза", "Горная дорога",
             "Ночной город", "Тёмный мрамор", "Горный закат",
             "Альпийское озеро", "Морское побережье", "Зелёные холмы", "Светлые дюны",
             "Лесное озеро", "Лаванда", "Спорткар у моря", "Дорога в горах",
-            "Морской берег", "Светлое стекло"};
+            "Морской берег", "Светлое стекло",
+            "Зимнее шале (день)", "Зимнее шале (ночь)",
+            "Новогодняя ёлка (день)", "Новогодняя ёлка (ночь)"};
     static final String CLIMATE_PANEL_HIDDEN = "climate_panel_hidden";
     static final String CLUSTER_BRIGHTNESS = "cluster_brightness_follows_screen";
     static final String GESTURES_ENABLED = "gestures_enabled";
