@@ -335,7 +335,7 @@ final class StatusPopupController {
         card.addView(scroll, contentLp);
 
         int screenWidth = safeContext.getResources().getDisplayMetrics().widthPixels;
-        int cardWidth = Math.min(dp(media ? 720 : 800), screenWidth - dp(48));
+        int cardWidth = Math.min(dp(800), screenWidth - dp(48));
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
                 cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | (media ? Gravity.CENTER_HORIZONTAL : Gravity.END));

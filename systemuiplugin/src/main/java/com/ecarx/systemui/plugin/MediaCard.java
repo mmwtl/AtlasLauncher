@@ -39,8 +39,10 @@ final class MediaCard {
     private final TextView duration;
     private final ImageView cover;
     private final ImageView play;
-    private final ImageView leftAction;
-    private final ImageView rightAction;
+    private final ImageView leftOuterAction;
+    private final ImageView leftInnerAction;
+    private final ImageView rightInnerAction;
+    private final ImageView rightOuterAction;
     private final SeekBar progress;
     private final LinearLayout times;
     private final LinearLayout controls;
@@ -129,19 +131,13 @@ final class MediaCard {
         controls = new LinearLayout(context);
         controls.setGravity(Gravity.CENTER);
         controls.setPadding(0, dp(28), 0, dp(28));
-        leftAction = makeCustomActionButton();
-        leftAction.setVisibility(GONE);
-        LayoutParams leftLp = new LayoutParams(dp(72), dp(72));
-        leftLp.rightMargin = dp(28);
-        controls.addView(leftAction, leftLp);
+        leftOuterAction = addSideActionSlot(controls, 0, dp(20));
+        leftInnerAction = addSideActionSlot(controls, 0, dp(24));
         control(controls, BarIcons.Kind.MEDIA_PREV, "Предыдущий трек", tracker::previous, false);
         play = control(controls, BarIcons.Kind.MEDIA_PLAY, "Воспроизвести", tracker::playPause, true);
         control(controls, BarIcons.Kind.MEDIA_NEXT, "Следующий трек", tracker::next, false);
-        rightAction = makeCustomActionButton();
-        rightAction.setVisibility(GONE);
-        LayoutParams rightLp = new LayoutParams(dp(72), dp(72));
-        rightLp.leftMargin = dp(28);
-        controls.addView(rightAction, rightLp);
+        rightInnerAction = addSideActionSlot(controls, dp(24), 0);
+        rightOuterAction = addSideActionSlot(controls, dp(20), 0);
         parent.addView(controls);
 
         customActionsRow = new LinearLayout(context);
@@ -196,23 +192,45 @@ final class MediaCard {
 
         int count = validActions.size();
         if (count == 0) {
-            clearSideAction(leftAction, GONE);
-            clearSideAction(rightAction, GONE);
+            clearSideAction(leftOuterAction, GONE);
+            clearSideAction(leftInnerAction, GONE);
+            clearSideAction(rightInnerAction, GONE);
+            clearSideAction(rightOuterAction, GONE);
             customActionsRow.setVisibility(GONE);
             controls.setPadding(0, dp(28), 0, dp(28));
         } else if (count == 1) {
-            clearSideAction(leftAction, INVISIBLE);
-            bindCustomAction(rightAction, validActions.get(0), validIcons.get(0));
+            clearSideAction(leftOuterAction, GONE);
+            clearSideAction(leftInnerAction, INVISIBLE);
+            bindCustomAction(rightInnerAction, validActions.get(0), validIcons.get(0));
+            clearSideAction(rightOuterAction, GONE);
             customActionsRow.setVisibility(GONE);
             controls.setPadding(0, dp(28), 0, dp(28));
         } else if (count == 2) {
-            bindCustomAction(leftAction, validActions.get(0), validIcons.get(0));
-            bindCustomAction(rightAction, validActions.get(1), validIcons.get(1));
+            clearSideAction(leftOuterAction, GONE);
+            bindCustomAction(leftInnerAction, validActions.get(0), validIcons.get(0));
+            bindCustomAction(rightInnerAction, validActions.get(1), validIcons.get(1));
+            clearSideAction(rightOuterAction, GONE);
+            customActionsRow.setVisibility(GONE);
+            controls.setPadding(0, dp(28), 0, dp(28));
+        } else if (count == 3) {
+            clearSideAction(leftOuterAction, INVISIBLE);
+            bindCustomAction(leftInnerAction, validActions.get(0), validIcons.get(0));
+            bindCustomAction(rightInnerAction, validActions.get(1), validIcons.get(1));
+            bindCustomAction(rightOuterAction, validActions.get(2), validIcons.get(2));
+            customActionsRow.setVisibility(GONE);
+            controls.setPadding(0, dp(28), 0, dp(28));
+        } else if (count == 4) {
+            bindCustomAction(leftOuterAction, validActions.get(0), validIcons.get(0));
+            bindCustomAction(leftInnerAction, validActions.get(1), validIcons.get(1));
+            bindCustomAction(rightInnerAction, validActions.get(2), validIcons.get(2));
+            bindCustomAction(rightOuterAction, validActions.get(3), validIcons.get(3));
             customActionsRow.setVisibility(GONE);
             controls.setPadding(0, dp(28), 0, dp(28));
         } else {
-            clearSideAction(leftAction, GONE);
-            clearSideAction(rightAction, GONE);
+            clearSideAction(leftOuterAction, GONE);
+            clearSideAction(leftInnerAction, GONE);
+            clearSideAction(rightInnerAction, GONE);
+            clearSideAction(rightOuterAction, GONE);
             int size = dp(72);
             int gap = dp(20);
             for (int i = 0; i < count; i++) {
@@ -225,6 +243,16 @@ final class MediaCard {
             customActionsRow.setVisibility(VISIBLE);
             controls.setPadding(0, dp(28), 0, dp(20));
         }
+    }
+
+    private ImageView addSideActionSlot(LinearLayout parent, int leftMargin, int rightMargin) {
+        ImageView button = makeCustomActionButton();
+        button.setVisibility(GONE);
+        LayoutParams lp = new LayoutParams(dp(72), dp(72));
+        lp.leftMargin = leftMargin;
+        lp.rightMargin = rightMargin;
+        parent.addView(button, lp);
+        return button;
     }
 
     private ImageView makeCustomActionButton() {
