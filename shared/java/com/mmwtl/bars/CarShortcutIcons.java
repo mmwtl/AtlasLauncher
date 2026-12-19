@@ -52,19 +52,28 @@ public final class CarShortcutIcons {
         }
     }
 
-    public static void car(Canvas canvas, float u, Paint stroke, Paint fill, Path path) {
-        path.reset();
-        path.moveTo(3 * u, 10 * u);
-        path.lineTo(5 * u, 5 * u);
-        path.quadTo(5.5f * u, 4 * u, 7 * u, 4 * u);
-        path.lineTo(17 * u, 4 * u);
-        path.quadTo(18.5f * u, 4 * u, 19 * u, 5 * u);
-        path.lineTo(21 * u, 10 * u);
-        canvas.drawPath(path, stroke);
-        canvas.drawRoundRect(2.5f * u, 10 * u, 21.5f * u, 18 * u, 2 * u, 2 * u, stroke);
-        for (int x = 6; x <= 18; x += 12) {
-            canvas.drawCircle(x * u, 14 * u, 1.3f * u, fill);
-            canvas.drawRoundRect((x - 2) * u, 18 * u, (x + 2) * u, 21 * u, u, u, fill);
+    public static void camera360Digits(Canvas canvas, float u, Paint stroke, Path path) {
+        stroke.setStrokeWidth(1.7f * u);
+        for (int i = 0; i < 2; i++) {
+            canvas.drawArc(2 * u, 2 * u, 22 * u, 22 * u, 222, 96, false, stroke);
+            path.reset();
+            path.moveTo(15 * u, 5.3f * u);
+            path.lineTo(18.7f * u, 5.3f * u);
+            path.lineTo(18.7f * u, 1.6f * u);
+            canvas.drawPath(path, stroke);
+            canvas.rotate(180, 12 * u, 12 * u);
         }
+
+        stroke.setStrokeWidth(1.5f * u);
+        canvas.drawArc(1 * u, 8 * u, 5.5f * u, 12 * u, -140, 230, false, stroke);
+        canvas.drawArc(1 * u, 12 * u, 5.5f * u, 16 * u, -90, 230, false, stroke);
+        path.reset();
+        path.moveTo(11.5f * u, 8 * u);
+        path.quadTo(8 * u, 8 * u, 8 * u, 13.75f * u);
+        canvas.drawPath(path, stroke);
+        canvas.drawCircle(10.25f * u, 13.75f * u, 2.25f * u, stroke);
+        canvas.drawRoundRect(15 * u, 8 * u, 19.5f * u, 16 * u, 2.25f * u, 2.25f * u, stroke);
+        stroke.setStrokeWidth(1.2f * u);
+        canvas.drawCircle(22.4f * u, 7.8f * u, 1 * u, stroke);
     }
 }
