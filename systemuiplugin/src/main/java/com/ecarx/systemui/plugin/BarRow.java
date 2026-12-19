@@ -24,16 +24,8 @@ final class BarRow extends LinearLayout {
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
         if (app == null) {
-            // Keep the relative touch widths of navigation, temperature and volume controls.
-            int desired = getPaddingLeft() + getPaddingRight();
-            int unit = Math.round(120 * getResources().getDisplayMetrics().density);
-            for (int i = 0; i < getChildCount(); i++) {
-                View child = getChildAt(i);
-                if (child.getVisibility() == GONE) continue;
-                LayoutParams lp = (LayoutParams) child.getLayoutParams();
-                desired += lp.leftMargin + lp.rightMargin + lp.width + Math.round(unit * lp.weight);
-            }
-            super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(width, desired), MeasureSpec.EXACTLY), heightSpec);
+            super.onMeasure(widthSpec, heightSpec);
+            balanceNavigation();
         } else {
             // Measure labels before constraining the row so long titles cannot starve the last icons.
             super.onMeasure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), heightSpec);
@@ -62,6 +54,46 @@ final class BarRow extends LinearLayout {
             }
         }
         setMeasuredDimension(width, getMeasuredHeight());
+    }
+
+    private void balanceNavigation() {
+        measureZones();
+        if (widths[0] == 0 || widths[1] == 0 || widths[2] == 0) return;
+
+        // Transfer spare width from the wider side to center the middle group.
+        // Never shrink controls below their normal size just to force symmetry.
+        int wider = widths[0] > widths[2] ? 0 : 2;
+        int unit = getMeasuredHeight() - getPaddingTop() - getPaddingBottom();
+        int spare = 0;
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (zone(i) != wider || child.getVisibility() == GONE) continue;
+            LayoutParams lp = (LayoutParams) child.getLayoutParams();
+            if (lp.weight > 0) spare += child.getMeasuredWidth() - Math.round(unit * lp.weight);
+        }
+        int shift = Math.min(spare, Math.abs(widths[0] - widths[2]) / 2);
+        if (shift <= 0) return;
+        resizeSide(0, centerStart, wider == 0 ? -shift : shift);
+        resizeSide(rightStart, getChildCount(), wider == 2 ? -shift : shift);
+    }
+
+    private void resizeSide(int start, int end, int delta) {
+        int remaining = 0;
+        for (int i = start; i < end; i++) {
+            View child = getChildAt(i);
+            if (child.getVisibility() != GONE && ((LayoutParams) child.getLayoutParams()).weight > 0) {
+                remaining += child.getMeasuredWidth();
+            }
+        }
+        for (int i = start; i < end && remaining > 0; i++) {
+            View child = getChildAt(i);
+            if (child.getVisibility() == GONE || ((LayoutParams) child.getLayoutParams()).weight == 0) continue;
+            int old = child.getMeasuredWidth();
+            int extra = Math.round((float) delta * old / remaining);
+            measureWidth(child, old + extra);
+            delta -= extra;
+            remaining -= old;
+        }
     }
 
     private int shorten(View child, int overflow, int minDp) {
