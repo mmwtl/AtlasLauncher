@@ -83,6 +83,7 @@ public class SystemUiBarsControllerTest {
         assertTrue(script.contains("umount -l \"$TAPK\""));
         assertTrue(script.contains("umount -l \"$TOAT\""));
         assertTrue(script.contains(SystemUiBarsController.MARKER_UMOUNT_OK));
+        assertTrue(script.contains("settings delete global atlas_raised_dock_height_px"));
         assertTrue(script.contains("pidof com.android.systemui"));
     }
 

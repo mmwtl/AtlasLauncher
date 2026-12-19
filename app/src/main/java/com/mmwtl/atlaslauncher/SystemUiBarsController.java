@@ -735,7 +735,7 @@ final class SystemUiBarsController {
                 + "run_ns umount -l \"$TOAT\" 2>/dev/null || true; "
                 + "if run_ns grep -F \"$TAPK\" /proc/mounts >/dev/null 2>&1; then "
                 + "echo " + MARKER_UMOUNT_FAIL + "; exit 1; "
-                + "else echo " + MARKER_UMOUNT_OK + "; "
+                + "else settings delete global atlas_raised_dock_height_px >/dev/null 2>&1; echo " + MARKER_UMOUNT_OK + "; "
                 + restartCmd + "; fi";
     }
 

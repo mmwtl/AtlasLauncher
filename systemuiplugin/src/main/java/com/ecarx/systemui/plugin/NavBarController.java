@@ -33,6 +33,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -68,7 +69,9 @@ final class NavBarController {
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private View navWindowRoot;
+    private static final String RAISED_DOCK_HEIGHT = "atlas_raised_dock_height_px";
     private View imeObserver;
+    private int raisedDockHeight;
     private ImageView backIcon;
     private View diagOverlayView;
 
@@ -258,6 +261,15 @@ final class NavBarController {
         detachNavBar();
     }
 
+    private void publishDockHeight(int height) {
+        if (preview || safeContext == null) return;
+        try {
+            Settings.Global.putInt(safeContext.getContentResolver(), RAISED_DOCK_HEIGHT, height);
+        } catch (RuntimeException error) {
+            Log.w(SystemActions.TAG, "Cannot report dock height to Atlas Keyboard", error);
+        }
+    }
+
     private void observeKeyboard(View dock) {
         // OneOS lays out geely_dock against the full display even when the IME is open.
         // A non-interactive, one-pixel-wide overlay receives the resized frame instead.
@@ -271,23 +283,46 @@ final class NavBarController {
         params.alpha = 0f;
         params.setTitle("AtlasImeObserver");
         Rect frame = new Rect();
+        InputMethodManager ime = safeContext.getSystemService(InputMethodManager.class);
         observer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (dock != navWindowRoot) return;
             v.getWindowVisibleDisplayFrame(frame);
             int bottom = safeContext.getResources().getDisplayMetrics().heightPixels - frame.bottom;
+            // Atlas Keyboard reserves the dock in contentTopInsets only. OneOS reports
+            // the actual key surface via mCurrent (visibleTopInsets), excluding that reserve.
+            boolean canReserve = false;
+            if (bottom > actualBarHeightPx && ime != null) {
+                try {
+                    int visible = (int) InputMethodManager.class
+                            .getMethod("getInputMethodWindowVisibleHeight").invoke(ime);
+                    if (visible == bottom || visible + actualBarHeightPx == bottom) {
+                        bottom = visible;
+                        canReserve = true;
+                    }
+                } catch (ReflectiveOperationException | RuntimeException ignored) {
+                    // Without separate visible bounds, retain the original resize behaviour.
+                }
+            }
             int offset = bottom > actualBarHeightPx ? bottom : 0;
+            int reserve = canReserve && offset > 0 ? actualBarHeightPx : 0;
             WindowManager.LayoutParams lp = (WindowManager.LayoutParams) dock.getLayoutParams();
-            if (lp.y == offset) return;
-            // DisplayPolicy treats exact BOTTOM gravity as a stable screen edge.
-            // Keeping it while raised would mask the keyboard with a black inset.
-            lp.y = offset;
-            lp.gravity = offset == 0 ? Gravity.BOTTOM : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            try {
-                windowManager.updateViewLayout(dock, lp);
-                backIcon.setRotation(offset > 0 ? -90f : 0f);
-                bottomElements.get("back").setContentDescription(offset > 0 ? "Скрыть клавиатуру" : "Назад");
-            } catch (RuntimeException e) {
-                Log.w(SystemActions.TAG, "Cannot reposition dock", e);
+            if (lp.y != offset) {
+                // DisplayPolicy treats exact BOTTOM gravity as a stable screen edge.
+                // Keeping it while raised would mask the keyboard with a black inset.
+                lp.y = offset;
+                lp.gravity = offset == 0 ? Gravity.BOTTOM : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                try {
+                    windowManager.updateViewLayout(dock, lp);
+                    backIcon.setRotation(offset > 0 ? -90f : 0f);
+                    bottomElements.get("back").setContentDescription(offset > 0 ? "Скрыть клавиатуру" : "Назад");
+                } catch (RuntimeException e) {
+                    Log.w(SystemActions.TAG, "Cannot reposition dock", e);
+                    return;
+                }
+            }
+            if (raisedDockHeight != reserve) {
+                raisedDockHeight = reserve;
+                publishDockHeight(dock.getVisibility() == View.VISIBLE ? reserve : 0);
             }
         });
         try {
@@ -299,6 +334,8 @@ final class NavBarController {
     }
 
     private void detachNavBar() {
+        raisedDockHeight = 0;
+        publishDockHeight(0);
         if (imeObserver != null) {
             windowManager.removeViewImmediate(imeObserver);
             imeObserver = null;
@@ -444,6 +481,7 @@ final class NavBarController {
             int targetVis = shouldHide ? View.GONE : View.VISIBLE;
             if (navWindowRoot.getVisibility() != targetVis) {
                 navWindowRoot.setVisibility(targetVis);
+                if (raisedDockHeight > 0) publishDockHeight(shouldHide ? 0 : raisedDockHeight);
                 Log.i(SystemActions.TAG, "NavBar visibility -> " + (shouldHide ? "GONE" : "VISIBLE")
                         + " (" + state.summary() + ")");
             }
