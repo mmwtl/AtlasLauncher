@@ -1,5 +1,7 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.CarShortcutIcons;
+
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -27,6 +29,9 @@ final class BarIcons {
         SHORTCUT,
         PHONE,
         RADIO,
+        CARPLAY_MONO,
+        ANDROID_AUTO_MONO,
+        CAMERA_360,
         CAMERA,
         VIDEO,
         MESSAGES,
@@ -79,6 +84,9 @@ final class BarIcons {
             case "music": return Kind.MUSIC;
             case "phone": return Kind.PHONE;
             case "radio": return Kind.RADIO;
+            case "carplay": return Kind.CARPLAY_MONO;
+            case "android_auto": return Kind.ANDROID_AUTO_MONO;
+            case "camera_360": return Kind.CAMERA_360;
             case "camera": return Kind.CAMERA;
             case "video": return Kind.VIDEO;
             case "messages": return Kind.MESSAGES;
@@ -341,6 +349,16 @@ final class BarIcons {
                     canvas.drawLine(13.2f * u, 15.8f * u, 16.8f * u, 15.8f * u, strokePaint);
                     break;
 
+                case CARPLAY_MONO:
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));
+                    CarShortcutIcons.carPlay(canvas, u, strokePaint, fillPaint, path);
+                    break;
+                case ANDROID_AUTO_MONO:
+                    CarShortcutIcons.androidAuto(canvas, u, fillPaint, path);
+                    break;
+                case CAMERA_360:
+                    CarShortcutIcons.camera360(canvas, u, strokePaint, path);
+                    break;
                 case CAMERA:
                     // Dashcam / 360 camera: body + top hump + central lens
                     strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));

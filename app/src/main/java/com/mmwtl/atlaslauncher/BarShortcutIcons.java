@@ -1,5 +1,7 @@
 package com.mmwtl.atlaslauncher;
 
+import com.mmwtl.bars.CarShortcutIcons;
+
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -49,7 +51,10 @@ final class BarShortcutIcons {
             new Option("wrench", "Сервис"),
             new Option("bolt", "Молния"),
             new Option("grid", "Приложения"),
-            new Option("star", "Звезда")
+            new Option("star", "Звезда"),
+            new Option("carplay", "CarPlay"),
+            new Option("android_auto", "Android Auto"),
+            new Option("camera_360", "Камера 360°")
     };
 
     private BarShortcutIcons() {
@@ -152,6 +157,15 @@ final class BarShortcutIcons {
                     canvas.drawLine(13.2f * u, 15.8f * u, 16.8f * u, 15.8f * u, strokePaint);
                     break;
 
+                case "carplay":
+                    CarShortcutIcons.carPlay(canvas, u, strokePaint, fillPaint, path);
+                    break;
+                case "android_auto":
+                    CarShortcutIcons.androidAuto(canvas, u, fillPaint, path);
+                    break;
+                case "camera_360":
+                    CarShortcutIcons.camera360(canvas, u, strokePaint, path);
+                    break;
                 case "camera":
                     path.moveTo(4.0f * u, 9.4f * u);
                     path.quadTo(4.0f * u, 7.8f * u, 5.6f * u, 7.8f * u);
