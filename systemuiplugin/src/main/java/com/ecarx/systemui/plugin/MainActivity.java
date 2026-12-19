@@ -38,6 +38,10 @@ public class MainActivity extends Activity {
     private static ContentObserver configObserver;
     private static BroadcastReceiver configReceiver;
 
+    static StatusBarView currentStatusBar() {
+        return statusBarView;
+    }
+
     /**
      * Standalone emulator preview entry point (declared only in debug manifest). Attaches the real
      * {@link StatusBarView} and {@link NavBarController} via {@code TYPE_APPLICATION_OVERLAY} so

@@ -20,6 +20,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.hardware.display.DisplayManager;
 import android.media.AudioManager;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
@@ -1032,13 +1033,42 @@ final class NavBarController {
         }
     }
 
+    private String statusDiagnostics() {
+        String policy;
+        try {
+            policy = Settings.Global.getString(safeContext.getContentResolver(), "policy_control");
+        } catch (SecurityException e) {
+            policy = "<access denied>";
+        }
+        String result = "policy_control=" + policy;
+        StatusBarView bar = MainActivity.currentStatusBar();
+        if (bar == null || !bar.isAttachedToWindow()) {
+            return result + "\nStatusBar: " + (bar == null ? "missing" : "detached");
+        }
+        int[] xy = new int[2];
+        bar.getLocationOnScreen(xy);
+        Rect visible = new Rect();
+        boolean intersects = bar.getGlobalVisibleRect(visible);
+        result += "\nStatusBar: shown=" + bar.isShown() + " alpha=" + bar.getAlpha()
+                + " xy=(" + xy[0] + "," + xy[1] + ") size=" + bar.getWidth() + "x" + bar.getHeight()
+                + " clippedSize=" + (intersects ? visible.width() + "x" + visible.height() : "empty");
+        WindowInsets insets = bar.getRootWindowInsets();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && insets != null) {
+            int type = WindowInsets.Type.statusBars();
+            return result + "\nstatusBars(): visible=" + insets.isVisible(type)
+                    + " top=" + insets.getInsets(type).top
+                    + " ignoredVisibilityTop=" + insets.getInsetsIgnoringVisibility(type).top;
+        }
+        return result + "\nstatusBars(): unavailable";
+    }
+
     String buildDiagnosticsText() {
         DisplayMetrics dm = safeContext.getResources().getDisplayMetrics();
         String typeDesc = activeWindowType == TYPE_NAVIGATION_BAR ? "2019 (TYPE_NAVIGATION_BAR)"
                 : activeWindowType == TYPE_OEM_DOCK ? "2059 (geely_dock OEM)"
                 : activeWindowType == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY ? "2038 (overlay)"
                 : activeWindowType + " (detached)";
-        return "UID: " + Process.myUid() + " | PID: " + Process.myPid()
+        return statusDiagnostics() + "\nUID: " + Process.myUid() + " | PID: " + Process.myPid()
                 + "\nNavWindow: " + typeDesc
                 + (preview ? "\nExtra inset: unavailable in preview"
                         : "\nExtra inset " + ITYPE_EXTRA_NAVIGATION_BAR + ": "
@@ -1047,7 +1077,7 @@ final class NavBarController {
                 + " | Fallback: " + fallbackReason
                 + "\nnavigation_bar_height: " + navBarHeightResPx + "px | Bar: " + actualBarHeightPx + "px"
                 + "\nDisplay: " + dm.widthPixels + "x" + dm.heightPixels + " @" + dm.densityDpi + "dpi"
-                + "\nInsets: " + lastInsetsLog
+                + "\nNavWindow insets: " + lastInsetsLog
                 + "\nWindow: " + lastWindowState.summary()
                 + "\nLight: " + lightStyle + " | HideNav: " + lastWindowState.isNavBarHidden()
                 + " | LockVis: " + forceVisible
@@ -1060,10 +1090,11 @@ final class NavBarController {
     }
 
     void showDiagnostics() {
-        logDiagnostics("User requested diagnostics");
+        String snapshot = buildDiagnosticsText();
+        Log.e(SystemActions.TAG, "[User requested diagnostics] " + snapshot.replace('\n', ' '));
         dismissDiagnostics();
         if (windowManager == null) {
-            SystemActions.toast(safeContext, buildDiagnosticsText());
+            SystemActions.toast(safeContext, snapshot);
             return;
         }
 
@@ -1084,7 +1115,7 @@ final class NavBarController {
         card.addView(title);
 
         TextView body = new TextView(safeContext);
-        body.setText(buildDiagnosticsText());
+        body.setText(snapshot);
         body.setTextColor(0xFFCBD5E1);
         body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         body.setTypeface(Typeface.MONOSPACE);
@@ -1126,7 +1157,9 @@ final class NavBarController {
 
         int screenWidth = safeContext.getResources().getDisplayMetrics().widthPixels;
         int diagWidth = screenWidth > 0 ? Math.min(dp(960), Math.max(dp(560), screenWidth - dp(48))) : dp(960);
-        int[] overlayTypes = {TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY};
+        int[] overlayTypes = preview
+                ? new int[]{WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
+                : new int[]{TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY};
         for (int type : overlayTypes) {
             try {
                 WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
