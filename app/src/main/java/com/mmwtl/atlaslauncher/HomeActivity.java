@@ -1648,6 +1648,7 @@ public final class HomeActivity extends Activity {
         }
     }
 
+    @SuppressLint("WrongConstant") // API 30 accepts SHOW_BARS_BY_TOUCH, removed from the API 31+ IntDef.
     private void applyClimatePanel() {
         // The OneOS SystemUI plugin hides the climate panel for com.geely.* windows that hide navigation.
         // DynamicControlManager skips windowChange when {pkgName, title, displayId, dockState} matches its last
@@ -1666,6 +1667,10 @@ public final class HomeActivity extends Activity {
                     controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                     controller.hide(WindowInsets.Type.navigationBars());
                 } else {
+                    // show() restores visibility but keeps the transient swipe behavior.
+                    controller.setSystemBarsBehavior(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                            ? WindowInsetsController.BEHAVIOR_DEFAULT
+                            : WindowInsetsController.BEHAVIOR_SHOW_BARS_BY_TOUCH);
                     controller.show(WindowInsets.Type.navigationBars());
                 }
             }
