@@ -104,9 +104,11 @@ final class BarConfig {
     static final int THEME_ATLAS = 1;
     static final String COL_DAY_SURFACE = "color_day_surface";
     static final String COL_DAY_TEXT = "color_day_text";
+    static final String COL_DAY_ACCENT = "color_day_accent";
     static final String COL_DAY_MUTED = "color_day_muted";
     static final String COL_NIGHT_SURFACE = "color_night_surface";
     static final String COL_NIGHT_TEXT = "color_night_text";
+    static final String COL_NIGHT_ACCENT = "color_night_accent";
     static final String COL_NIGHT_MUTED = "color_night_muted";
     static final String COL_THEME_MODE = "theme_mode";
     static final String BOTTOM_SCALE_PCT = "sysui_bar_bottom_scale_pct";
@@ -123,7 +125,7 @@ final class BarConfig {
             DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true,
             false, false, DEFAULT_SCALE_PCT,
             0, 0, 60, 60, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, BarAppearance.THEME_MODE_AUTO
+            0, 0, 0, 0, 0, 0, 0, 0, BarAppearance.THEME_MODE_AUTO
     );
 
     final boolean topClock;
@@ -217,8 +219,8 @@ final class BarConfig {
               boolean mediaCover, boolean mediaTwoLines, int mediaTextPct,
               int topTheme, int bottomTheme, int topTransparency, int bottomTransparency,
               int surface, int text, int muted,
-              int daySurface, int dayText, int dayMuted,
-              int nightSurface, int nightText, int nightMuted,
+              int daySurface, int dayText, int dayMuted, int dayAccent,
+              int nightSurface, int nightText, int nightMuted, int nightAccent,
               int atlasThemeMode) {
         this.topClock = topClock;
         this.topDate = topDate;
@@ -281,10 +283,10 @@ final class BarConfig {
         this.topTransparency = clamp(topTransparency, 0, 100);
         this.bottomTransparency = clamp(bottomTransparency, 0, 100);
         this.atlasDay = daySurface != 0
-                ? new BarAppearance.Palette(daySurface, dayText, dayMuted)
+                ? new BarAppearance.Palette(daySurface, dayText, dayMuted, dayAccent)
                 : new BarAppearance.Palette(surface, text, muted);
         this.atlasNight = nightSurface != 0
-                ? new BarAppearance.Palette(nightSurface, nightText, nightMuted)
+                ? new BarAppearance.Palette(nightSurface, nightText, nightMuted, nightAccent)
                 : new BarAppearance.Palette(surface, text, muted);
         this.atlasThemeMode = atlasThemeMode;
         this.bottomScalePct = clamp(bottomScalePct, 75, 150);
@@ -362,8 +364,8 @@ final class BarConfig {
                 b.getInt(TOP_THEME), b.getInt(BOTTOM_THEME),
                 b.getInt(TOP_TRANSPARENCY, 60), b.getInt(BOTTOM_TRANSPARENCY, 60),
                 b.getInt("color_surface"), b.getInt("color_text_primary"), b.getInt("color_text_secondary"),
-                b.getInt(COL_DAY_SURFACE), b.getInt(COL_DAY_TEXT), b.getInt(COL_DAY_MUTED),
-                b.getInt(COL_NIGHT_SURFACE), b.getInt(COL_NIGHT_TEXT), b.getInt(COL_NIGHT_MUTED),
+                b.getInt(COL_DAY_SURFACE), b.getInt(COL_DAY_TEXT), b.getInt(COL_DAY_MUTED), b.getInt(COL_DAY_ACCENT),
+                b.getInt(COL_NIGHT_SURFACE), b.getInt(COL_NIGHT_TEXT), b.getInt(COL_NIGHT_MUTED), b.getInt(COL_NIGHT_ACCENT),
                 b.getInt(COL_THEME_MODE, BarAppearance.THEME_MODE_AUTO)
         );
     }
@@ -440,8 +442,8 @@ final class BarConfig {
                         colInt(c, TOP_TRANSPARENCY, 60), colInt(c, BOTTOM_TRANSPARENCY, 60),
                         colInt(c, "color_surface", 0), colInt(c, "color_text_primary", 0),
                         colInt(c, "color_text_secondary", 0),
-                        colInt(c, COL_DAY_SURFACE, 0), colInt(c, COL_DAY_TEXT, 0), colInt(c, COL_DAY_MUTED, 0),
-                        colInt(c, COL_NIGHT_SURFACE, 0), colInt(c, COL_NIGHT_TEXT, 0), colInt(c, COL_NIGHT_MUTED, 0),
+                        colInt(c, COL_DAY_SURFACE, 0), colInt(c, COL_DAY_TEXT, 0), colInt(c, COL_DAY_MUTED, 0), colInt(c, COL_DAY_ACCENT, 0),
+                        colInt(c, COL_NIGHT_SURFACE, 0), colInt(c, COL_NIGHT_TEXT, 0), colInt(c, COL_NIGHT_MUTED, 0), colInt(c, COL_NIGHT_ACCENT, 0),
                         colInt(c, COL_THEME_MODE, BarAppearance.THEME_MODE_AUTO)
                 );
             }

@@ -14,9 +14,9 @@ public class BarAppearanceTest {
     private static final BarAppearance.Palette NEUTRAL_DARK =
             new BarAppearance.Palette(0xFF0B0F17, 0xFFF5F8FC, 0xFFB8C6D8);
     private static final BarAppearance.Palette ATLAS_DAY =
-            new BarAppearance.Palette(0xFFF4EFE6, 0xFF241E18, 0xFF695D50);
+            new BarAppearance.Palette(0xFFF4EFE6, 0xFF241E18, 0xFF695D50, 0xFF805020);
     private static final BarAppearance.Palette ATLAS_NIGHT =
-            new BarAppearance.Palette(0xFF1B1614, 0xFFF5EFE9, 0xFFB8ABA0);
+            new BarAppearance.Palette(0xFF1B1614, 0xFFF5EFE9, 0xFFB8ABA0, 0xFFE3AE85);
 
     @Test
     public void lumaClassificationAndHysteresis() {
@@ -44,6 +44,7 @@ public class BarAppearanceTest {
         assertEquals(0, r.transparency);
         assertEquals(NEUTRAL_LIGHT.surface, r.surface);
         assertEquals(NEUTRAL_LIGHT.primary, r.primary);
+        assertEquals(0, r.accent);
     }
 
     @Test
@@ -101,6 +102,7 @@ public class BarAppearanceTest {
         assertFalse(blankForcedNight.light);
         assertEquals(0, blankForcedNight.transparency);
         assertEquals(ATLAS_NIGHT.surface, blankForcedNight.surface);
+        assertEquals(ATLAS_NIGHT.accent, blankForcedNight.accent);
         assertEquals(ATLAS_NIGHT.primary, blankForcedNight.primary);
 
         BarAppearance.Resolved zeroTransDay = BarAppearance.resolve(
@@ -111,6 +113,7 @@ public class BarAppearanceTest {
         assertTrue(zeroTransDay.light);
         assertEquals(0, zeroTransDay.transparency);
         assertEquals(ATLAS_DAY.surface, zeroTransDay.surface);
+        assertEquals(ATLAS_DAY.accent, zeroTransDay.accent);
     }
 
     @Test

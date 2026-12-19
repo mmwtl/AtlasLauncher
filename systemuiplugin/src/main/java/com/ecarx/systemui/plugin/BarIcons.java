@@ -863,7 +863,7 @@ final class BarIcons {
                     rect.set(2.0f * u, 2.0f * u, 22.0f * u, 22.0f * u);
                     canvas.drawRoundRect(rect, 5.2f * u, 5.2f * u, fillPaint);
                     // Outer arrow chevron
-                    fillPaint.setColor(accentBadge ? 0xFF526D7A : enabled ? 0xFF0284C7 : 0xFF646C78);
+                    fillPaint.setColor(accentBadge ? 0x80000000 : enabled ? 0xFF0284C7 : 0xFF646C78);
                     path.reset();
                     path.moveTo(12.0f * u, 5.2f * u);
                     path.lineTo(18.6f * u, 17.6f * u);

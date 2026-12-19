@@ -21,11 +21,17 @@ public final class BarAppearance {
         public final int surface;
         public final int primary;
         public final int muted;
+        public final int accent;
 
         public Palette(int surface, int primary, int muted) {
+            this(surface, primary, muted, 0);
+        }
+
+        public Palette(int surface, int primary, int muted, int accent) {
             this.surface = surface;
             this.primary = primary;
             this.muted = muted;
+            this.accent = accent;
         }
     }
 
@@ -35,13 +41,15 @@ public final class BarAppearance {
         public final int surface;
         public final int primary;
         public final int muted;
+        public final int accent;
 
-        public Resolved(boolean light, int transparency, int surface, int primary, int muted) {
+        private Resolved(boolean light, int transparency, Palette palette) {
             this.light = light;
             this.transparency = transparency;
-            this.surface = surface;
-            this.primary = primary;
-            this.muted = muted;
+            this.surface = palette.surface;
+            this.primary = palette.primary;
+            this.muted = palette.muted;
+            this.accent = palette.accent;
         }
     }
 
@@ -98,12 +106,12 @@ public final class BarAppearance {
                 Palette chosen = atlasNightActive ? atlasNight : atlasDay;
                 if (chosen != null && chosen.surface != 0) {
                     boolean light = luminance(chosen.surface) > 0.4f;
-                    return new Resolved(light, 0, chosen.surface, chosen.primary, chosen.muted);
+                    return new Resolved(light, 0, chosen);
                 }
             }
             boolean light = !systemNight;
             Palette chosen = light ? neutralLight : neutralDark;
-            return new Resolved(light, 0, chosen.surface, chosen.primary, chosen.muted);
+            return new Resolved(light, 0, chosen);
         }
 
         boolean light = hasSample ? sampleLight : windowLight;
@@ -111,10 +119,10 @@ public final class BarAppearance {
             Palette chosen = light ? atlasDay : atlasNight;
             if (chosen != null && chosen.surface != 0
                     && (luminance(chosen.surface) > 0.4f) == light) {
-                return new Resolved(light, clampedTrans, chosen.surface, chosen.primary, chosen.muted);
+                return new Resolved(light, clampedTrans, chosen);
             }
         }
         Palette chosen = light ? neutralLight : neutralDark;
-        return new Resolved(light, clampedTrans, chosen.surface, chosen.primary, chosen.muted);
+        return new Resolved(light, clampedTrans, chosen);
     }
 }

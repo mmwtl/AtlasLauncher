@@ -120,9 +120,11 @@ final class SystemUiBarsConfig {
     static final int THEME_ATLAS = 1;
     static final String COL_DAY_SURFACE = "color_day_surface";
     static final String COL_DAY_TEXT = "color_day_text";
+    static final String COL_DAY_ACCENT = "color_day_accent";
     static final String COL_DAY_MUTED = "color_day_muted";
     static final String COL_NIGHT_SURFACE = "color_night_surface";
     static final String COL_NIGHT_TEXT = "color_night_text";
+    static final String COL_NIGHT_ACCENT = "color_night_accent";
     static final String COL_NIGHT_MUTED = "color_night_muted";
     static final String EDGE_TO_EDGE = "sysui_bar_edge_to_edge";
     static final String BOTTOM_SCALE_PCT = "sysui_bar_bottom_scale_pct";
@@ -202,7 +204,7 @@ final class SystemUiBarsConfig {
             COL_NIGHT_SURFACE,
             COL_NIGHT_TEXT,
             COL_NIGHT_MUTED,
-            ThemeProvider.COL_THEME_MODE
+            ThemeProvider.COL_THEME_MODE, COL_DAY_ACCENT, COL_NIGHT_ACCENT
     };
 
     private static final String[] CURSOR_COLUMNS;
@@ -328,9 +330,11 @@ final class SystemUiBarsConfig {
         bundle.putInt(ThemeProvider.COL_COLOR_TEXT_SECONDARY, palette.textMuted);
         bundle.putInt(COL_DAY_SURFACE, dayPalette.surface);
         bundle.putInt(COL_DAY_TEXT, dayPalette.text);
+        bundle.putInt(COL_DAY_ACCENT, dayPalette.accent);
         bundle.putInt(COL_DAY_MUTED, dayPalette.textMuted);
         bundle.putInt(COL_NIGHT_SURFACE, nightPalette.surface);
         bundle.putInt(COL_NIGHT_TEXT, nightPalette.text);
+        bundle.putInt(COL_NIGHT_ACCENT, nightPalette.accent);
         bundle.putInt(COL_NIGHT_MUTED, nightPalette.textMuted);
         bundle.putInt(ThemeProvider.COL_THEME_MODE, ThemeMode.get(context));
         bundle.putBoolean(EXTRA_ON_HOME, homeVisible);

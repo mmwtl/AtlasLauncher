@@ -771,7 +771,7 @@ final class StatusBarView extends FrameLayout {
         netIcon.setIconColor(primary);
         netLabelView.setTextColor(muted);
         settingsIcon.setIconColor(primary);
-        popupController.setAppearance(light, config.topHeightDp, surface, primary, muted, pillFill);
+        popupController.setAppearance(light, config.topHeightDp, surface, primary, muted, pillFill, r.accent);
     }
 
     @Override

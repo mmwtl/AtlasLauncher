@@ -76,6 +76,7 @@ final class StatusPopupController {
     private boolean lightStyle = false;
     private int surface;
     private int primary;
+    private int accent;
     private int muted;
     private int pillFill;
     private int topBarHeightDp = BarConfig.DEFAULT_TOP_HEIGHT_DP;
@@ -139,11 +140,12 @@ final class StatusPopupController {
         return base;
     }
 
-    void setAppearance(boolean lightStyle, int topBarHeightDp, int surface, int primary, int muted, int pillFill) {
+    void setAppearance(boolean lightStyle, int topBarHeightDp, int surface, int primary, int muted, int pillFill, int accent) {
         boolean changed = this.lightStyle != lightStyle || this.topBarHeightDp != topBarHeightDp
-                || this.surface != surface || this.primary != primary || this.muted != muted || this.pillFill != pillFill;
+                || this.accent != accent || this.surface != surface || this.primary != primary || this.muted != muted || this.pillFill != pillFill;
         this.surface = surface;
         this.primary = primary;
+        this.accent = accent;
         this.muted = muted;
         this.pillFill = pillFill;
         this.lightStyle = lightStyle;
@@ -1181,7 +1183,8 @@ final class StatusPopupController {
     }
 
     private int connectedColor() {
-        return lightStyle ? 0xFF395E70 : 0xFFA9C5D2;
+        if (accent != 0) return accent;
+        return lightStyle ? 0xFF363636 : 0xFFE6E6E6;
     }
 
     private int connectedBadgeBgColor() {
