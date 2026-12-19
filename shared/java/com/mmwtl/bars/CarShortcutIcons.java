@@ -21,18 +21,23 @@ public final class CarShortcutIcons {
 
     public static void androidAuto(Canvas canvas, float u, Paint fill, Path path) {
         path.reset();
-        path.moveTo(11 * u, 2.5f * u);
-        path.quadTo(12 * u, 0.6f * u, 13 * u, 2.5f * u);
-        path.lineTo(22 * u, 20 * u);
-        path.lineTo(15 * u, 16 * u);
-        path.lineTo(12 * u, 10 * u);
-        path.lineTo(9 * u, 16 * u);
-        path.lineTo(2 * u, 20 * u);
+        path.moveTo(10.85f * u, 2.75f * u);
+        path.quadTo(12f * u, 0.8f * u, 13.15f * u, 2.75f * u);
+        path.lineTo(21.65f * u, 17.55f * u);
+        path.quadTo(22.6f * u, 19.3f * u, 20.65f * u, 19.3f * u);
+        path.lineTo(18.9f * u, 19.3f * u);
+        path.lineTo(12f * u, 7.2f * u);
+        path.lineTo(5.1f * u, 19.3f * u);
+        path.lineTo(3.35f * u, 19.3f * u);
+        path.quadTo(1.4f * u, 19.3f * u, 2.35f * u, 17.55f * u);
         path.close();
-        path.moveTo(12 * u, 17 * u);
-        path.lineTo(20 * u, 21.5f * u);
-        path.lineTo(12 * u, 20 * u);
-        path.lineTo(4 * u, 21.5f * u);
+
+        path.moveTo(12f * u, 9.4f * u);
+        path.lineTo(19.05f * u, 21.75f * u);
+        path.lineTo(18.65f * u, 22.15f * u);
+        path.lineTo(12f * u, 19.55f * u);
+        path.lineTo(5.35f * u, 22.15f * u);
+        path.lineTo(4.95f * u, 21.75f * u);
         path.close();
         canvas.drawPath(path, fill);
     }

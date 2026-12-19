@@ -19,7 +19,11 @@ import android.os.Binder;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Display;
@@ -429,6 +433,8 @@ final class StatusPopupController {
                 wifiAccentStatus = warnColor();
             } else if (netState == ConnectivityHelper.InternetState.OFFLINE) {
                 wifiAccentStatus = errColor();
+            } else {
+                wifiAccentStatus = connectedColor();
             }
         }
 
@@ -449,7 +455,7 @@ final class StatusPopupController {
                 ? ("Включена • " + hsSsid + " • " + bandLabel)
                 : (hsState.label() + " • " + bandLabel);
         LinearLayout hsRow = makeToggleRow(BarIcons.Kind.HOTSPOT, "Точка доступа", hsSub,
-                mutedTextColor(),
+                hsState.isOn() ? connectedColor() : mutedTextColor(),
                 hsState.isOn(), hsState.isBusy(), () -> {
                     ConnectivityHelper.setHotspotEnabled(safeContext, !hsState.isOn(),
                             () -> SystemActions.toast(safeContext, "Не удалось переключить точку доступа"));
@@ -514,13 +520,10 @@ final class StatusPopupController {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(18), dp(16), dp(18), dp(16));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(18));
-        bg.setColor(item.connected ? selectedTileBgColor() : tileBgColor());
-        row.setBackground(bg);
+        row.setBackground(makeTileBackground(item.connected, selectedTileBgColor(), selectedTileStrokeColor()));
 
         BarIcons.IconDrawable icon = BarIcons.of(BarIcons.Kind.WIFI,
-                primaryTextColor());
+                item.connected ? connectedColor() : primaryTextColor());
         icon.setSignalState(true, item.level, false, 0);
         ImageView img = new ImageView(safeContext);
         img.setImageDrawable(icon);
@@ -531,14 +534,14 @@ final class StatusPopupController {
         TextView name = new TextView(safeContext);
         name.setText(item.ssid);
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23);
-        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        name.setTypeface(Typeface.create("sans-serif-medium", item.connected ? Typeface.BOLD : Typeface.NORMAL));
         name.setTextColor(primaryTextColor());
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(name);
 
         TextView sub = new TextView(safeContext);
-        String desc = item.connected ? "Подключено • нажать для отключения"
+        String desc = item.connected ? "Нажать для отключения"
                 : item.saved ? "Сохранённая • нажать для подключения"
                 : !item.secured ? "Открытая сеть"
                 : "Защищена • открыть настройки";
@@ -551,6 +554,14 @@ final class StatusPopupController {
         LinearLayout.LayoutParams txtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         txtLp.leftMargin = dp(16);
         row.addView(texts, txtLp);
+
+        if (item.connected) {
+            TextView pill = makeStatusPill("● Подключено", connectedColor(), connectedBadgeBgColor());
+            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pillLp.leftMargin = dp(12);
+            row.addView(pill, pillLp);
+        }
 
         row.setOnClickListener(v -> {
             if (item.connected) {
@@ -647,13 +658,14 @@ final class StatusPopupController {
     private void renderBluetoothTab(LinearLayout parent) {
         boolean btOn = ConnectivityHelper.isBluetoothEnabled();
         String connectedName = btOn ? ConnectivityHelper.getConnectedBluetoothName() : "";
+        boolean btConnected = btOn && (!connectedName.isEmpty() || ConnectivityHelper.isAnyBluetoothConnected());
         String btSub = !btOn ? "Выкл"
                 : !connectedName.isEmpty() ? ("Подключено: " + connectedName)
-                : ConnectivityHelper.isAnyBluetoothConnected() ? "Подключено"
+                : btConnected ? "Подключено"
                 : "Не подключено";
 
         parent.addView(makeToggleRow(BarIcons.Kind.BLUETOOTH, "Bluetooth", btSub,
-                mutedTextColor(),
+                btConnected ? connectedColor() : mutedTextColor(),
                 btOn, false, () -> {
                     boolean ok = ConnectivityHelper.setBluetoothEnabled(!btOn);
                     if (!ok) {
@@ -700,18 +712,26 @@ final class StatusPopupController {
     }
 
     private View makeBtDeviceRow(ConnectivityHelper.BtDeviceItem item) {
+        int cap = projectionController != null
+                ? projectionController.getBluetoothCapability(item.device)
+                : ProjectionController.BT_CAP_UNKNOWN;
+        boolean cpActiveHere = projectionController != null && projectionController.isCarPlayActiveForDevice(item);
+        boolean aaActive = projectionController != null && projectionController.isAndroidAutoActive();
+        boolean showCp = projectionController != null && (cap != ProjectionController.BT_CAP_ANDROID)
+                && (projectionController.isCarPlayServiceAvailable() || cap == ProjectionController.BT_CAP_IPHONE || cap == ProjectionController.BT_CAP_UNKNOWN);
+        boolean showAa = projectionController != null && (cap != ProjectionController.BT_CAP_IPHONE)
+                && (projectionController.isOpenHeadUnitInstalled() || cap == ProjectionController.BT_CAP_ANDROID || cap == ProjectionController.BT_CAP_UNKNOWN);
+        boolean rowConnected = item.connected || cpActiveHere;
+
         LinearLayout row = new LinearLayout(safeContext);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(18), dp(16), dp(18), dp(16));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(18));
-        bg.setColor(item.connected ? selectedTileBgColor() : tileBgColor());
-        row.setBackground(bg);
+        row.setBackground(makeTileBackground(rowConnected, selectedTileBgColor(), selectedTileStrokeColor()));
 
         BarIcons.IconDrawable icon = BarIcons.of(BarIcons.Kind.BLUETOOTH,
-                primaryTextColor());
-        icon.setSignalState(true, item.connected ? 1 : 0, item.connected, mutedTextColor());
+                rowConnected ? connectedColor() : primaryTextColor());
+        icon.setSignalState(true, rowConnected ? 1 : 0, rowConnected, connectedColor());
         ImageView img = new ImageView(safeContext);
         img.setImageDrawable(icon);
         row.addView(img, new LinearLayout.LayoutParams(dp(38), dp(38)));
@@ -721,17 +741,24 @@ final class StatusPopupController {
         TextView name = new TextView(safeContext);
         name.setText(item.name);
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23);
-        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        name.setTypeface(Typeface.create("sans-serif-medium", rowConnected ? Typeface.BOLD : Typeface.NORMAL));
         name.setTextColor(primaryTextColor());
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(name);
 
         TextView sub = new TextView(safeContext);
-        sub.setText(item.connected ? "Подключено • нажать для отключения" : "Сопряжено • нажать для подключения");
+        if (item.connected) {
+            sub.setText(makeConnectedSubtitle("● Подключено", "нажать для отключения", connectedColor()));
+        } else if (cpActiveHere) {
+            sub.setText(makeConnectedSubtitle("● CarPlay", "нажать для Bluetooth", connectedColor()));
+        } else {
+            sub.setText("Сопряжено • нажать для подключения");
+        }
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         sub.setTextColor(mutedTextColor());
         sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(sub);
 
         LinearLayout.LayoutParams txtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -739,14 +766,6 @@ final class StatusPopupController {
         row.addView(texts, txtLp);
 
         if (projectionController != null) {
-            int cap = projectionController.getBluetoothCapability(item.device);
-            boolean cpActiveHere = projectionController.isCarPlayActiveForDevice(item);
-            boolean aaActive = projectionController.isAndroidAutoActive();
-            boolean showCp = (cap != ProjectionController.BT_CAP_ANDROID)
-                    && (projectionController.isCarPlayServiceAvailable() || cap == ProjectionController.BT_CAP_IPHONE || cap == ProjectionController.BT_CAP_UNKNOWN);
-            boolean showAa = (cap != ProjectionController.BT_CAP_IPHONE)
-                    && (projectionController.isOpenHeadUnitInstalled() || cap == ProjectionController.BT_CAP_ANDROID || cap == ProjectionController.BT_CAP_UNKNOWN);
-
             if (showCp) {
                 View cpBtn = makeBadgeIconButton(BarIcons.Kind.CARPLAY, cpActiveHere,
                         v -> {
@@ -785,6 +804,13 @@ final class StatusPopupController {
                 aaLp.leftMargin = dp(8);
                 row.addView(aaBtn, aaLp);
             }
+        }
+        if (rowConnected && !showCp && !showAa) {
+            TextView pill = makeStatusPill("● Подключено", connectedColor(), connectedBadgeBgColor());
+            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pillLp.leftMargin = dp(12);
+            row.addView(pill, pillLp);
         }
 
         row.setOnClickListener(v -> {
@@ -848,14 +874,16 @@ final class StatusPopupController {
 
     private View makeProjectionTile(BarIcons.Kind kind, String title, String subtitle, boolean active,
                                     Runnable onTap, Runnable onLongTap) {
+        boolean isAa = kind == BarIcons.Kind.ANDROID_AUTO;
+        int accent = isAa ? aaActiveColor() : connectedColor();
+        int activeBg = isAa ? aaActiveBgColor() : selectedTileBgColor();
+        int activeStroke = isAa ? aaActiveStrokeColor() : selectedTileStrokeColor();
+
         LinearLayout tile = new LinearLayout(safeContext);
         tile.setOrientation(LinearLayout.HORIZONTAL);
         tile.setGravity(Gravity.CENTER_VERTICAL);
         tile.setPadding(dp(16), dp(18), dp(16), dp(18));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(18));
-        bg.setColor(active ? selectedTileBgColor() : tileBgColor());
-        tile.setBackground(bg);
+        tile.setBackground(makeTileBackground(active, activeBg, activeStroke));
 
         BarIcons.IconDrawable badge = BarIcons.of(kind, Color.WHITE);
         badge.setSignalState(active, active ? 1 : 0, false, 0);
@@ -868,7 +896,7 @@ final class StatusPopupController {
         TextView titleView = new TextView(safeContext);
         titleView.setText(title);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
-        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleView.setTypeface(Typeface.create("sans-serif-medium", active ? Typeface.BOLD : Typeface.NORMAL));
         titleView.setTextColor(primaryTextColor());
         titleView.setSingleLine(true);
         texts.addView(titleView);
@@ -876,7 +904,8 @@ final class StatusPopupController {
         TextView subView = new TextView(safeContext);
         subView.setText(subtitle);
         subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        subView.setTextColor(mutedTextColor());
+        subView.setTypeface(Typeface.create("sans-serif-medium", active ? Typeface.BOLD : Typeface.NORMAL));
+        subView.setTextColor(active ? accent : mutedTextColor());
         subView.setSingleLine(true);
         subView.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(subView);
@@ -917,7 +946,7 @@ final class StatusPopupController {
 
     private void renderGpsTab(LinearLayout parent) {
         ConnectivityHelper.GpsSnapshot gps = ConnectivityHelper.readGpsSnapshot(safeContext);
-        int statusColor = gps.enabled && !gps.hasFix ? warnColor() : mutedTextColor();
+        int statusColor = !gps.enabled ? mutedTextColor() : gps.hasFix ? connectedColor() : warnColor();
 
         parent.addView(makeToggleRow(BarIcons.Kind.GPS, "Геолокация (GPS)", gps.statusLabel(), statusColor,
                 gps.enabled, false, () -> {
@@ -1126,8 +1155,65 @@ final class StatusPopupController {
         return pillFill;
     }
 
+    private GradientDrawable makeTileBackground(boolean highlighted, int activeBg, int activeStroke) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(18));
+        bg.setColor(highlighted ? activeBg : tileBgColor());
+        if (highlighted) {
+            bg.setStroke(dp(2), activeStroke);
+        }
+        return bg;
+    }
+
+    private TextView makeStatusPill(String label, int accentColor, int bgColor) {
+        TextView pill = new TextView(safeContext);
+        pill.setText(label);
+        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        pill.setTextColor(accentColor);
+        pill.setSingleLine(true);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(14), dp(6), dp(14), dp(6));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(20));
+        bg.setColor(bgColor);
+        pill.setBackground(bg);
+        return pill;
+    }
+
+    private static CharSequence makeConnectedSubtitle(String status, String action, int accentColor) {
+        SpannableString ss = new SpannableString(status + " • " + action);
+        ss.setSpan(new ForegroundColorSpan(accentColor), 0, status.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ss.setSpan(new StyleSpan(Typeface.BOLD), 0, status.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return ss;
+    }
+
+    private int connectedColor() {
+        return lightStyle ? 0xFF15803D : 0xFF4ADE80;
+    }
+
     private int selectedTileBgColor() {
-        return lightStyle ? 0x20000000 : 0x2EFFFFFF;
+        return lightStyle ? 0x1F15803D : 0x264ADE80;
+    }
+
+    private int selectedTileStrokeColor() {
+        return lightStyle ? 0x8815803D : 0x994ADE80;
+    }
+
+    private int connectedBadgeBgColor() {
+        return lightStyle ? 0x2415803D : 0x2E4ADE80;
+    }
+
+    private int aaActiveColor() {
+        return lightStyle ? 0xFF0369A1 : 0xFF38BDF8;
+    }
+
+    private int aaActiveBgColor() {
+        return lightStyle ? 0x1F0284C7 : 0x2638BDF8;
+    }
+
+    private int aaActiveStrokeColor() {
+        return lightStyle ? 0x880284C7 : 0x9938BDF8;
     }
 
     int progressColor() {

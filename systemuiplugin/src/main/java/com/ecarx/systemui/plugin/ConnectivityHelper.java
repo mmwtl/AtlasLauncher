@@ -309,11 +309,37 @@ final class ConnectivityHelper {
             WifiManager wifi = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wifi == null || !wifi.isWifiEnabled()) return "";
             WifiInfo info = wifi.getConnectionInfo();
-            if (info == null || info.getSupplicantState() != SupplicantState.COMPLETED) return "";
-            return stripQuotes(info.getSSID());
+            if (!isWifiInfoConnected(info)) return "";
+            String ssid = stripQuotes(info.getSSID());
+            if (!ssid.isEmpty()) return ssid;
+            return findConfiguredSsid(wifi, info.getNetworkId());
         } catch (Throwable ignored) {
             return "";
         }
+    }
+
+    private static boolean isWifiInfoConnected(WifiInfo info) {
+        if (info == null) return false;
+        return info.getSupplicantState() == SupplicantState.COMPLETED
+                || (info.getNetworkId() >= 0 && info.getIpAddress() != 0);
+    }
+
+    @SuppressLint("MissingPermission")
+    @SuppressWarnings("deprecation")
+    private static String findConfiguredSsid(WifiManager wifi, int networkId) {
+        if (wifi == null || networkId < 0) return "";
+        try {
+            List<WifiConfiguration> configured = wifi.getConfiguredNetworks();
+            if (configured != null) {
+                for (WifiConfiguration cfg : configured) {
+                    if (cfg != null && cfg.networkId == networkId) {
+                        return stripQuotes(cfg.SSID);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
     }
 
     @SuppressLint("MissingPermission")
@@ -352,9 +378,9 @@ final class ConnectivityHelper {
             if (wifi == null || !wifi.isWifiEnabled()) return out;
 
             WifiInfo current = wifi.getConnectionInfo();
-            String connectedSsid = current != null && current.getSupplicantState() == SupplicantState.COMPLETED
-                    ? stripQuotes(current.getSSID()) : "";
-            int connectedNetId = current != null ? current.getNetworkId() : -1;
+            boolean hasCurrent = isWifiInfoConnected(current);
+            String connectedSsid = hasCurrent ? stripQuotes(current.getSSID()) : "";
+            int connectedNetId = hasCurrent ? current.getNetworkId() : -1;
 
             Map<String, Integer> savedBySsid = new HashMap<>();
             try {
@@ -369,6 +395,15 @@ final class ConnectivityHelper {
                     }
                 }
             } catch (Throwable ignored) {
+            }
+
+            if (connectedSsid.isEmpty() && connectedNetId >= 0) {
+                for (Map.Entry<String, Integer> entry : savedBySsid.entrySet()) {
+                    if (entry.getValue() != null && entry.getValue() == connectedNetId) {
+                        connectedSsid = entry.getKey();
+                        break;
+                    }
+                }
             }
 
             Map<String, ScanResult> strongestBySsid = new LinkedHashMap<>();
@@ -399,7 +434,8 @@ final class ConnectivityHelper {
                 String ssid = entry.getKey();
                 ScanResult sr = entry.getValue();
                 Integer savedId = savedBySsid.get(ssid);
-                boolean isConnected = !connectedSsid.isEmpty() && connectedSsid.equals(ssid);
+                boolean isConnected = (!connectedSsid.isEmpty() && connectedSsid.equals(ssid))
+                        || (connectedNetId >= 0 && savedId != null && savedId == connectedNetId);
                 int netId = savedId != null ? savedId : (isConnected ? connectedNetId : -1);
                 boolean secured = isSecuredCapabilities(sr.capabilities);
                 int lvl = Math.max(1, WifiManager.calculateSignalLevel(sr.level, 4));
@@ -498,9 +534,9 @@ final class ConnectivityHelper {
     private static String stripQuotes(String ssid) {
         if (ssid == null || "<unknown ssid>".equals(ssid)) return "";
         if (ssid.length() >= 2 && ssid.startsWith("\"") && ssid.endsWith("\"")) {
-            return ssid.substring(1, ssid.length() - 1);
+            return ssid.substring(1, ssid.length() - 1).trim();
         }
-        return ssid;
+        return ssid.trim();
     }
 
     // ---- Hotspot (mirrors AtlasLauncher BuiltInWidgets) ----
