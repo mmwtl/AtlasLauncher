@@ -12,6 +12,7 @@ import android.content.res.Configuration;
 import android.database.ContentObserver;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -67,6 +68,7 @@ final class NavBarController {
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private View navWindowRoot;
+    private View imeObserver;
     private View diagOverlayView;
 
     private static int extraNavigationType() {
@@ -236,6 +238,7 @@ final class NavBarController {
         }
         activeWindowType = attachedType;
         navWindowRoot = attachedView;
+        if (extraInsetAttached) observeKeyboard(attachedView);
 
         registerVolumeReceiver();
         startTempRefresh();
@@ -254,7 +257,49 @@ final class NavBarController {
         detachNavBar();
     }
 
+    private void observeKeyboard(View dock) {
+        // OneOS lays out geely_dock against the full display even when the IME is open.
+        // A non-interactive, one-pixel-wide overlay receives the resized frame instead.
+        View observer = new View(safeContext);
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                1, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT);
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+        params.alpha = 0f;
+        params.setTitle("AtlasImeObserver");
+        Rect frame = new Rect();
+        observer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (dock != navWindowRoot) return;
+            v.getWindowVisibleDisplayFrame(frame);
+            int bottom = safeContext.getResources().getDisplayMetrics().heightPixels - frame.bottom;
+            int offset = bottom > actualBarHeightPx ? bottom : 0;
+            WindowManager.LayoutParams lp = (WindowManager.LayoutParams) dock.getLayoutParams();
+            if (lp.y == offset) return;
+            // DisplayPolicy treats exact BOTTOM gravity as a stable screen edge.
+            // Keeping it while raised would mask the keyboard with a black inset.
+            lp.y = offset;
+            lp.gravity = offset == 0 ? Gravity.BOTTOM : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            try {
+                windowManager.updateViewLayout(dock, lp);
+            } catch (RuntimeException e) {
+                Log.w(SystemActions.TAG, "Cannot reposition dock", e);
+            }
+        });
+        try {
+            windowManager.addView(observer, params);
+            imeObserver = observer;
+        } catch (RuntimeException e) {
+            Log.w(SystemActions.TAG, "Cannot observe keyboard", e);
+        }
+    }
+
     private void detachNavBar() {
+        if (imeObserver != null) {
+            windowManager.removeViewImmediate(imeObserver);
+            imeObserver = null;
+        }
         handler.removeCallbacks(tempRefreshTask);
         unregisterVolumeReceiver();
         sampling.stop();
