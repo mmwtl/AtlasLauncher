@@ -241,7 +241,8 @@ public class SystemUiBarsControllerTest {
         assertEquals("carplay", BarShortcutIcons.normalize("carplay", "star"));
         assertEquals("android_auto", BarShortcutIcons.normalize("android_auto", "star"));
         assertEquals("camera_360", BarShortcutIcons.normalize("camera_360", "star"));
-        assertEquals(27, BarShortcutIcons.OPTIONS.length);
+        assertEquals("car", BarShortcutIcons.normalize("car", "star"));
+        assertEquals(28, BarShortcutIcons.OPTIONS.length);
         assertEquals("phone", BarShortcutIcons.normalize("nonexistent", "phone"));
         assertEquals("camera", BarShortcutIcons.normalize("", "camera"));
 

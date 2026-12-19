@@ -54,7 +54,8 @@ final class BarShortcutIcons {
             new Option("star", "Звезда"),
             new Option("carplay", "CarPlay"),
             new Option("android_auto", "Android Auto"),
-            new Option("camera_360", "Камера 360°")
+            new Option("camera_360", "Камера 360°"),
+            new Option("car", "Автомобиль")
     };
 
     private BarShortcutIcons() {
@@ -165,6 +166,9 @@ final class BarShortcutIcons {
                     break;
                 case "camera_360":
                     CarShortcutIcons.camera360(canvas, u, strokePaint, path);
+                    break;
+                case "car":
+                    CarShortcutIcons.car(canvas, u, strokePaint, fillPaint, path);
                     break;
                 case "camera":
                     path.moveTo(4.0f * u, 9.4f * u);

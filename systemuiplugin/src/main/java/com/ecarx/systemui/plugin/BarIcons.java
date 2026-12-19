@@ -31,6 +31,7 @@ final class BarIcons {
         RADIO,
         CARPLAY_MONO,
         ANDROID_AUTO_MONO,
+        CAR,
         CAMERA_360,
         CAMERA,
         VIDEO,
@@ -86,6 +87,7 @@ final class BarIcons {
             case "radio": return Kind.RADIO;
             case "carplay": return Kind.CARPLAY_MONO;
             case "android_auto": return Kind.ANDROID_AUTO_MONO;
+            case "car": return Kind.CAR;
             case "camera_360": return Kind.CAMERA_360;
             case "camera": return Kind.CAMERA;
             case "video": return Kind.VIDEO;
@@ -358,6 +360,9 @@ final class BarIcons {
                     break;
                 case CAMERA_360:
                     CarShortcutIcons.camera360(canvas, u, strokePaint, path);
+                    break;
+                case CAR:
+                    CarShortcutIcons.car(canvas, u, strokePaint, fillPaint, path);
                     break;
                 case CAMERA:
                     // Dashcam / 360 camera: body + top hump + central lens
