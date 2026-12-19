@@ -16,11 +16,13 @@ import android.widget.LinearLayout.LayoutParams;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
 import static android.view.View.GONE;
+import static android.view.View.INVISIBLE;
 import static android.view.View.VISIBLE;
 
 final class MediaCard {
@@ -37,6 +39,8 @@ final class MediaCard {
     private final TextView duration;
     private final ImageView cover;
     private final ImageView play;
+    private final ImageView leftAction;
+    private final ImageView rightAction;
     private final SeekBar progress;
     private final LinearLayout times;
     private final LinearLayout controls;
@@ -125,9 +129,19 @@ final class MediaCard {
         controls = new LinearLayout(context);
         controls.setGravity(Gravity.CENTER);
         controls.setPadding(0, dp(28), 0, dp(28));
+        leftAction = makeCustomActionButton();
+        leftAction.setVisibility(GONE);
+        LayoutParams leftLp = new LayoutParams(dp(72), dp(72));
+        leftLp.rightMargin = dp(28);
+        controls.addView(leftAction, leftLp);
         control(controls, BarIcons.Kind.MEDIA_PREV, "Предыдущий трек", tracker::previous, false);
         play = control(controls, BarIcons.Kind.MEDIA_PLAY, "Воспроизвести", tracker::playPause, true);
         control(controls, BarIcons.Kind.MEDIA_NEXT, "Следующий трек", tracker::next, false);
+        rightAction = makeCustomActionButton();
+        rightAction.setVisibility(GONE);
+        LayoutParams rightLp = new LayoutParams(dp(72), dp(72));
+        rightLp.leftMargin = dp(28);
+        controls.addView(rightAction, rightLp);
         parent.addView(controls);
 
         customActionsRow = new LinearLayout(context);
@@ -170,28 +184,74 @@ final class MediaCard {
         if (actions.equals(renderedCustomActions)) return;
         renderedCustomActions = actions;
         customActionsRow.removeAllViews();
-        int size = dp(72);
-        int padding = dp(18);
-        int gap = dp(20);
+
+        List<MediaSessionTracker.CustomAction> validActions = new ArrayList<>(actions.size());
+        List<Drawable> validIcons = new ArrayList<>(actions.size());
         for (MediaSessionTracker.CustomAction action : actions) {
             Drawable icon = CustomActionIcons.load(context, action);
             if (icon == null) continue;
-            ImageView button = new ImageView(context);
-            button.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            button.setPadding(padding, padding, padding, padding);
-            button.setBackground(new RippleDrawable(ColorStateList.valueOf(ink),
-                    background(tile, 36), null));
-            button.setImageTintList(ColorStateList.valueOf(ink));
-            button.setImageDrawable(icon);
-            button.setContentDescription(action.label());
-            button.setOnClickListener(v -> tracker.customAction(action));
-            LayoutParams lp = new LayoutParams(size, size);
-            if (customActionsRow.getChildCount() > 0) lp.leftMargin = gap;
-            customActionsRow.addView(button, lp);
+            validActions.add(action);
+            validIcons.add(icon);
         }
-        boolean hasButtons = customActionsRow.getChildCount() > 0;
-        customActionsRow.setVisibility(hasButtons ? VISIBLE : GONE);
-        controls.setPadding(0, dp(28), 0, dp(hasButtons ? 20 : 28));
+
+        int count = validActions.size();
+        if (count == 0) {
+            clearSideAction(leftAction, GONE);
+            clearSideAction(rightAction, GONE);
+            customActionsRow.setVisibility(GONE);
+            controls.setPadding(0, dp(28), 0, dp(28));
+        } else if (count == 1) {
+            clearSideAction(leftAction, INVISIBLE);
+            bindCustomAction(rightAction, validActions.get(0), validIcons.get(0));
+            customActionsRow.setVisibility(GONE);
+            controls.setPadding(0, dp(28), 0, dp(28));
+        } else if (count == 2) {
+            bindCustomAction(leftAction, validActions.get(0), validIcons.get(0));
+            bindCustomAction(rightAction, validActions.get(1), validIcons.get(1));
+            customActionsRow.setVisibility(GONE);
+            controls.setPadding(0, dp(28), 0, dp(28));
+        } else {
+            clearSideAction(leftAction, GONE);
+            clearSideAction(rightAction, GONE);
+            int size = dp(72);
+            int gap = dp(20);
+            for (int i = 0; i < count; i++) {
+                ImageView button = makeCustomActionButton();
+                bindCustomAction(button, validActions.get(i), validIcons.get(i));
+                LayoutParams lp = new LayoutParams(size, size);
+                if (i > 0) lp.leftMargin = gap;
+                customActionsRow.addView(button, lp);
+            }
+            customActionsRow.setVisibility(VISIBLE);
+            controls.setPadding(0, dp(28), 0, dp(20));
+        }
+    }
+
+    private ImageView makeCustomActionButton() {
+        ImageView button = new ImageView(context);
+        int padding = dp(18);
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        button.setPadding(padding, padding, padding, padding);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(ink),
+                background(tile, 36), null));
+        button.setImageTintList(ColorStateList.valueOf(ink));
+        return button;
+    }
+
+    private void bindCustomAction(ImageView button, MediaSessionTracker.CustomAction action, Drawable icon) {
+        button.setImageDrawable(icon);
+        button.setContentDescription(action.label());
+        button.setOnClickListener(v -> tracker.customAction(action));
+        button.setClickable(true);
+        button.setVisibility(VISIBLE);
+    }
+
+    private static void clearSideAction(ImageView button, int visibility) {
+        button.setImageDrawable(null);
+        button.setContentDescription(null);
+        button.setOnClickListener(null);
+        button.setClickable(false);
+        button.setVisibility(visibility);
     }
 
     private void refreshPosition() {
