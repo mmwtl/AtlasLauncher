@@ -48,7 +48,12 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Context appCtx = getApplicationContext();
-        if (getIntent() != null && getIntent().getBooleanExtra("stop", false)) {
+        Intent intent = getIntent();
+        boolean launchedFromIcon = intent != null
+                && Intent.ACTION_MAIN.equals(intent.getAction())
+                && intent.hasCategory(Intent.CATEGORY_LAUNCHER);
+        if ((intent != null && intent.getBooleanExtra("stop", false))
+                || (launchedFromIcon && (previewStatusOverlay != null || navBarController != null))) {
             detachPreviewOverlays(appCtx);
             SystemActions.toast(appCtx, "Предпросмотр баров остановлен");
             finish();
@@ -65,6 +70,9 @@ public class MainActivity extends Activity {
             return;
         }
         startPreviewOverlays(appCtx);
+        if (launchedFromIcon) {
+            SystemActions.toast(appCtx, "Предпросмотр баров включён");
+        }
         finish();
     }
 
