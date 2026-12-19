@@ -118,6 +118,12 @@ final class SystemUiBarsConfig {
     static final String TOP_THEME = "sysui_bar_top_theme";
     static final String BOTTOM_THEME = "sysui_bar_bottom_theme";
     static final int THEME_ATLAS = 1;
+    static final String COL_DAY_SURFACE = "color_day_surface";
+    static final String COL_DAY_TEXT = "color_day_text";
+    static final String COL_DAY_MUTED = "color_day_muted";
+    static final String COL_NIGHT_SURFACE = "color_night_surface";
+    static final String COL_NIGHT_TEXT = "color_night_text";
+    static final String COL_NIGHT_MUTED = "color_night_muted";
     static final String EDGE_TO_EDGE = "sysui_bar_edge_to_edge";
     static final String BOTTOM_SCALE_PCT = "sysui_bar_bottom_scale_pct";
     static final int DEFAULT_SCALE_PCT = 100;
@@ -186,15 +192,27 @@ final class SystemUiBarsConfig {
             BOTTOM_SCALE_PCT, TOP_THEME, BOTTOM_THEME, TOP_TRANSPARENCY, BOTTOM_TRANSPARENCY
     };
 
+    private static final String[] PALETTE_COLUMNS = {
+            ThemeProvider.COL_COLOR_SURFACE,
+            ThemeProvider.COL_COLOR_TEXT_PRIMARY,
+            ThemeProvider.COL_COLOR_TEXT_SECONDARY,
+            COL_DAY_SURFACE,
+            COL_DAY_TEXT,
+            COL_DAY_MUTED,
+            COL_NIGHT_SURFACE,
+            COL_NIGHT_TEXT,
+            COL_NIGHT_MUTED,
+            ThemeProvider.COL_THEME_MODE
+    };
+
     private static final String[] CURSOR_COLUMNS;
     static {
-        CURSOR_COLUMNS = new String[BOOL_KEYS.length + STRING_KEYS.length + INT_KEYS.length + 3];
-        CURSOR_COLUMNS[CURSOR_COLUMNS.length - 3] = ThemeProvider.COL_COLOR_SURFACE;
-        CURSOR_COLUMNS[CURSOR_COLUMNS.length - 2] = ThemeProvider.COL_COLOR_TEXT_PRIMARY;
-        CURSOR_COLUMNS[CURSOR_COLUMNS.length - 1] = ThemeProvider.COL_COLOR_TEXT_SECONDARY;
+        int base = BOOL_KEYS.length + STRING_KEYS.length + INT_KEYS.length;
+        CURSOR_COLUMNS = new String[base + PALETTE_COLUMNS.length];
         System.arraycopy(BOOL_KEYS, 0, CURSOR_COLUMNS, 0, BOOL_KEYS.length);
         System.arraycopy(STRING_KEYS, 0, CURSOR_COLUMNS, BOOL_KEYS.length, STRING_KEYS.length);
         System.arraycopy(INT_KEYS, 0, CURSOR_COLUMNS, BOOL_KEYS.length + STRING_KEYS.length, INT_KEYS.length);
+        System.arraycopy(PALETTE_COLUMNS, 0, CURSOR_COLUMNS, base, PALETTE_COLUMNS.length);
     }
 
     private SystemUiBarsConfig() {
@@ -276,14 +294,13 @@ final class SystemUiBarsConfig {
 
     static int getInt(SharedPreferences prefs, String key) {
         int def = defaultInt(key);
-        // Preserve the window-based appearance for users who explicitly disabled the old experiment.
+        // Preserve lower transparency for users who explicitly disabled the old experiment.
         if (prefs != null && !prefs.getBoolean(EDGE_TO_EDGE, true)) {
-            if (TOP_THEME.equals(key) || BOTTOM_THEME.equals(key)) def = 3;
             if (TOP_TRANSPARENCY.equals(key) || BOTTOM_TRANSPARENCY.equals(key)) def = 10;
         }
         int raw = prefs == null ? def : prefs.getInt(key, def);
         if (TOP_TRANSPARENCY.equals(key) || BOTTOM_TRANSPARENCY.equals(key)) return Math.max(0, Math.min(100, raw));
-        if (TOP_THEME.equals(key) || BOTTOM_THEME.equals(key)) return Math.max(0, Math.min(3, raw));
+        if (TOP_THEME.equals(key) || BOTTOM_THEME.equals(key)) return raw == THEME_ATLAS ? THEME_ATLAS : 0;
         if (TOP_HEIGHT_DP.equals(key)) return clampTopHeightDp(raw);
         if (BOTTOM_HEIGHT_DP.equals(key)) return clampBottomHeightDp(raw);
         if (MEDIA_TEXT_PCT.equals(key) || TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return clampScalePct(raw);
@@ -302,10 +319,20 @@ final class SystemUiBarsConfig {
         for (String key : INT_KEYS) {
             bundle.putInt(key, getInt(prefs, key));
         }
-        AtlasTheme.Palette palette = AtlasTheme.palette(context, ThemeMode.isNight(context));
+        AtlasTheme.Palette dayPalette = AtlasTheme.palette(context, false);
+        AtlasTheme.Palette nightPalette = AtlasTheme.palette(context, true);
+        boolean night = ThemeMode.isNight(context);
+        AtlasTheme.Palette palette = night ? nightPalette : dayPalette;
         bundle.putInt(ThemeProvider.COL_COLOR_SURFACE, palette.surface);
         bundle.putInt(ThemeProvider.COL_COLOR_TEXT_PRIMARY, palette.text);
         bundle.putInt(ThemeProvider.COL_COLOR_TEXT_SECONDARY, palette.textMuted);
+        bundle.putInt(COL_DAY_SURFACE, dayPalette.surface);
+        bundle.putInt(COL_DAY_TEXT, dayPalette.text);
+        bundle.putInt(COL_DAY_MUTED, dayPalette.textMuted);
+        bundle.putInt(COL_NIGHT_SURFACE, nightPalette.surface);
+        bundle.putInt(COL_NIGHT_TEXT, nightPalette.text);
+        bundle.putInt(COL_NIGHT_MUTED, nightPalette.textMuted);
+        bundle.putInt(ThemeProvider.COL_THEME_MODE, ThemeMode.get(context));
         bundle.putBoolean(EXTRA_ON_HOME, homeVisible);
         return bundle;
     }

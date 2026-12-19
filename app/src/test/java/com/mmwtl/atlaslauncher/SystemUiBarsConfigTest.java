@@ -38,15 +38,18 @@ public class SystemUiBarsConfigTest {
         values.put(SystemUiBarsConfig.EDGE_TO_EDGE, false);
         assertTrue(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.AUTO_INSET));
         assertEquals(10, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_TRANSPARENCY));
-        assertEquals(3, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_THEME));
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_THEME));
     }
 
     @Test
     public void panelsKeepSeparateThemeAndTransparencyWithinBounds() {
         values.put(SystemUiBarsConfig.TOP_THEME, SystemUiBarsConfig.THEME_ATLAS);
+        values.put(SystemUiBarsConfig.BOTTOM_THEME, 3); // Legacy "window" mode maps to default neutral (0)
         values.put(SystemUiBarsConfig.TOP_TRANSPARENCY, -5);
         values.put(SystemUiBarsConfig.BOTTOM_TRANSPARENCY, 105);
         assertEquals(1, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_THEME));
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_THEME));
+        values.put(SystemUiBarsConfig.BOTTOM_THEME, 2); // Legacy "OneOS" mode maps to default neutral (0)
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_THEME));
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_TRANSPARENCY));
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_TRANSPARENCY));

@@ -30,3 +30,22 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+val compileSamplingStub = tasks.register<JavaCompile>("compileSamplingStub") {
+    source = fileTree(project.file("stubs"))
+    classpath = files(android.bootClasspath)
+    destinationDirectory.set(layout.buildDirectory.dir("generated/stubs/classes"))
+    sourceCompatibility = "17"
+    targetCompatibility = "17"
+}
+
+val jarSamplingStub = tasks.register<Jar>("jarSamplingStub") {
+    dependsOn(compileSamplingStub)
+    from(compileSamplingStub.map { it.destinationDirectory })
+    archiveFileName.set("sampling-stubs.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("generated/stubs"))
+}
+
+dependencies {
+    compileOnly(files(jarSamplingStub))
+}

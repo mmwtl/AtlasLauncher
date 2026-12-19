@@ -53,6 +53,7 @@ import android.widget.TextView;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.LinkedHashMap;
+import com.mmwtl.bars.BarAppearance;
 import com.mmwtl.bars.BarOrder;
 import java.util.Locale;
 import java.util.Map;
@@ -125,8 +126,13 @@ final class StatusBarView extends FrameLayout {
     private boolean mediaAvailable;
     private final Map<String, View> topElements = new LinkedHashMap<>();
 
+    private static final BarAppearance.Palette NEUTRAL_LIGHT =
+            new BarAppearance.Palette(0xFFEEF2F7, 0xFF1A1F28, 0xFF566070);
+    private static final BarAppearance.Palette NEUTRAL_DARK =
+            new BarAppearance.Palette(0xFF0B0F17, 0xFFF5F8FC, 0xFFB8C6D8);
+
     private BarConfig config = BarConfig.DEFAULT;
-    private final BarSampling sampling = new BarSampling(this::applyTheme);
+    private final BarSampling sampling = new BarSampling(this::applyCurrentTheme);
     private boolean attachedToWindow;
     private boolean receiverRegistered;
     private boolean volumeObserverRegistered;
@@ -242,6 +248,7 @@ final class StatusBarView extends FrameLayout {
                 if (BarConfig.ACTION_HOME_VISIBILITY_CHANGED.equals(action)) {
                     launcherHomeVisible = intent.getBooleanExtra(BarConfig.EXTRA_ON_HOME, false);
                     applyHomeVisibility();
+                    applyCurrentTheme();
                     return;
                 }
                 if (ACTION_VOLUME_CHANGED.equals(action) || ACTION_STREAM_MUTE_CHANGED.equals(action)) {
@@ -701,22 +708,38 @@ final class StatusBarView extends FrameLayout {
     void applyWindowState(WindowState state) {
         if (state == null) return;
         lastWindowState = state;
-        sampling.update(this, attachedToWindow && config.topTheme == BarConfig.THEME_BACKGROUND);
-        boolean light = state.isLightStyle(safeContext);
-        applyTheme(light);
+        sampling.update(this, attachedToWindow && config.topTransparency > 0);
+        applyCurrentTheme();
         projectionController.onWindowStateChanged(state);
         appChipView.setText(SystemActions.resolveAppLabel(safeContext, state.packageName));
         applyHomeVisibility();
     }
 
-    private void applyTheme(boolean light) {
-        light = config.isLight(config.topTheme, safeContext, sampling.resolve(light));
-        boolean atlas = config.topTheme == BarConfig.THEME_ATLAS;
-        int primary = atlas ? config.text : light ? 0xFF1A1F28 : 0xFFF5F8FC;
-        int muted = atlas ? config.muted : light ? 0xFF566070 : 0xFFB8C6D8;
+    private boolean isOnHome() {
+        return launcherHomeVisible
+                || (lastWindowState != null && lastWindowState.isHomeScreen());
+    }
+
+    private void applyCurrentTheme() {
+        boolean windowLight = lastWindowState != null && lastWindowState.isLightStyle(safeContext);
+        BarAppearance.Resolved r = BarAppearance.resolve(
+                config.topTheme == BarConfig.THEME_ATLAS,
+                config.topTransparency,
+                isOnHome(),
+                sampling.hasSample(),
+                sampling.isLight(),
+                sampling.isEmpty(),
+                windowLight,
+                BarConfig.isSystemNight(safeContext),
+                config.atlasThemeMode,
+                NEUTRAL_LIGHT, NEUTRAL_DARK,
+                config.atlasDay, config.atlasNight);
+        boolean light = r.light;
+        int primary = r.primary;
+        int muted = r.muted;
         int pillFill = light ? 0x1A000000 : 0x24FFFFFF;
-        int surface = atlas ? config.surface : light ? 0xFFEEF2F7 : 0xFF0B0F17;
-        setBackgroundColor(BarConfig.background(surface, config.topTransparency));
+        int surface = r.surface;
+        setBackgroundColor(BarConfig.background(surface, r.transparency));
         for (int i = 0; i < barRow.getChildCount(); i++) {
             View child = barRow.getChildAt(i);
             if (BarOrder.DIVIDER.equals(child.getTag())) child.setBackgroundColor((primary & 0xFFFFFF) | 0x60000000);
@@ -755,7 +778,7 @@ final class StatusBarView extends FrameLayout {
     protected void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         try {
-            applyTheme(lastWindowState.isLightStyle(safeContext));
+            applyCurrentTheme();
             refreshTime();
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "StatusBar onConfigurationChanged failed", t);
@@ -766,7 +789,7 @@ final class StatusBarView extends FrameLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         attachedToWindow = true;
-        sampling.update(this, config.topTheme == BarConfig.THEME_BACKGROUND);
+        sampling.update(this, config.topTransparency > 0);
         registerReceivers();
         mediaTracker.start();
         projectionController.start();

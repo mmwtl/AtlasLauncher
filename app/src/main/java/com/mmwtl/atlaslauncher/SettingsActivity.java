@@ -2714,15 +2714,16 @@ public final class SettingsActivity extends ScaledActivity {
 
     private void addBarAppearance(LinearLayout parent, boolean top, Runnable notify) {
         String theme = top ? SystemUiBarsConfig.TOP_THEME : SystemUiBarsConfig.BOTTOM_THEME;
-        parent.addView(hint("Цвет панели и значков"));
-        choice(parent, new String[]{"По фону", "Atlas", "OneOS", "По окну"},
-                SystemUiBarsConfig.getInt(prefs, theme), index -> {
-                    prefs.edit().putInt(theme, index).apply();
+        toggle(parent, "Цвета темы Atlas",
+                SystemUiBarsConfig.getInt(prefs, theme) == SystemUiBarsConfig.THEME_ATLAS,
+                enabled -> {
+                    prefs.edit().putInt(theme, enabled ? SystemUiBarsConfig.THEME_ATLAS : 0).apply();
                     notify.run();
                 });
         addBarSlider(parent, "Прозрачность фона",
                 top ? SystemUiBarsConfig.TOP_TRANSPARENCY : SystemUiBarsConfig.BOTTOM_TRANSPARENCY,
                 0, 100, notify);
+        parent.addView(hint("При 0% или если приложение не заходит под панель, фон становится плотным по теме."));
         addBarSlider(parent, "Масштаб содержимого",
                 top ? SystemUiBarsConfig.TOP_SCALE_PCT : SystemUiBarsConfig.BOTTOM_SCALE_PCT,
                 SystemUiBarsConfig.MIN_SCALE_PCT, SystemUiBarsConfig.MAX_SCALE_PCT, notify);

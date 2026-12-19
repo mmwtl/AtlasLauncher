@@ -1,5 +1,6 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.BarAppearance;
 import com.mmwtl.bars.BarOrder;
 
 import android.content.Context;
@@ -101,8 +102,13 @@ final class BarConfig {
     static final String TOP_THEME = "sysui_bar_top_theme";
     static final String BOTTOM_THEME = "sysui_bar_bottom_theme";
     static final int THEME_ATLAS = 1;
-    static final int THEME_BACKGROUND = 0;
-    static final int THEME_SYSTEM = 2;
+    static final String COL_DAY_SURFACE = "color_day_surface";
+    static final String COL_DAY_TEXT = "color_day_text";
+    static final String COL_DAY_MUTED = "color_day_muted";
+    static final String COL_NIGHT_SURFACE = "color_night_surface";
+    static final String COL_NIGHT_TEXT = "color_night_text";
+    static final String COL_NIGHT_MUTED = "color_night_muted";
+    static final String COL_THEME_MODE = "theme_mode";
     static final String BOTTOM_SCALE_PCT = "sysui_bar_bottom_scale_pct";
     static final int DEFAULT_SCALE_PCT = 100;
 
@@ -116,7 +122,8 @@ final class BarConfig {
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP,
             DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true,
             false, false, DEFAULT_SCALE_PCT,
-            0, 0, 60, 60, 0, 0, 0
+            0, 0, 60, 60, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, BarAppearance.THEME_MODE_AUTO
     );
 
     final boolean topClock;
@@ -182,7 +189,9 @@ final class BarConfig {
     final int bottomScalePct;
     final boolean autoInset;
     final int topTheme, bottomTheme, topTransparency, bottomTransparency;
-    final int surface, text, muted;
+    final int atlasThemeMode;
+    final BarAppearance.Palette atlasDay;
+    final BarAppearance.Palette atlasNight;
 
     BarConfig(boolean topClock, boolean topDate, boolean topHideClockOnHome,
               boolean topHideAppOnHome, boolean topHideMediaOnHome, boolean topKeepSpace, boolean onHomeHint,
@@ -207,7 +216,10 @@ final class BarConfig {
               int topScalePct, int bottomScalePct, boolean autoInset,
               boolean mediaCover, boolean mediaTwoLines, int mediaTextPct,
               int topTheme, int bottomTheme, int topTransparency, int bottomTransparency,
-              int surface, int text, int muted) {
+              int surface, int text, int muted,
+              int daySurface, int dayText, int dayMuted,
+              int nightSurface, int nightText, int nightMuted,
+              int atlasThemeMode) {
         this.topClock = topClock;
         this.topDate = topDate;
         this.topHideClockOnHome = topHideClockOnHome;
@@ -264,24 +276,25 @@ final class BarConfig {
         this.bottomHeightDp = clamp(bottomHeightDp, 72, 152);
         this.topScalePct = clamp(topScalePct, 75, 150);
         this.autoInset = autoInset;
-        this.topTheme = topTheme;
-        this.bottomTheme = bottomTheme;
+        this.topTheme = topTheme == THEME_ATLAS ? THEME_ATLAS : 0;
+        this.bottomTheme = bottomTheme == THEME_ATLAS ? THEME_ATLAS : 0;
         this.topTransparency = clamp(topTransparency, 0, 100);
         this.bottomTransparency = clamp(bottomTransparency, 0, 100);
-        this.surface = surface;
-        this.text = text;
-        this.muted = muted;
+        this.atlasDay = daySurface != 0
+                ? new BarAppearance.Palette(daySurface, dayText, dayMuted)
+                : new BarAppearance.Palette(surface, text, muted);
+        this.atlasNight = nightSurface != 0
+                ? new BarAppearance.Palette(nightSurface, nightText, nightMuted)
+                : new BarAppearance.Palette(surface, text, muted);
+        this.atlasThemeMode = atlasThemeMode;
         this.bottomScalePct = clamp(bottomScalePct, 75, 150);
     }
 
-    boolean isLight(int mode, Context context, boolean windowLight) {
-        if (mode == THEME_ATLAS) return android.graphics.Color.luminance(surface) > 0.4f;
-        if (mode == THEME_SYSTEM) {
-            int uiMode = context.getResources().getConfiguration().uiMode;
-            return (uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
-                    != android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        }
-        return windowLight;
+    static boolean isSystemNight(Context context) {
+        if (context == null) return false;
+        int uiMode = context.getResources().getConfiguration().uiMode;
+        return (uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
     }
 
     static int background(int color, int transparency) {
@@ -348,7 +361,10 @@ final class BarConfig {
                 b.getInt(MEDIA_TEXT_PCT, DEFAULT_SCALE_PCT),
                 b.getInt(TOP_THEME), b.getInt(BOTTOM_THEME),
                 b.getInt(TOP_TRANSPARENCY, 60), b.getInt(BOTTOM_TRANSPARENCY, 60),
-                b.getInt("color_surface"), b.getInt("color_text_primary"), b.getInt("color_text_secondary")
+                b.getInt("color_surface"), b.getInt("color_text_primary"), b.getInt("color_text_secondary"),
+                b.getInt(COL_DAY_SURFACE), b.getInt(COL_DAY_TEXT), b.getInt(COL_DAY_MUTED),
+                b.getInt(COL_NIGHT_SURFACE), b.getInt(COL_NIGHT_TEXT), b.getInt(COL_NIGHT_MUTED),
+                b.getInt(COL_THEME_MODE, BarAppearance.THEME_MODE_AUTO)
         );
     }
 
@@ -423,7 +439,10 @@ final class BarConfig {
                         colInt(c, TOP_THEME, 0), colInt(c, BOTTOM_THEME, 0),
                         colInt(c, TOP_TRANSPARENCY, 60), colInt(c, BOTTOM_TRANSPARENCY, 60),
                         colInt(c, "color_surface", 0), colInt(c, "color_text_primary", 0),
-                        colInt(c, "color_text_secondary", 0)
+                        colInt(c, "color_text_secondary", 0),
+                        colInt(c, COL_DAY_SURFACE, 0), colInt(c, COL_DAY_TEXT, 0), colInt(c, COL_DAY_MUTED, 0),
+                        colInt(c, COL_NIGHT_SURFACE, 0), colInt(c, COL_NIGHT_TEXT, 0), colInt(c, COL_NIGHT_MUTED, 0),
+                        colInt(c, COL_THEME_MODE, BarAppearance.THEME_MODE_AUTO)
                 );
             }
         } catch (Throwable t) {

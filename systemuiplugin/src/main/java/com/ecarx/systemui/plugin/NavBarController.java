@@ -1,5 +1,6 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.BarAppearance;
 import com.mmwtl.bars.BarOrder;
 
 import android.content.BroadcastReceiver;
@@ -76,9 +77,14 @@ final class NavBarController {
         }
     }
 
+    private static final BarAppearance.Palette NEUTRAL_LIGHT =
+            new BarAppearance.Palette(0xFFEEF2F7, 0xFF1A1F28, 0xFF566070);
+    private static final BarAppearance.Palette NEUTRAL_DARK =
+            new BarAppearance.Palette(0xFF10141C, 0xFFF3F6FA, 0xFFB8C6D8);
+
     private static final int ITYPE_EXTRA_NAVIGATION_BAR = extraNavigationType();
     private boolean extraInsetAttached;
-    private final BarSampling sampling = new BarSampling(this::applyTheme);
+    private final BarSampling sampling = new BarSampling(this::applyCurrentTheme);
     private boolean preferTypeNavBar;
     private boolean preview;
     private int activeWindowType = 0;
@@ -379,14 +385,13 @@ final class NavBarController {
         boolean leftHvac = SystemActions.HVAC_PACKAGE.equals(lastWindowState.packageName)
                 && !SystemActions.HVAC_PACKAGE.equals(state.packageName);
         lastWindowState = state;
-        boolean light = state.isNavLightStyle(safeContext);
         if (leftHvac && navWindowRoot != null && (config.bottomTempLeft || config.bottomTempRight)) {
             hvacControl.refreshAsync();
         }
 
         if (navWindowRoot != null) {
             boolean shouldHide = !forceVisible && state.isNavBarHidden();
-            sampling.update(navWindowRoot, config.bottomTheme == BarConfig.THEME_BACKGROUND && !shouldHide);
+            sampling.update(navWindowRoot, config.bottomTransparency > 0 && !shouldHide);
             int targetVis = shouldHide ? View.GONE : View.VISIBLE;
             if (navWindowRoot.getVisibility() != targetVis) {
                 navWindowRoot.setVisibility(targetVis);
@@ -394,7 +399,7 @@ final class NavBarController {
                         + " (" + state.summary() + ")");
             }
         }
-        applyTheme(light);
+        applyCurrentTheme();
     }
 
     private View buildNavBarView(Context context, boolean bindLiveRefs) {
@@ -403,7 +408,7 @@ final class NavBarController {
             protected void onConfigurationChanged(Configuration newConfig) {
                 super.onConfigurationChanged(newConfig);
                 if (bindLiveRefs) {
-                    applyTheme(lastWindowState.isNavLightStyle(safeContext));
+                    applyCurrentTheme();
                 }
             }
         };
@@ -586,7 +591,7 @@ final class NavBarController {
 
             applyElementVisibility();
             refreshShortcutIcons();
-            applyTheme(lightStyle);
+            applyCurrentTheme();
             refreshVolumeDisplay();
             updateTemperatureViews(hvacControl.getDriverTemp(), hvacControl.getPassengerTemp());
         }
@@ -840,13 +845,29 @@ final class NavBarController {
         return divider;
     }
 
-    private void applyTheme(boolean light) {
-        light = config.isLight(config.bottomTheme, safeContext, sampling.resolve(light));
+    private boolean isOnHome() {
+        return lastWindowState.isHomeScreen()
+                || (lastWindowState.packageName.isEmpty() && config.onHomeHint);
+    }
+
+    private void applyCurrentTheme() {
+        boolean windowLight = lastWindowState.isNavLightStyle(safeContext);
+        BarAppearance.Resolved r = BarAppearance.resolve(
+                config.bottomTheme == BarConfig.THEME_ATLAS,
+                config.bottomTransparency,
+                isOnHome(),
+                sampling.hasSample(),
+                sampling.isLight(),
+                sampling.isEmpty(),
+                windowLight,
+                BarConfig.isSystemNight(safeContext),
+                config.atlasThemeMode,
+                NEUTRAL_LIGHT, NEUTRAL_DARK,
+                config.atlasDay, config.atlasNight);
+        boolean light = r.light;
         this.lightStyle = light;
-        boolean atlas = config.bottomTheme == BarConfig.THEME_ATLAS;
-        int bgColor = BarConfig.background(atlas ? config.surface : light ? 0xFFEEF2F7 : 0xFF10141C,
-                config.bottomTransparency);
-        int fgColor = atlas ? config.text : light ? 0xFF1A1F28 : 0xFFF3F6FA;
+        int bgColor = BarConfig.background(r.surface, r.transparency);
+        int fgColor = r.primary;
         int dividerColor = light ? 0x22000000 : 0x26FFFFFF;
         int rippleColor = light ? 0x22000000 : 0x2EFFFFFF;
 
@@ -941,7 +962,8 @@ final class NavBarController {
                 + "\nInsets: " + lastInsetsLog
                 + "\nWindow: " + lastWindowState.summary()
                 + "\nLight: " + lightStyle + " | HideNav: " + lastWindowState.isNavBarHidden()
-                + " | LockVis: " + forceVisible;
+                + " | LockVis: " + forceVisible
+                + "\nSampling: " + sampling.summary();
     }
 
     void logDiagnostics(String reason) {
