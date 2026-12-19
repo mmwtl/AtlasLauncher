@@ -17,10 +17,6 @@ import android.database.ContentObserver;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffColorFilter;
-import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.location.GnssStatus;
@@ -471,11 +467,10 @@ final class StatusBarView extends FrameLayout {
                     return true;
                 });
 
-        // Centered floating volume capsule overlay (covers media area without shifting side icons)
+        // Keep the player in the row so the controls do not move during the transition.
         volumeOverlay = new VolumePillLayout(context);
         volumeOverlay.setOrientation(LinearLayout.HORIZONTAL);
         volumeOverlay.setGravity(Gravity.CENTER_VERTICAL);
-        volumeOverlay.setPadding(dp(22), dp(8), dp(24), dp(8));
         volumeOverlay.setVisibility(View.GONE);
         volumeOverlay.setAlpha(0f);
         volumeOverlay.setContentDescription("Громкость мультимедиа");
@@ -497,7 +492,7 @@ final class StatusBarView extends FrameLayout {
         volumeOverlay.addView(overlayVolTextView, wrapParams());
 
         addView(volumeOverlay, new FrameLayout.LayoutParams(
-                dp(440), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         barRow.app = appChipView;
         barRow.media = mediaPill;
@@ -579,23 +574,16 @@ final class StatusBarView extends FrameLayout {
 
         volumeTextView.setMinWidth((int) Math.ceil(volumeTextView.getPaint().measureText("100%")));
 
-        int overlayPadV = dp(Math.max(4, Math.round(7 * heightScale)));
-        volumeOverlay.setPadding(dp(Math.max(16, Math.round(22 * scale))), overlayPadV,
-                dp(Math.max(18, Math.round(24 * scale))), overlayPadV);
-        resizeSquare(overlayVolIconView, Math.min(maxInnerPx - overlayPadV * 2, dp(Math.max(30, Math.round(40 * scale)))));
         overlayVolTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(19f, 22f * scale));
-        ViewGroup.LayoutParams ovLp = volumeOverlay.getLayoutParams();
-        int screenW = getResources().getDisplayMetrics().widthPixels;
-        int targetOvW = dp(Math.max(320, Math.round(440 * Math.min(1.15f, scale))));
-        if (screenW > 0) targetOvW = Math.min(targetOvW, Math.round(screenW * 0.42f));
-        if (ovLp != null && ovLp.width != targetOvW) {
-            ovLp.width = targetOvW;
-            volumeOverlay.setLayoutParams(ovLp);
-        }
+        overlayVolTextView.setMinWidth((int) Math.ceil(overlayVolTextView.getPaint().measureText("100%")));
+        overlayVolTextView.setGravity(Gravity.END);
+        resizeSquare(overlayVolIconView, Math.min(dp(heightDp) - 2 * (padV + pillPadV),
+                dp(Math.max(30, Math.round(40 * scale)))));
 
         mediaPill.setPadding(dp(Math.max(14, Math.round(18 * scale))), pillPadV,
                 dp(Math.max(10, Math.round(12 * scale))), pillPadV);
         mediaPillBg.setCornerRadius(dp(Math.max(16, Math.round(22 * scale))));
+        volumeOverlay.setPadding(mediaPill.getPaddingLeft(), pillPadV, mediaPill.getPaddingRight(), pillPadV);
         int available = dp(heightDp) - 2 * (padV + pillPadV);
         int iconDp = config.mediaCover ? 60 : 40;
         resizeSquare(mediaNoteView, Math.min(available, dp(Math.max(30, Math.round(iconDp * scale)))));
@@ -751,12 +739,7 @@ final class StatusBarView extends FrameLayout {
         volumeIcon.setIconColor(primary);
         volumeMuteIcon.setIconColor(primary);
 
-        volumeOverlay.setThemeColors(
-                light ? 0xF2DDE3EC : 0xF2151B26,
-                light ? 0xEB1A1F28 : 0xF5FFFFFF,
-                light ? 0xFFF5F8FC : 0xFF141923,
-                light ? 0x26000000 : 0x33FFFFFF
-        );
+        volumeOverlay.setThemeColors(pillFill, primary, surface);
         overlayVolTextView.setTextColor(primary);
         overlayVolIcon.setIconColor(primary);
         overlayVolMuteIcon.setIconColor(primary);
@@ -1120,7 +1103,9 @@ final class StatusBarView extends FrameLayout {
     }
 
     private void setVolumeAt(float x) {
-        float fraction = Math.max(0f, Math.min(1f, x / volumeOverlay.getWidth()));
+        float span = volumeOverlay.trackEnd() - volumeOverlay.trackStart();
+        if (span <= 0f) return;
+        float fraction = Math.max(0f, Math.min(1f, (x - volumeOverlay.trackStart()) / span));
         SystemActions.VolumeState state = SystemActions.readVolume(safeContext);
         int target = Math.round(fraction * state.max);
         if (!state.carScale) {
@@ -1172,7 +1157,7 @@ final class StatusBarView extends FrameLayout {
         }
         volumeBarExpanded = true;
         volumeOverlay.setVisibility(View.VISIBLE);
-        animateVolumeOverlay(1f, 150L, false);
+        animateVolumeOverlay(1f, 220L, false);
     }
 
     private void hideVolumeOverlay() {
@@ -1194,9 +1179,7 @@ final class StatusBarView extends FrameLayout {
         anim.addUpdateListener(a -> {
             float p = (float) a.getAnimatedValue();
             volumeOverlay.setAlpha(p);
-            float s = 0.94f + 0.06f * p;
-            volumeOverlay.setScaleX(s);
-            volumeOverlay.setScaleY(s);
+            volumeOverlay.updateTransition();
             mediaPill.setAlpha(1f - p);
         });
         anim.addListener(new AnimatorListenerAdapter() {
@@ -1223,15 +1206,48 @@ final class StatusBarView extends FrameLayout {
         anim.start();
     }
 
+    @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        if (volumeOverlay.getVisibility() == GONE) return;
+
+        // Use the measured slot even when Home reserves it with INVISIBLE.
+        boolean anchored = mediaPill.getVisibility() != GONE;
+        int center = anchored ? (mediaPill.getLeft() + mediaPill.getRight()) / 2 : getWidth() / 2;
+        int start = barRow.getPaddingLeft();
+        int end = getWidth() - barRow.getPaddingRight();
+        for (int i = 0; i < barRow.getChildCount(); i++) {
+            View item = barRow.getChildAt(i);
+            if (item == mediaPill || item.getVisibility() != VISIBLE) continue;
+            if (item.getRight() <= center) start = Math.max(start, item.getRight() + dp(4));
+            else end = Math.min(end, item.getLeft() - dp(4));
+        }
+        int min = dp(Math.round(230 * currentBarScale));
+        int preferred = Math.max(dp(Math.round(420 * currentBarScale)), anchored ? mediaPill.getWidth() : 0);
+        // A packed bar still needs a usable slider. Mask controls beneath it in this case.
+        volumeOverlay.maskControls = end - start < min;
+        if (volumeOverlay.maskControls) {
+            start = barRow.getPaddingLeft();
+            end = getWidth() - barRow.getPaddingRight();
+            preferred = min;
+        }
+        int w = Math.min(preferred, end - start);
+        int h = anchored ? mediaPill.getHeight() : volumeOverlay.getMeasuredHeight();
+        int x = Math.max(start, Math.min(center - w / 2, end - w));
+        int y = (getHeight() - h) / 2;
+        volumeOverlay.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+        volumeOverlay.layout(x, y, x + w, y + h);
+        volumeOverlay.updateTransition();
+    }
+
     private final class VolumePillLayout extends LinearLayout {
         private final GestureDetector gestures;
         private boolean dragging;
-        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint invertPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path clipPath = new Path();
-        private final RectF rect = new RectF();
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int pillColor;
+        private int foreground;
+        private int surfaceColor;
+        private boolean maskControls;
         private float fraction = 0f;
 
         VolumePillLayout(Context context) {
@@ -1259,14 +1275,6 @@ final class StatusBarView extends FrameLayout {
             });
             gestures.setOnDoubleTapListener(null);
             setWillNotDraw(false);
-            trackPaint.setStyle(Paint.Style.FILL);
-            trackPaint.setColor(0xF2151B26);
-            strokePaint.setStyle(Paint.Style.STROKE);
-            strokePaint.setStrokeWidth(Math.max(1f, context.getResources().getDisplayMetrics().density));
-            strokePaint.setColor(0x33FFFFFF);
-            fillPaint.setStyle(Paint.Style.FILL);
-            fillPaint.setColor(0xF5FFFFFF);
-            invertPaint.setColorFilter(new PorterDuffColorFilter(0xFF141923, PorterDuff.Mode.SRC_IN));
         }
 
         @Override
@@ -1290,12 +1298,26 @@ final class StatusBarView extends FrameLayout {
             return true;
         }
 
-        void setThemeColors(int trackColor, int fillColor, int invertedFgColor, int strokeColor) {
-            trackPaint.setColor(trackColor);
-            fillPaint.setColor(fillColor);
-            strokePaint.setColor(strokeColor);
-            invertPaint.setColorFilter(new PorterDuffColorFilter(invertedFgColor, PorterDuff.Mode.SRC_IN));
+        void setThemeColors(int pill, int primary, int surface) {
+            pillColor = pill;
+            foreground = primary;
+            surfaceColor = surface;
             invalidate();
+        }
+
+        void updateTransition() {
+            float remaining = mediaPill.getVisibility() == VISIBLE ? 1f - getAlpha() : 0f;
+            overlayVolIconView.setTranslationX((mediaPill.getLeft() - getLeft()) * remaining);
+            overlayVolTextView.setTranslationX((mediaPill.getRight() - getRight()) * remaining);
+            invalidate();
+        }
+
+        float trackStart() {
+            return overlayVolIconView.getRight() + overlayVolIconView.getTranslationX() + dp(12);
+        }
+
+        float trackEnd() {
+            return overlayVolTextView.getX() - dp(12);
         }
 
         void setFraction(float newFraction) {
@@ -1308,47 +1330,23 @@ final class StatusBarView extends FrameLayout {
 
         @Override
         protected void onDraw(Canvas canvas) {
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float r = h / 2f;
-            rect.set(0f, 0f, w, h);
-            canvas.drawRoundRect(rect, r, r, trackPaint);
+            float left = overlayVolIconView.getTranslationX();
+            float right = getWidth() + overlayVolTextView.getTranslationX();
+            float radius = mediaPillBg.getCornerRadius();
+            paint.setColor(maskControls ? surfaceColor : pillColor);
+            canvas.drawRoundRect(left, 0, right, getHeight(), radius, radius, paint);
 
-            if (fraction > 0f) {
-                float fillW = w * fraction;
-                clipPath.reset();
-                clipPath.addRoundRect(rect, r, r, Path.Direction.CW);
-                canvas.save();
-                canvas.clipPath(clipPath);
-                canvas.drawRect(0f, 0f, fillW, h, fillPaint);
-                canvas.restore();
-            }
-            float inset = strokePaint.getStrokeWidth() * 0.5f;
-            rect.set(inset, inset, w - inset, h - inset);
-            canvas.drawRoundRect(rect, r, r, strokePaint);
-        }
-
-        @Override
-        protected void dispatchDraw(Canvas canvas) {
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0 || fraction <= 0f) {
-                super.dispatchDraw(canvas);
-                return;
-            }
-            float fillW = w * fraction;
-            if (fillW < w) {
-                canvas.save();
-                canvas.clipRect(fillW, 0f, w, h);
-                super.dispatchDraw(canvas);
-                canvas.restore();
-            }
-            if (fillW > 0f) {
-                int saved = canvas.saveLayer(0f, 0f, fillW, h, invertPaint);
-                super.dispatchDraw(canvas);
-                canvas.restoreToCount(saved);
-            }
+            float start = trackStart();
+            float end = trackEnd();
+            if (end <= start) return;
+            float y = getHeight() / 2f;
+            float r = dp(4);
+            paint.setColor((foreground & 0xFFFFFF) | 0x40000000);
+            canvas.drawRoundRect(start, y - r, end, y + r, r, r, paint);
+            paint.setColor(foreground);
+            float x = start + fraction * (end - start);
+            canvas.drawRoundRect(start, y - r, x, y + r, r, r, paint);
+            canvas.drawCircle(x, y, dp(7), paint);
         }
     }
 
