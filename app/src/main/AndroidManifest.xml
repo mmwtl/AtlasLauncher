@@ -114,6 +114,13 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/stock_home_redirect" />
         </service>
+        <receiver
+            android:name=".BarsUpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- Open to any app on purpose: automation apps hide and show the climate panel on HOME.
              targetSdk 26+ skips implicit broadcasts, so senders set the package. -->
         <receiver

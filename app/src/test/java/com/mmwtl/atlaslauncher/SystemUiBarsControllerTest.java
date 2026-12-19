@@ -47,6 +47,16 @@ public class SystemUiBarsControllerTest {
     }
 
     @Test
+    public void updateOnlyRefreshesAnActiveAtlasPlugin() {
+        String active = "521 26 254:16 /local/tmp/atlas_systemui_plugin.apk "
+                + SystemUiBarsController.TARGET_APK_PATH + " rw - ext4 /dev/block/userdata rw";
+        assertTrue(SystemUiBarsController.hasAtlasBars("other mount\n" + active));
+        assertFalse(SystemUiBarsController.hasAtlasBars(active.replace("atlas_", "other_")));
+        assertFalse(SystemUiBarsController.hasAtlasBars(active.replace(".apk rw", ".apk.bak rw")));
+        assertFalse(SystemUiBarsController.hasAtlasBars(""));
+    }
+
+    @Test
     public void enableScriptStagesBindsAndRestartsSystemUiSafely() {
         String script = SystemUiBarsController.buildEnableScript("/data/user/0/com.geely.atlaslauncher/no_backup/atlas_systemui_plugin.apk");
         assertTrue(script.contains("'/data/user/0/com.geely.atlaslauncher/no_backup/atlas_systemui_plugin.apk'"));

@@ -281,25 +281,13 @@ final class SystemUiBarsController {
             adb.ensureRoot(endpoint.host, endpoint.port, 8_000);
             enableOn(endpoint);
 
-            // Verify com.android.systemui starts and stays alive on a stable PID; otherwise roll back.
-            sleepQuietly(HEALTH_CHECK_FIRST_WAIT_MS);
-            String pid1 = readSystemUiPid(endpoint);
-            sleepQuietly(HEALTH_CHECK_STABILITY_WAIT_MS);
-            String pid2 = readSystemUiPid(endpoint);
-            if (isSystemUiPidStable(pid1, pid2)) {
+            if (systemUiStarted(endpoint)) {
                 prefs.edit()
                         .putInt(SystemUiBarsConfig.AUTO_STRIKES, 0)
                         .remove(SystemUiBarsConfig.AUTO_DISABLED_REASON)
                         .commit();
-                Log.i(TAG, "Auto-enable verified stable com.android.systemui pid=" + pid2.trim());
             } else {
-                Log.e(TAG, "Auto-enable health check failed (pid1='" + pid1.trim()
-                        + "', pid2='" + pid2.trim() + "') -> rolling back to stock bars");
-                try {
-                    disableOn(endpoint);
-                } catch (IOException rollbackErr) {
-                    Log.e(TAG, "Auto-enable rollback failed", rollbackErr);
-                }
+                rollbackUnstableBars(endpoint);
                 if (nextStrikes >= MAX_AUTO_STRIKES) {
                     tripAutoEnableBreaker(prefs, "SystemUI не запустился стабильно (" + MAX_AUTO_STRIKES + " попытки)");
                 } else {
@@ -315,6 +303,60 @@ final class SystemUiBarsController {
             publish(State.ERROR, shortError(error));
         } finally {
             busy = false;
+        }
+    }
+
+    void refreshAfterUpdate(Runnable finished) {
+        worker.execute(() -> {
+            try {
+                Endpoint endpoint = findReachableEndpoint();
+                String mounts = adb.exec(endpoint.host, endpoint.port, "cat /proc/1/mountinfo", 3_000);
+                if (!hasAtlasBars(mounts) || busy) return;
+                busy = true;
+                try {
+                    publish(State.BUSY, "Обновление баров…");
+                    adb.ensureRoot(endpoint.host, endpoint.port, 8_000);
+                    enableOn(endpoint);
+                    if (!systemUiStarted(endpoint)) rollbackUnstableBars(endpoint);
+                } finally {
+                    busy = false;
+                }
+            } catch (IOException error) {
+                Log.w(TAG, "Bars update failed", error);
+                publish(State.ERROR, shortError(error));
+            } finally {
+                finished.run();
+            }
+        });
+    }
+
+    static boolean hasAtlasBars(String mountInfo) {
+        // mountinfo fields 4 and 5 are the filesystem root and the mount point.
+        for (String line : mountInfo.split("\n")) {
+            String[] fields = line.split(" ", 6);
+            if (fields.length == 6 && TARGET_APK_PATH.equals(fields[4])
+                    && fields[3].startsWith("/local/tmp/atlas_") && fields[3].endsWith(".apk")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean systemUiStarted(Endpoint endpoint) {
+        sleepQuietly(HEALTH_CHECK_FIRST_WAIT_MS);
+        String first = readSystemUiPid(endpoint);
+        sleepQuietly(HEALTH_CHECK_STABILITY_WAIT_MS);
+        String second = readSystemUiPid(endpoint);
+        Log.i(TAG, "SystemUI health check: " + first.trim() + " -> " + second.trim());
+        return isSystemUiPidStable(first, second);
+    }
+
+    private void rollbackUnstableBars(Endpoint endpoint) {
+        Log.e(TAG, "SystemUI unstable, restoring stock bars");
+        try {
+            disableOn(endpoint);
+        } catch (IOException error) {
+            Log.e(TAG, "Bars rollback failed", error);
         }
     }
 
@@ -665,7 +707,8 @@ final class SystemUiBarsController {
                 + "OAT=" + shellQuote(EMPTY_OAT_DIR) + "; "
                 + "TAPK=" + shellQuote(TARGET_APK_PATH) + "; "
                 + "TOAT=" + shellQuote(TARGET_OAT_DIR) + "; "
-                + "cp \"$SRC\" \"$DST\"; "
+                // Never truncate the APK still mapped by the running SystemUI process.
+                + "cp \"$SRC\" \"$DST.new\"; mv -f \"$DST.new\" \"$DST\"; "
                 + "chmod 644 \"$DST\"; "
                 + "chown 0:0 \"$DST\" 2>/dev/null || chown root:root \"$DST\" 2>/dev/null || true; "
                 + "mkdir -p \"$OAT\"; "
