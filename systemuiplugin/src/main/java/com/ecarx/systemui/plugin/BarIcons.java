@@ -841,7 +841,7 @@ final class BarIcons {
 
                 case CARPLAY:
                     // Stock-style rounded CarPlay badge: green when active, muted gray when idle
-                    fillPaint.setColor(enabled ? 0xFF22C55E : 0xFF8C94A0);
+                    fillPaint.setColor(accentBadge ? badgeColor : enabled ? 0xFF22C55E : 0xFF8C94A0);
                     rect.set(2.0f * u, 2.0f * u, 22.0f * u, 22.0f * u);
                     canvas.drawRoundRect(rect, 5.2f * u, 5.2f * u, fillPaint);
                     strokePaint.setColor(Color.WHITE);
@@ -859,11 +859,11 @@ final class BarIcons {
 
                 case ANDROID_AUTO:
                     // Stock-style rounded Android Auto badge: sky-blue when active, muted gray when idle
-                    fillPaint.setColor(enabled ? 0xFF7DD3FC : 0xFF949CA8);
+                    fillPaint.setColor(accentBadge ? badgeColor : enabled ? 0xFF7DD3FC : 0xFF949CA8);
                     rect.set(2.0f * u, 2.0f * u, 22.0f * u, 22.0f * u);
                     canvas.drawRoundRect(rect, 5.2f * u, 5.2f * u, fillPaint);
                     // Outer arrow chevron
-                    fillPaint.setColor(enabled ? 0xFF0284C7 : 0xFF646C78);
+                    fillPaint.setColor(accentBadge ? 0xFF526D7A : enabled ? 0xFF0284C7 : 0xFF646C78);
                     path.reset();
                     path.moveTo(12.0f * u, 5.2f * u);
                     path.lineTo(18.6f * u, 17.6f * u);

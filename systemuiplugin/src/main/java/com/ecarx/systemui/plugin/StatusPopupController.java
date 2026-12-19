@@ -520,7 +520,7 @@ final class StatusPopupController {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(18), dp(16), dp(18), dp(16));
-        row.setBackground(makeTileBackground(item.connected, selectedTileBgColor(), selectedTileStrokeColor()));
+        row.setBackground(makeTileBackground(item.connected));
 
         BarIcons.IconDrawable icon = BarIcons.of(BarIcons.Kind.WIFI,
                 item.connected ? connectedColor() : primaryTextColor());
@@ -727,7 +727,7 @@ final class StatusPopupController {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(18), dp(16), dp(18), dp(16));
-        row.setBackground(makeTileBackground(rowConnected, selectedTileBgColor(), selectedTileStrokeColor()));
+        row.setBackground(makeTileBackground(rowConnected));
 
         BarIcons.IconDrawable icon = BarIcons.of(BarIcons.Kind.BLUETOOTH,
                 rowConnected ? connectedColor() : primaryTextColor());
@@ -788,9 +788,7 @@ final class StatusPopupController {
             if (showAa) {
                 View aaBtn = makeBadgeIconButton(BarIcons.Kind.ANDROID_AUTO, aaActive && item.connected,
                         v -> {
-                            boolean wasActive = projectionController.isAndroidAutoActive();
-                            projectionController.handleAndroidAutoTap(item);
-                            if (wasActive) dismiss();
+                            if (projectionController.handleAndroidAutoTap(item)) dismiss();
                             else scheduleRefresh();
                         },
                         v -> {
@@ -855,9 +853,7 @@ final class StatusPopupController {
                 : "Не установлен";
         View aaTile = makeProjectionTile(BarIcons.Kind.ANDROID_AUTO, "Android Auto", aaSub, aaActive,
                 () -> {
-                    boolean wasActive = projectionController.isAndroidAutoActive();
-                    projectionController.handleAndroidAutoTap(findPreferredBtDevice());
-                    if (wasActive) dismiss();
+                    if (projectionController.handleAndroidAutoTap(findPreferredBtDevice())) dismiss();
                     else scheduleRefresh();
                 },
                 () -> {
@@ -874,19 +870,15 @@ final class StatusPopupController {
 
     private View makeProjectionTile(BarIcons.Kind kind, String title, String subtitle, boolean active,
                                     Runnable onTap, Runnable onLongTap) {
-        boolean isAa = kind == BarIcons.Kind.ANDROID_AUTO;
-        int accent = isAa ? aaActiveColor() : connectedColor();
-        int activeBg = isAa ? aaActiveBgColor() : selectedTileBgColor();
-        int activeStroke = isAa ? aaActiveStrokeColor() : selectedTileStrokeColor();
 
         LinearLayout tile = new LinearLayout(safeContext);
         tile.setOrientation(LinearLayout.HORIZONTAL);
         tile.setGravity(Gravity.CENTER_VERTICAL);
         tile.setPadding(dp(16), dp(18), dp(16), dp(18));
-        tile.setBackground(makeTileBackground(active, activeBg, activeStroke));
+        tile.setBackground(makeTileBackground(active));
 
         BarIcons.IconDrawable badge = BarIcons.of(kind, Color.WHITE);
-        badge.setSignalState(active, active ? 1 : 0, false, 0);
+        badge.setSignalState(active, active ? 1 : 0, active, connectedColor());
         ImageView img = new ImageView(safeContext);
         img.setImageDrawable(badge);
         tile.addView(img, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -905,7 +897,7 @@ final class StatusPopupController {
         subView.setText(subtitle);
         subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         subView.setTypeface(Typeface.create("sans-serif-medium", active ? Typeface.BOLD : Typeface.NORMAL));
-        subView.setTextColor(active ? accent : mutedTextColor());
+        subView.setTextColor(active ? connectedColor() : mutedTextColor());
         subView.setSingleLine(true);
         subView.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(subView);
@@ -925,7 +917,7 @@ final class StatusPopupController {
     private View makeBadgeIconButton(BarIcons.Kind kind, boolean active,
                                      View.OnClickListener onClick, View.OnLongClickListener onLongClick) {
         BarIcons.IconDrawable drawable = BarIcons.of(kind, Color.WHITE);
-        drawable.setSignalState(active, active ? 1 : 0, false, 0);
+        drawable.setSignalState(active, active ? 1 : 0, active, connectedColor());
         ImageView img = new ImageView(safeContext);
         img.setImageDrawable(drawable);
         img.setPadding(dp(2), dp(2), dp(2), dp(2));
@@ -1155,12 +1147,12 @@ final class StatusPopupController {
         return pillFill;
     }
 
-    private GradientDrawable makeTileBackground(boolean highlighted, int activeBg, int activeStroke) {
+    private GradientDrawable makeTileBackground(boolean highlighted) {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(18));
-        bg.setColor(highlighted ? activeBg : tileBgColor());
+        bg.setColor(highlighted ? BarIcons.withAlpha(connectedColor(), 38) : tileBgColor());
         if (highlighted) {
-            bg.setStroke(dp(2), activeStroke);
+            bg.setStroke(dp(1), BarIcons.withAlpha(connectedColor(), 125));
         }
         return bg;
     }
@@ -1189,31 +1181,11 @@ final class StatusPopupController {
     }
 
     private int connectedColor() {
-        return lightStyle ? 0xFF15803D : 0xFF4ADE80;
-    }
-
-    private int selectedTileBgColor() {
-        return lightStyle ? 0x1F15803D : 0x264ADE80;
-    }
-
-    private int selectedTileStrokeColor() {
-        return lightStyle ? 0x8815803D : 0x994ADE80;
+        return lightStyle ? 0xFF395E70 : 0xFFA9C5D2;
     }
 
     private int connectedBadgeBgColor() {
-        return lightStyle ? 0x2415803D : 0x2E4ADE80;
-    }
-
-    private int aaActiveColor() {
-        return lightStyle ? 0xFF0369A1 : 0xFF38BDF8;
-    }
-
-    private int aaActiveBgColor() {
-        return lightStyle ? 0x1F0284C7 : 0x2638BDF8;
-    }
-
-    private int aaActiveStrokeColor() {
-        return lightStyle ? 0x880284C7 : 0x9938BDF8;
+        return BarIcons.withAlpha(connectedColor(), 28);
     }
 
     int progressColor() {

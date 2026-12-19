@@ -391,12 +391,12 @@ final class ProjectionController {
 
     // ---- OpenHeadUnit (Android Auto) actions ----
 
-    void handleAndroidAutoTap(ConnectivityHelper.BtDeviceItem deviceItem) {
+    boolean handleAndroidAutoTap(ConnectivityHelper.BtDeviceItem deviceItem) {
         if (androidAutoActive) {
             openAndroidAutoUi();
-            return;
+            return true;
         }
-        connectAndroidAuto(deviceItem);
+        return connectAndroidAuto(deviceItem);
     }
 
     void openAndroidAutoUi() {
@@ -419,23 +419,26 @@ final class ProjectionController {
         }
     }
 
-    void connectAndroidAuto(ConnectivityHelper.BtDeviceItem deviceItem) {
+    private boolean connectAndroidAuto(ConnectivityHelper.BtDeviceItem deviceItem) {
         String pkg = findOpenHeadUnitPackage();
         if (pkg == null) {
             SystemActions.toast(context, "OpenHeadUnit не установлен");
-            return;
+            return false;
         }
         if (deviceItem != null && deviceItem.device != null && !deviceItem.connected) {
             ConnectivityHelper.toggleBluetoothDevice(context, deviceItem.device, true);
         }
+        // Sending an automation broadcast does not guarantee that OHU opens its UI.
+        boolean opened = launchPackage(pkg);
         boolean startedWireless = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_START_WIRELESS, deviceItem);
         boolean checkedUsb = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_CONNECT, deviceItem);
         if (startedWireless || checkedUsb) {
             SystemActions.toast(context, "Подключение Android Auto…");
             handler.postDelayed(this::refreshStates, 1800L);
-        } else if (!launchPackage(pkg)) {
+        } else if (!opened) {
             SystemActions.toast(context, "Не удалось запустить OpenHeadUnit");
         }
+        return opened;
     }
 
     void disconnectAndroidAuto() {
