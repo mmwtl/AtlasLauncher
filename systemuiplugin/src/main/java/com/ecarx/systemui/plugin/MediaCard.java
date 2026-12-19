@@ -3,6 +3,7 @@ package com.ecarx.systemui.plugin;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
@@ -15,6 +16,8 @@ import android.widget.LinearLayout.LayoutParams;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 
 import static android.view.View.GONE;
@@ -36,7 +39,10 @@ final class MediaCard {
     private final ImageView play;
     private final SeekBar progress;
     private final LinearLayout times;
+    private final LinearLayout controls;
+    private final LinearLayout customActionsRow;
     private MediaSessionTracker.Snapshot state;
+    private List<MediaSessionTracker.CustomAction> renderedCustomActions;
     private boolean dragging;
     private final MediaCover artwork;
     private final Runnable tick = this::refreshPosition;
@@ -116,13 +122,20 @@ final class MediaCard {
         row.addView(details, new LayoutParams(0, -2, 1));
         parent.addView(row);
 
-        LinearLayout controls = new LinearLayout(context);
+        controls = new LinearLayout(context);
         controls.setGravity(Gravity.CENTER);
         controls.setPadding(0, dp(28), 0, dp(28));
         control(controls, BarIcons.Kind.MEDIA_PREV, "Предыдущий трек", tracker::previous, false);
         play = control(controls, BarIcons.Kind.MEDIA_PLAY, "Воспроизвести", tracker::playPause, true);
         control(controls, BarIcons.Kind.MEDIA_NEXT, "Следующий трек", tracker::next, false);
         parent.addView(controls);
+
+        customActionsRow = new LinearLayout(context);
+        customActionsRow.setGravity(Gravity.CENTER);
+        customActionsRow.setPadding(0, 0, 0, dp(24));
+        customActionsRow.setVisibility(GONE);
+        parent.addView(customActionsRow);
+
         TextView button = label(23, ink);
         button.setText("Открыть плеер");
         button.setGravity(Gravity.CENTER);
@@ -147,7 +160,38 @@ final class MediaCard {
         artwork.update(next);
         progress.setEnabled(next.canSeek);
         if (progress.getThumb() != null) progress.getThumb().setAlpha(next.canSeek ? 255 : 0);
+        updateCustomActions(next.customActions);
         refreshPosition();
+    }
+
+    private void updateCustomActions(List<MediaSessionTracker.CustomAction> nextActions) {
+        List<MediaSessionTracker.CustomAction> actions = nextActions == null
+                ? Collections.emptyList() : nextActions;
+        if (actions.equals(renderedCustomActions)) return;
+        renderedCustomActions = actions;
+        customActionsRow.removeAllViews();
+        int size = dp(72);
+        int padding = dp(18);
+        int gap = dp(20);
+        for (MediaSessionTracker.CustomAction action : actions) {
+            Drawable icon = CustomActionIcons.load(context, action);
+            if (icon == null) continue;
+            ImageView button = new ImageView(context);
+            button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            button.setPadding(padding, padding, padding, padding);
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(ink),
+                    background(tile, 36), null));
+            button.setImageTintList(ColorStateList.valueOf(ink));
+            button.setImageDrawable(icon);
+            button.setContentDescription(action.label());
+            button.setOnClickListener(v -> tracker.customAction(action));
+            LayoutParams lp = new LayoutParams(size, size);
+            if (customActionsRow.getChildCount() > 0) lp.leftMargin = gap;
+            customActionsRow.addView(button, lp);
+        }
+        boolean hasButtons = customActionsRow.getChildCount() > 0;
+        customActionsRow.setVisibility(hasButtons ? VISIBLE : GONE);
+        controls.setPadding(0, dp(28), 0, dp(hasButtons ? 20 : 28));
     }
 
     private void refreshPosition() {

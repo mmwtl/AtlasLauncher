@@ -22,8 +22,13 @@ import android.text.TextUtils;
 import android.util.Log;
 import android.view.KeyEvent;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Tracks the active media session for the custom top status bar using a two-tier strategy:
@@ -41,6 +46,8 @@ final class MediaSessionTracker {
     static final String ACTION_MEDIA_STATE_CHANGED = MEDIA_WIDGET_PACKAGE + ".action.MEDIA_STATE_CHANGED";
     static final String ACTION_MEDIA_COMMAND = MEDIA_WIDGET_PACKAGE + ".action.MEDIA_COMMAND";
     static final String EXTRA_COMMAND = "command";
+    static final String EXTRA_CUSTOM_ACTION = "custom_action";
+    static final String EXTRA_PACKAGE_NAME = "package_name";
     static final String AUTHORITY = MEDIA_WIDGET_PACKAGE + ".media";
     static final Uri STATE_URI = Uri.parse("content://" + AUTHORITY + "/state");
     static final String METHOD_GET_MEDIA_STATE = "getMediaState";
@@ -53,6 +60,43 @@ final class MediaSessionTracker {
     static final String KEY_SOURCE = "source";
     static final String KEY_PACKAGE_NAME = "package_name";
     static final String KEY_UPDATED_AT = "updated_at";
+    static final String KEY_CUSTOM_ACTIONS = "custom_actions";
+
+    private static final int MAX_CUSTOM_ACTIONS = 8;
+
+    static final class CustomAction {
+        final String action;
+        final String name;
+        final int iconResId;
+        final String packageName;
+
+        CustomAction(String action, String name, int iconResId, String packageName) {
+            this.action = action == null ? "" : action;
+            this.name = name == null ? "" : name.trim();
+            this.iconResId = iconResId;
+            this.packageName = packageName == null ? "" : packageName.trim();
+        }
+
+        String label() {
+            return name.isEmpty() ? action : name;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof CustomAction)) return false;
+            CustomAction other = (CustomAction) o;
+            return iconResId == other.iconResId
+                    && action.equals(other.action)
+                    && name.equals(other.name)
+                    && packageName.equals(other.packageName);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(action, name, iconResId, packageName);
+        }
+    }
 
     static final class Snapshot {
         static final Snapshot EMPTY = new Snapshot(false, false, "", "", "", "", false, 0L);
@@ -72,6 +116,7 @@ final class MediaSessionTracker {
         boolean canSeek;
         String artworkUri;
         Bitmap artwork;
+        List<CustomAction> customActions = Collections.emptyList();
 
         long positionNow() {
             if (position < 0 || duration <= 0) return -1;
@@ -341,6 +386,23 @@ final class MediaSessionTracker {
         }
     }
 
+    void customAction(CustomAction action) {
+        if (action == null || action.action.isEmpty() || !currentSnapshot.fromWidget) return;
+        if (safeContext == null) return;
+        try {
+            Intent intent = new Intent(ACTION_MEDIA_COMMAND)
+                    .setPackage(MEDIA_WIDGET_PACKAGE)
+                    .putExtra(EXTRA_COMMAND, "CUSTOM_ACTION")
+                    .putExtra(EXTRA_CUSTOM_ACTION, action.action);
+            if (!action.packageName.isEmpty()) {
+                intent.putExtra(EXTRA_PACKAGE_NAME, action.packageName);
+            }
+            safeContext.sendBroadcast(intent);
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "sendWidgetCustomAction failed: " + action.action, t);
+        }
+    }
+
     private void sendWidgetCommand(String command) {
         sendWidgetCommand(command, -1);
     }
@@ -384,6 +446,7 @@ final class MediaSessionTracker {
                 snapshot.positionElapsed = colLong(c, "position_elapsed_ms");
                 snapshot.canSeek = colBool(c, "can_seek");
                 snapshot.artworkUri = colStr(c, "artwork_uri");
+                snapshot.customActions = parseCustomActions(colStr(c, KEY_CUSTOM_ACTIONS));
                 return snapshot;
             }
         } catch (Throwable ignored) {
@@ -408,7 +471,30 @@ final class MediaSessionTracker {
         snapshot.positionElapsed = b.getLong("position_elapsed_ms", 0);
         snapshot.canSeek = b.getBoolean("can_seek", false);
         snapshot.artworkUri = b.getString("artwork_uri");
+        snapshot.customActions = parseCustomActions(b.getString(KEY_CUSTOM_ACTIONS));
         return snapshot;
+    }
+
+    static List<CustomAction> parseCustomActions(String json) {
+        if (json == null || json.trim().isEmpty()) return Collections.emptyList();
+        try {
+            JSONArray array = new JSONArray(json);
+            if (array.length() == 0) return Collections.emptyList();
+            List<CustomAction> result = new ArrayList<>(Math.min(array.length(), MAX_CUSTOM_ACTIONS));
+            for (int i = 0; i < array.length() && result.size() < MAX_CUSTOM_ACTIONS; i++) {
+                JSONObject item = array.optJSONObject(i);
+                if (item == null) continue;
+                String action = item.optString("action", "");
+                String name = item.optString("name", "");
+                int iconResId = item.optInt("icon_res_id", 0);
+                String packageName = item.optString("package_name", "");
+                if (action.trim().isEmpty() || iconResId == 0 || packageName.trim().isEmpty()) continue;
+                result.add(new CustomAction(action, name, iconResId, packageName));
+            }
+            return result.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(result);
+        } catch (Throwable ignored) {
+            return Collections.emptyList();
+        }
     }
 
     private void pollSystemSessions() {
