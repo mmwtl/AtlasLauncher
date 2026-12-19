@@ -636,11 +636,19 @@ final class StatusBarView extends FrameLayout {
     private void applyElementOrder() {
         if (topElements.isEmpty()) return;
         barRow.removeAllViews();
+        barRow.percent = config.topWidths;
         for (String id : config.topOrder) {
             if (BarOrder.CENTER.equals(id)) {
                 barRow.centerStart = barRow.getChildCount();
             } else if (BarOrder.RIGHT.equals(id)) {
                 barRow.rightStart = barRow.getChildCount();
+            } else if (id.startsWith(BarOrder.DIVIDER)) {
+                View line = new View(getContext());
+                line.setTag(BarOrder.DIVIDER);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, dp(1)),
+                        dp(config.topHeightDp / 2));
+                lp.leftMargin = lp.rightMargin = dp(6);
+                barRow.addView(line, lp);
             } else {
                 View view = topElements.get(id);
                 int gap = dp(topGapDp(id)) / 2;
@@ -700,6 +708,10 @@ final class StatusBarView extends FrameLayout {
         int pillFill = light ? 0x1A000000 : 0x24FFFFFF;
         int surface = atlas ? config.surface : light ? 0xFFEEF2F7 : 0xFF0B0F17;
         setBackgroundColor(BarConfig.background(surface, config.topTransparency));
+        for (int i = 0; i < barRow.getChildCount(); i++) {
+            View child = barRow.getChildAt(i);
+            if (BarOrder.DIVIDER.equals(child.getTag())) child.setBackgroundColor((primary & 0xFFFFFF) | 0x60000000);
+        }
         clockView.setTextColor(primary);
         dateView.setTextColor(muted);
         appChipView.setTextColor(primary);

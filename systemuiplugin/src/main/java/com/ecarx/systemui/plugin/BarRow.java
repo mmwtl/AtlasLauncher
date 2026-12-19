@@ -6,6 +6,8 @@ import android.widget.LinearLayout;
 
 /** Keep edge groups anchored and center the middle group within the available gap. */
 final class BarRow extends LinearLayout {
+    int[] percent;
+    private final int[] slots = new int[3];
     int centerStart;
     int rightStart;
     View app;
@@ -25,13 +27,13 @@ final class BarRow extends LinearLayout {
         int width = MeasureSpec.getSize(widthSpec);
         if (app == null) {
             super.onMeasure(widthSpec, heightSpec);
-            balanceNavigation();
+            if (percent == null) balanceNavigation();
         } else {
             // Measure labels before constraining the row so long titles cannot starve the last icons.
             super.onMeasure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), heightSpec);
             measureZones();
             int overflow = getMeasuredWidth() - width;
-            if (zone(indexOfChild(media)) == 1) {
+            if (percent == null && zone(indexOfChild(media)) == 1) {
                 int side = Math.max(getPaddingLeft() + widths[0], getPaddingRight() + widths[2]);
                 int excess = 2 * side + widths[1] - width;
                 if (excess > 0) overflow -= excess - shorten(media, excess, 180);
@@ -53,7 +55,46 @@ final class BarRow extends LinearLayout {
                 }
             }
         }
+        if (percent != null) measureSlots(width - getPaddingLeft() - getPaddingRight());
         setMeasuredDimension(width, getMeasuredHeight());
+    }
+
+    private void measureSlots(int available) {
+        slots[0] = Math.round(available * percent[0] / 100f);
+        slots[2] = Math.round(available * percent[2] / 100f);
+        slots[1] = available - slots[0] - slots[2];
+        measureZones();
+        if (app != null) {
+            for (View text : new View[]{media, app}) {
+                int z = zone(indexOfChild(text));
+                int excess = widths[z] - slots[z];
+                if (excess > 0) widths[z] -= excess - shorten(text, excess, text == app ? 64 : 96);
+            }
+        } else {
+            // Reserve room for fixed dividers and keep densely packed buttons usable.
+            int unit = Math.round(72 * getResources().getDisplayMetrics().density);
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (child.getVisibility() == GONE) continue;
+                LayoutParams lp = (LayoutParams) child.getLayoutParams();
+                if (lp.weight > 0) widths[zone(i)] -= Math.max(0,
+                        child.getMeasuredWidth() - Math.round(unit * lp.weight));
+            }
+        }
+        // Borrow only unused space when a requested zone is narrower than its contents.
+        for (int z = 0; z < 3; z++) {
+            for (int j = 0; j < 3 && slots[z] < widths[z]; j++) {
+                int take = Math.min(widths[z] - slots[z], Math.max(0, slots[j] - widths[j]));
+                slots[j] -= take;
+                slots[z] += take;
+            }
+        }
+        if (app == null) {
+            measureZones();
+            resizeSide(0, centerStart, slots[0] - widths[0]);
+            resizeSide(centerStart, rightStart, slots[1] - widths[1]);
+            resizeSide(rightStart, getChildCount(), slots[2] - widths[2]);
+        }
     }
 
     private void balanceNavigation() {
@@ -124,6 +165,7 @@ final class BarRow extends LinearLayout {
         int end = getWidth() - getPaddingRight() - widths[2];
         int center = Math.max(getPaddingLeft() + widths[0],
                 Math.min((getWidth() - widths[1]) / 2, end - widths[1]));
+        if (percent != null) center = getPaddingLeft() + slots[0] + (slots[1] - widths[1]) / 2;
         int x = getPaddingLeft();
         for (int i = 0; i < getChildCount(); i++) {
             if (i == centerStart) x = center;

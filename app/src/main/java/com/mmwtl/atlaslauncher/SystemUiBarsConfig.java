@@ -171,6 +171,7 @@ final class SystemUiBarsConfig {
             BOTTOM_SHORTCUT_CUSTOM_ICON,
             BOTTOM_SHORTCUT_CUSTOM2_ICON,
             BOTTOM_SHORTCUT_CUSTOM3_ICON,
+            BarOrder.TOP_WIDTHS, BarOrder.BOTTOM_WIDTHS,
             TOP_ORDER,
             BOTTOM_ORDER
     };

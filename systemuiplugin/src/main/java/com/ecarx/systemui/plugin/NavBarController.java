@@ -716,6 +716,7 @@ final class NavBarController {
     private void applyElementVisibility() {
         if (navRowView == null || bottomElements.isEmpty()) return;
         navRowView.removeAllViews();
+        navRowView.percent = config.bottomWidths;
         verticalDividers.clear();
         int dividerColor = lightStyle ? 0x22000000 : 0x26FFFFFF;
 
@@ -724,6 +725,11 @@ final class NavBarController {
             if (BarOrder.CENTER.equals(id) || BarOrder.RIGHT.equals(id)) {
                 if (BarOrder.CENTER.equals(id)) navRowView.centerStart = navRowView.getChildCount();
                 else navRowView.rightStart = navRowView.getChildCount();
+                prevVisibleGroup = null;
+                continue;
+            }
+            if (id.startsWith(BarOrder.DIVIDER)) {
+                addDivider(safeContext, navRowView, true).setBackgroundColor(dividerColor);
                 prevVisibleGroup = null;
                 continue;
             }

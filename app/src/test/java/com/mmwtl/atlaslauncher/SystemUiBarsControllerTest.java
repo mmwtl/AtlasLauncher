@@ -193,6 +193,36 @@ public class SystemUiBarsControllerTest {
     }
 
     @Test
+    public void keepsManualDividersUniqueAndInOrder() {
+        String[] defaults = SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER;
+        java.util.List<String> order = BarOrder.parse("back,@divider0,home,@center,@divider1,climate,"
+                + "@divider0,@divider999,@right,volume", defaults);
+        assertEquals("back,@divider0,home,@center,@divider1,climate,@right,volume",
+                String.join(",", order.subList(0, 8)));
+        assertEquals(order, BarOrder.parse(SystemUiBarsConfig.serializeOrder(order), defaults));
+    }
+
+    @Test
+    public void distributesZoneWidthsWithoutCumulativeRounding() {
+        assertTrue(BarOrder.widths("") == null);
+        assertTrue(BarOrder.widths("20,30,40") == null);
+        assertTrue(BarOrder.widths("0,50,50") == null);
+        int[] initial = BarOrder.widths("30,40,30");
+        int[] widths = initial.clone();
+        for (int zone = 0; zone < 3; zone++) {
+            for (int value = 10; value <= 80; value++) {
+                BarOrder.adjust(widths, initial, zone, value);
+                assertEquals(value, widths[zone]);
+                assertEquals(100, widths[0] + widths[1] + widths[2]);
+                for (int width : widths) assertTrue(width >= 10);
+            }
+        }
+        BarOrder.adjust(widths, initial, 1, 50);
+        assertEquals(25, widths[0]);
+        assertEquals(25, widths[2]);
+    }
+
+    @Test
     public void normalizesShortcutIconsAndSlotDefaults() {
         assertFalse(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM2));
         assertFalse(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.BOTTOM_SHORTCUT_CUSTOM3));

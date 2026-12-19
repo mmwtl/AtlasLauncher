@@ -109,7 +109,7 @@ final class BarConfig {
             false, false, false, false, false, false,
             "", "", "", "", "", "", "",
             "nav", "music", "star", "phone", "camera",
-            "", "",
+            "", "", "", "",
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP,
             DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true,
             0, 0, 60, 60, 0, 0, 0
@@ -164,6 +164,8 @@ final class BarConfig {
     final String bottomShortcutCustom2Icon;
     final String bottomShortcutCustom3Icon;
 
+    final int[] topWidths;
+    final int[] bottomWidths;
     final List<String> topOrder;
     final List<String> bottomOrder;
 
@@ -193,7 +195,7 @@ final class BarConfig {
               String bottomShortcutNavIcon, String bottomShortcutMusicIcon,
               String bottomShortcutCustomIcon, String bottomShortcutCustom2Icon,
               String bottomShortcutCustom3Icon,
-              String topOrderRaw, String bottomOrderRaw,
+              String topOrderRaw, String bottomOrderRaw, String topWidths, String bottomWidths,
               int topHeightDp, int bottomHeightDp,
               int topScalePct, int bottomScalePct, boolean autoInset,
               int topTheme, int bottomTheme, int topTransparency, int bottomTransparency,
@@ -243,6 +245,8 @@ final class BarConfig {
         this.bottomShortcutCustomIcon = safeDefault(bottomShortcutCustomIcon, "star");
         this.bottomShortcutCustom2Icon = safeDefault(bottomShortcutCustom2Icon, "phone");
         this.bottomShortcutCustom3Icon = safeDefault(bottomShortcutCustom3Icon, "camera");
+        this.topWidths = BarOrder.widths(topWidths);
+        this.bottomWidths = BarOrder.widths(bottomWidths);
         this.topOrder = BarOrder.parse(topOrderRaw, DEFAULT_TOP_ORDER);
         this.bottomOrder = BarOrder.parse(bottomOrderRaw, DEFAULT_BOTTOM_ORDER);
         this.topHeightDp = clamp(topHeightDp, 56, 120);
@@ -323,6 +327,7 @@ final class BarConfig {
                 b.getString(BOTTOM_SHORTCUT_CUSTOM3_ICON, "camera"),
                 b.getString(TOP_ORDER, ""),
                 b.getString(BOTTOM_ORDER, ""),
+                b.getString(BarOrder.TOP_WIDTHS), b.getString(BarOrder.BOTTOM_WIDTHS),
                 b.getInt(TOP_HEIGHT_DP, DEFAULT_TOP_HEIGHT_DP),
                 b.getInt(BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP),
                 b.getInt(TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
@@ -394,6 +399,7 @@ final class BarConfig {
                         colStr(c, BOTTOM_SHORTCUT_CUSTOM3_ICON),
                         colStr(c, TOP_ORDER),
                         colStr(c, BOTTOM_ORDER),
+                        colStr(c, BarOrder.TOP_WIDTHS), colStr(c, BarOrder.BOTTOM_WIDTHS),
                         colInt(c, TOP_HEIGHT_DP, DEFAULT_TOP_HEIGHT_DP),
                         colInt(c, BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP),
                         colInt(c, TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
