@@ -30,6 +30,9 @@ final class BarConfig {
     static final String TOP_KEEP_SPACE = "sysui_bar_top_keep_space";
     static final String TOP_HIDE_CLOCK_ON_HOME = "sysui_bar_top_hide_clock_on_home";
     static final String TOP_APP_CHIP = "sysui_bar_top_app_chip";
+    static final String MEDIA_COVER = "sysui_bar_media_cover";
+    static final String MEDIA_TWO_LINES = "sysui_bar_media_two_lines";
+    static final String MEDIA_TEXT_PCT = "sysui_bar_media_text_pct";
     static final String TOP_MEDIA = "sysui_bar_top_media";
     static final String TOP_CARPLAY = "sysui_bar_top_carplay";
     static final String TOP_ANDROID_AUTO = "sysui_bar_top_android_auto";
@@ -112,6 +115,7 @@ final class BarConfig {
             "", "", "", "",
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP,
             DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true,
+            false, false, DEFAULT_SCALE_PCT,
             0, 0, 60, 60, 0, 0, 0
     );
 
@@ -124,6 +128,9 @@ final class BarConfig {
     final boolean onHomeHint;
     final boolean topAppChip;
     final boolean topMedia;
+    final boolean mediaCover;
+    final boolean mediaTwoLines;
+    final int mediaTextPct;
     final boolean topCarPlay;
     final boolean topAndroidAuto;
     final boolean topVolume;
@@ -198,6 +205,7 @@ final class BarConfig {
               String topOrderRaw, String bottomOrderRaw, String topWidths, String bottomWidths,
               int topHeightDp, int bottomHeightDp,
               int topScalePct, int bottomScalePct, boolean autoInset,
+              boolean mediaCover, boolean mediaTwoLines, int mediaTextPct,
               int topTheme, int bottomTheme, int topTransparency, int bottomTransparency,
               int surface, int text, int muted) {
         this.topClock = topClock;
@@ -209,6 +217,9 @@ final class BarConfig {
         this.onHomeHint = onHomeHint;
         this.topAppChip = topAppChip;
         this.topMedia = topMedia;
+        this.mediaCover = mediaCover;
+        this.mediaTwoLines = mediaTwoLines;
+        this.mediaTextPct = clamp(mediaTextPct, 75, 150);
         this.topCarPlay = topCarPlay;
         this.topAndroidAuto = topAndroidAuto;
         this.topVolume = topVolume;
@@ -333,6 +344,8 @@ final class BarConfig {
                 b.getInt(TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
                 b.getInt(BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT),
                 b.getBoolean(AUTO_INSET, true),
+                b.getBoolean(MEDIA_COVER), b.getBoolean(MEDIA_TWO_LINES),
+                b.getInt(MEDIA_TEXT_PCT, DEFAULT_SCALE_PCT),
                 b.getInt(TOP_THEME), b.getInt(BOTTOM_THEME),
                 b.getInt(TOP_TRANSPARENCY, 60), b.getInt(BOTTOM_TRANSPARENCY, 60),
                 b.getInt("color_surface"), b.getInt("color_text_primary"), b.getInt("color_text_secondary")
@@ -405,6 +418,8 @@ final class BarConfig {
                         colInt(c, TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
                         colInt(c, BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT),
                         colBool(c, AUTO_INSET, true),
+                        colBool(c, MEDIA_COVER, false), colBool(c, MEDIA_TWO_LINES, false),
+                        colInt(c, MEDIA_TEXT_PCT, DEFAULT_SCALE_PCT),
                         colInt(c, TOP_THEME, 0), colInt(c, BOTTOM_THEME, 0),
                         colInt(c, TOP_TRANSPARENCY, 60), colInt(c, BOTTOM_TRANSPARENCY, 60),
                         colInt(c, "color_surface", 0), colInt(c, "color_text_primary", 0),

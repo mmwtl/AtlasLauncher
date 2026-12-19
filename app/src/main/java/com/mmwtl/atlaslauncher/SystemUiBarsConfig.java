@@ -34,6 +34,9 @@ final class SystemUiBarsConfig {
     static final String TOP_KEEP_SPACE = "sysui_bar_top_keep_space";
     static final String TOP_HIDE_CLOCK_ON_HOME = "sysui_bar_top_hide_clock_on_home";
     static final String TOP_APP_CHIP = "sysui_bar_top_app_chip";
+    static final String MEDIA_COVER = "sysui_bar_media_cover";
+    static final String MEDIA_TWO_LINES = "sysui_bar_media_two_lines";
+    static final String MEDIA_TEXT_PCT = "sysui_bar_media_text_pct";
     static final String TOP_MEDIA = "sysui_bar_top_media";
     static final String TOP_CARPLAY = "sysui_bar_top_carplay";
     static final String TOP_ANDROID_AUTO = "sysui_bar_top_android_auto";
@@ -130,7 +133,7 @@ final class SystemUiBarsConfig {
             TOP_HIDE_MEDIA_ON_HOME,
             TOP_KEEP_SPACE,
             TOP_APP_CHIP,
-            TOP_MEDIA,
+            TOP_MEDIA, MEDIA_COVER, MEDIA_TWO_LINES,
             TOP_CARPLAY,
             TOP_ANDROID_AUTO,
             TOP_VOLUME,
@@ -179,7 +182,7 @@ final class SystemUiBarsConfig {
     static final String[] INT_KEYS = {
             TOP_HEIGHT_DP,
             BOTTOM_HEIGHT_DP,
-            TOP_SCALE_PCT,
+            MEDIA_TEXT_PCT, TOP_SCALE_PCT,
             BOTTOM_SCALE_PCT, TOP_THEME, BOTTOM_THEME, TOP_TRANSPARENCY, BOTTOM_TRANSPARENCY
     };
 
@@ -198,7 +201,8 @@ final class SystemUiBarsConfig {
     }
 
     static boolean defaultBool(String key) {
-        return !(TOP_HIDE_CLOCK_ON_HOME.equals(key)
+        return !(MEDIA_COVER.equals(key) || MEDIA_TWO_LINES.equals(key)
+                || TOP_HIDE_CLOCK_ON_HOME.equals(key)
                 || TOP_HIDE_APP_ON_HOME.equals(key)
                 || TOP_HIDE_MEDIA_ON_HOME.equals(key)
                 || BOTTOM_TEMP_RIGHT.equals(key)
@@ -243,7 +247,7 @@ final class SystemUiBarsConfig {
         if (TOP_TRANSPARENCY.equals(key) || BOTTOM_TRANSPARENCY.equals(key)) return 60;
         if (TOP_HEIGHT_DP.equals(key)) return DEFAULT_TOP_HEIGHT_DP;
         if (BOTTOM_HEIGHT_DP.equals(key)) return DEFAULT_BOTTOM_HEIGHT_DP;
-        if (TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return DEFAULT_SCALE_PCT;
+        if (MEDIA_TEXT_PCT.equals(key) || TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return DEFAULT_SCALE_PCT;
         return 0;
     }
 
@@ -282,7 +286,7 @@ final class SystemUiBarsConfig {
         if (TOP_THEME.equals(key) || BOTTOM_THEME.equals(key)) return Math.max(0, Math.min(3, raw));
         if (TOP_HEIGHT_DP.equals(key)) return clampTopHeightDp(raw);
         if (BOTTOM_HEIGHT_DP.equals(key)) return clampBottomHeightDp(raw);
-        if (TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return clampScalePct(raw);
+        if (MEDIA_TEXT_PCT.equals(key) || TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return clampScalePct(raw);
         return raw;
     }
 

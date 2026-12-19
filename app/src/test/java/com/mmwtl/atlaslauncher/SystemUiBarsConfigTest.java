@@ -2,6 +2,7 @@ package com.mmwtl.atlaslauncher;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertFalse;
 
 import android.content.SharedPreferences;
 
@@ -16,6 +17,19 @@ public class SystemUiBarsConfigTest {
     private final SharedPreferences prefs = (SharedPreferences) Proxy.newProxyInstance(
             SharedPreferences.class.getClassLoader(), new Class<?>[]{SharedPreferences.class},
             (proxy, method, args) -> values.getOrDefault(args[0], args[1]));
+
+    @Test
+    public void mediaPillDefaultsToOneLineAndScalesIndependently() {
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_COVER));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_TWO_LINES));
+        values.put(SystemUiBarsConfig.TOP_SCALE_PCT, 125);
+        assertEquals(100, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.MEDIA_TEXT_PCT));
+        values.put(SystemUiBarsConfig.MEDIA_TEXT_PCT, 10);
+        assertEquals(75, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.MEDIA_TEXT_PCT));
+        values.put(SystemUiBarsConfig.MEDIA_TEXT_PCT, 200);
+        assertEquals(150, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.MEDIA_TEXT_PCT));
+        assertEquals(125, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_SCALE_PCT));
+    }
 
     @Test
     public void automaticInsetIsIndependentOfLegacyAppearance() {

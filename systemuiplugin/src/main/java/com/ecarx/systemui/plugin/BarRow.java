@@ -31,13 +31,7 @@ final class BarRow extends LinearLayout {
         } else {
             // Measure labels before constraining the row so long titles cannot starve the last icons.
             super.onMeasure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), heightSpec);
-            measureZones();
             int overflow = getMeasuredWidth() - width;
-            if (percent == null && zone(indexOfChild(media)) == 1) {
-                int side = Math.max(getPaddingLeft() + widths[0], getPaddingRight() + widths[2]);
-                int excess = 2 * side + widths[1] - width;
-                if (excess > 0) overflow -= excess - shorten(media, excess, 180);
-            }
             if (overflow > 0) overflow = shorten(media, overflow, 96);
             if (overflow > 0) overflow = shorten(app, overflow, 64);
             if (overflow > 0) {

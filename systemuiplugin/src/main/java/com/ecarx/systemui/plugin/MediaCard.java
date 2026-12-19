@@ -2,12 +2,9 @@ package com.ecarx.systemui.plugin;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.net.Uri;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -18,10 +15,7 @@ import android.widget.LinearLayout.LayoutParams;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.Locale;
-import java.util.concurrent.ForkJoinPool;
 
 import static android.view.View.GONE;
 import static android.view.View.VISIBLE;
@@ -44,7 +38,7 @@ final class MediaCard {
     private final LinearLayout times;
     private MediaSessionTracker.Snapshot state;
     private boolean dragging;
-    private Uri coverUri;
+    private final MediaCover artwork;
     private final Runnable tick = this::refreshPosition;
 
     MediaCard(LinearLayout parent, MediaSessionTracker tracker, StatusPopupController popup) {
@@ -68,7 +62,7 @@ final class MediaCard {
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
         cover = new ImageView(context);
-        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        artwork = new MediaCover(cover, BarIcons.of(BarIcons.Kind.MUSIC, muted), dp(42));
         cover.setBackground(background(tile, 22));
         cover.setClipToOutline(true);
         cover.setOnClickListener(open);
@@ -150,7 +144,7 @@ final class MediaCard {
         play.setImageDrawable(BarIcons.of(next.playing
                 ? BarIcons.Kind.MEDIA_PAUSE : BarIcons.Kind.MEDIA_PLAY, inverse));
         play.setContentDescription(next.playing ? "Пауза" : "Воспроизвести");
-        updateCover(next);
+        artwork.update(next);
         progress.setEnabled(next.canSeek);
         if (progress.getThumb() != null) progress.getThumb().setAlpha(next.canSeek ? 255 : 0);
         refreshPosition();
@@ -172,39 +166,9 @@ final class MediaCard {
         }
     }
 
-    private void updateCover(MediaSessionTracker.Snapshot next) {
-        if (next.artwork != null) {
-            coverUri = null;
-            cover.setPadding(0, 0, 0, 0);
-            cover.setImageBitmap(next.artwork);
-            return;
-        }
-        Uri uri = TextUtils.isEmpty(next.artworkUri) ? null : Uri.parse(next.artworkUri);
-        if (uri != null && uri.equals(coverUri)) return;
-        coverUri = null;
-        cover.setPadding(dp(42), dp(42), dp(42), dp(42));
-        cover.setImageDrawable(BarIcons.of(BarIcons.Kind.MUSIC, muted));
-        if (uri == null || !"content".equals(uri.getScheme())
-                || !MediaSessionTracker.AUTHORITY.equals(uri.getAuthority())) return;
-        coverUri = uri;
-        ForkJoinPool.commonPool().execute(() -> {
-            try (InputStream stream = context.getContentResolver().openInputStream(uri)) {
-                Bitmap bitmap = BitmapFactory.decodeStream(stream);
-                cover.post(() -> {
-                    if (uri.equals(coverUri) && bitmap != null) {
-                        cover.setPadding(0, 0, 0, 0);
-                        cover.setImageBitmap(bitmap);
-                    }
-                });
-            } catch (IOException | RuntimeException ignored) {
-                // Source changed or the widget no longer has a cover.
-            }
-        });
-    }
-
     void stop() {
         progress.removeCallbacks(tick);
-        coverUri = null;
+        artwork.update(null);
     }
 
     private ImageView control(LinearLayout parent, BarIcons.Kind icon, String label,

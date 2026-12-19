@@ -2302,6 +2302,16 @@ public final class SettingsActivity extends ScaledActivity {
 
         LinearLayout topCard = barSection(content, "Верхний бар", () -> barSummary(true));
         addBarAppearance(expandable(topCard, "Оформление", () -> "Цвет, прозрачность, масштаб"), true, notify);
+        LinearLayout media = expandable(topCard, "Медиаплеер", () ->
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.MEDIA_TEXT_PCT) + "%  ·  "
+                        + (SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_TWO_LINES)
+                        ? "2 строки" : "1 строка")
+                        + (SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_COVER) ? "  ·  обложка" : ""));
+        addBarSlider(media, "Размер текста", SystemUiBarsConfig.MEDIA_TEXT_PCT,
+                SystemUiBarsConfig.MIN_SCALE_PCT, SystemUiBarsConfig.MAX_SCALE_PCT, notify);
+        toggle(media, "Обложка вместо ноты", SystemUiBarsConfig.MEDIA_COVER, false, notify);
+        toggle(media, "Две строки — трек и исполнитель", SystemUiBarsConfig.MEDIA_TWO_LINES, false, notify);
+        media.addView(hint("Если текст не помещается по высоте, размер уменьшится автоматически."));
         addZoneWidths(topCard, BarOrder.TOP_WIDTHS, notify);
         topCard.addView(hint("Тяните плитку за значок или название. Нажатие открывает выбор зоны. «+» добавляет разделитель."));
         LinearLayout topList = column();

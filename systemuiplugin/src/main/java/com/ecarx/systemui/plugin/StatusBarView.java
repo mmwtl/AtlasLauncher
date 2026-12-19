@@ -92,6 +92,8 @@ final class StatusBarView extends FrameLayout {
     private final ImageView mediaNoteView;
     private final BarIcons.IconDrawable mediaNoteIcon;
     private final TextView mediaTitleView;
+    private final TextView mediaArtistView;
+    private final MediaCover mediaCover;
     private final BarIcons.IconDrawable carPlayIcon;
     private final ImageView carPlayView;
     private final BarIcons.IconDrawable androidAutoIcon;
@@ -336,7 +338,12 @@ final class StatusBarView extends FrameLayout {
 
         mediaNoteIcon = BarIcons.of(BarIcons.Kind.MUSIC, Color.WHITE);
         mediaNoteView = new ImageView(context);
-        mediaNoteView.setImageDrawable(mediaNoteIcon);
+        mediaCover = new MediaCover(mediaNoteView, mediaNoteIcon, 0);
+        GradientDrawable coverShape = new GradientDrawable();
+        coverShape.setCornerRadius(dp(9));
+        mediaNoteView.setBackground(coverShape);
+        mediaNoteView.setClipToOutline(true);
+        mediaNoteView.setContentDescription("Открыть плеер");
         mediaNoteView.setOnClickListener(v -> mediaTracker.openPlayer());
         mediaPill.addView(mediaNoteView, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
@@ -350,7 +357,15 @@ final class StatusBarView extends FrameLayout {
         LinearLayout.LayoutParams mediaTxtLp = wrapParams();
         mediaTxtLp.leftMargin = dp(10);
         mediaTxtLp.rightMargin = dp(12);
-        mediaPill.addView(mediaTitleView, mediaTxtLp);
+        LinearLayout captions = new LinearLayout(context);
+        captions.setOrientation(LinearLayout.VERTICAL);
+        captions.addView(mediaTitleView, wrapParams());
+        mediaArtistView = new TextView(context);
+        mediaArtistView.setIncludeFontPadding(false);
+        mediaArtistView.setSingleLine(true);
+        mediaArtistView.setEllipsize(TextUtils.TruncateAt.END);
+        captions.addView(mediaArtistView, wrapParams());
+        mediaPill.addView(captions, mediaTxtLp);
 
         barRow.addView(mediaPill, wrapParams());
 
@@ -550,7 +565,6 @@ final class StatusBarView extends FrameLayout {
         appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * scale);
         appChipView.setWidth(dp(Math.round(180 * scale)));
         appChipView.setGravity(Gravity.CENTER);
-        mediaTitleView.setWidth(dp(Math.round(265 * scale)));
         int pillPadV = dp(Math.max(2, Math.round(5 * heightScale)));
         int chipPadH = dp(Math.max(10, Math.round(14 * scale)));
         appChipView.setPadding(chipPadH, pillPadV, chipPadH, pillPadV);
@@ -582,8 +596,18 @@ final class StatusBarView extends FrameLayout {
         mediaPill.setPadding(dp(Math.max(14, Math.round(18 * scale))), pillPadV,
                 dp(Math.max(10, Math.round(12 * scale))), pillPadV);
         mediaPillBg.setCornerRadius(dp(Math.max(16, Math.round(22 * scale))));
-        resizeSquare(mediaNoteView, Math.min(maxInnerPx - pillPadV * 2, dp(Math.max(30, Math.round(40 * scale)))));
-        mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(20f, 25f * scale));
+        int available = dp(heightDp) - 2 * (padV + pillPadV);
+        int iconDp = config.mediaCover ? 60 : 40;
+        resizeSquare(mediaNoteView, Math.min(available, dp(Math.max(30, Math.round(iconDp * scale)))));
+        float textSp = Math.max(20f, 25f * scale) * config.mediaTextPct / 100f;
+        mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
+        mediaArtistView.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp * 0.8f);
+        int needed = mediaTitleView.getLineHeight() + (config.mediaTwoLines ? mediaArtistView.getLineHeight() : 0);
+        if (needed > available) {
+            float fit = (available - 2f) / needed;
+            mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, mediaTitleView.getTextSize() * fit);
+            mediaArtistView.setTextSize(TypedValue.COMPLEX_UNIT_PX, mediaArtistView.getTextSize() * fit);
+        }
 
         int iconPad = dp(Math.max(2, Math.round(6 * heightScale)));
         int maxStatusIcon = Math.max(dp(30), maxInnerPx - iconPad * 2);
@@ -720,6 +744,7 @@ final class StatusBarView extends FrameLayout {
         mediaPillBg.setColor(pillFill);
         mediaNoteIcon.setIconColor(primary);
         mediaTitleView.setTextColor(primary);
+        mediaArtistView.setTextColor(muted);
 
         volumePillBg.setColor(pillFill);
         volumeTextView.setTextColor(primary);
@@ -787,6 +812,7 @@ final class StatusBarView extends FrameLayout {
         }
         popupController.dismiss();
         mediaTracker.stop();
+        mediaCover.update(null);
         projectionController.stop();
         stopLocationTracking();
         unregisterReceivers();
@@ -797,7 +823,13 @@ final class StatusBarView extends FrameLayout {
         try {
             popupController.updateMedia(config.topMedia ? snapshot : null);
             mediaAvailable = snapshot != null && snapshot.hasVisibleContent();
-            if (mediaAvailable) mediaTitleView.setText(snapshot.displayLabel());
+            if (mediaAvailable) {
+                boolean twoLines = config.mediaTwoLines && !snapshot.title.isEmpty() && !snapshot.artist.isEmpty();
+                mediaTitleView.setText(twoLines ? snapshot.title : snapshot.displayLabel());
+                mediaArtistView.setVisibility(twoLines ? View.VISIBLE : View.GONE);
+                if (twoLines) mediaArtistView.setText(snapshot.artist);
+            }
+            mediaCover.update(config.topMedia && config.mediaCover && mediaAvailable ? snapshot : null);
             applyHomeVisibility();
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "applyMediaSnapshot failed", t);
