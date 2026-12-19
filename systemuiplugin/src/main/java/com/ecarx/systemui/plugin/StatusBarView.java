@@ -127,7 +127,6 @@ final class StatusBarView extends FrameLayout {
 
     private BarConfig config = BarConfig.DEFAULT;
     private final BarSampling sampling = new BarSampling(this::applyTheme);
-    private boolean lightStyle;
     private boolean attachedToWindow;
     private boolean receiverRegistered;
     private boolean volumeObserverRegistered;
@@ -540,7 +539,6 @@ final class StatusBarView extends FrameLayout {
         applyHeightScale(this.config.topHeightDp, this.config.topScalePct);
         applyElementVisibility();
         applyWindowState(lastWindowState);
-        popupController.setAppearance(lightStyle, this.config.topHeightDp);
         syncLocationTracking();
         refreshAll();
     }
@@ -713,7 +711,6 @@ final class StatusBarView extends FrameLayout {
 
     private void applyTheme(boolean light) {
         light = config.isLight(config.topTheme, safeContext, sampling.resolve(light));
-        this.lightStyle = light;
         boolean atlas = config.topTheme == BarConfig.THEME_ATLAS;
         int primary = atlas ? config.text : light ? 0xFF1A1F28 : 0xFFF5F8FC;
         int muted = atlas ? config.muted : light ? 0xFF566070 : 0xFFB8C6D8;
@@ -751,7 +748,7 @@ final class StatusBarView extends FrameLayout {
         netIcon.setIconColor(primary);
         netLabelView.setTextColor(muted);
         settingsIcon.setIconColor(primary);
-        popupController.setAppearance(light, config.topHeightDp);
+        popupController.setAppearance(light, config.topHeightDp, surface, primary, muted, pillFill);
     }
 
     @Override

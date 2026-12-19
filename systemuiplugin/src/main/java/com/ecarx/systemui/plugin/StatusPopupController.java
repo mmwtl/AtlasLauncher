@@ -70,6 +70,10 @@ final class StatusPopupController {
 
     private Tab activeTab = Tab.WIFI;
     private boolean lightStyle = false;
+    private int surface;
+    private int primary;
+    private int muted;
+    private int pillFill;
     private int topBarHeightDp = BarConfig.DEFAULT_TOP_HEIGHT_DP;
     private boolean receiverRegistered = false;
 
@@ -131,8 +135,13 @@ final class StatusPopupController {
         return base;
     }
 
-    void setAppearance(boolean lightStyle, int topBarHeightDp) {
-        boolean changed = this.lightStyle != lightStyle || this.topBarHeightDp != topBarHeightDp;
+    void setAppearance(boolean lightStyle, int topBarHeightDp, int surface, int primary, int muted, int pillFill) {
+        boolean changed = this.lightStyle != lightStyle || this.topBarHeightDp != topBarHeightDp
+                || this.surface != surface || this.primary != primary || this.muted != muted || this.pillFill != pillFill;
+        this.surface = surface;
+        this.primary = primary;
+        this.muted = muted;
+        this.pillFill = pillFill;
         this.lightStyle = lightStyle;
         this.topBarHeightDp = Math.max(56, Math.min(120, topBarHeightDp));
         if (changed && popupRoot != null) {
@@ -275,7 +284,7 @@ final class StatusPopupController {
         card.setPadding(dp(28), dp(24), dp(28), dp(24));
         card.setClickable(true); // Prevent taps inside the card from dismissing via backdrop.
         GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(lightStyle ? 0xFAF4F5F7 : 0xF7181A1E);
+        cardBg.setColor(BarConfig.background(surface, 3));
         cardBg.setCornerRadius(dp(30));
         cardBg.setStroke(Math.max(1, dp(1)), lightStyle ? 0x15000000 : 0x1CFFFFFF);
         card.setBackground(cardBg);
@@ -1106,15 +1115,15 @@ final class StatusPopupController {
     }
 
     int primaryTextColor() {
-        return lightStyle ? 0xFF1A1F28 : 0xFFF5F8FC;
+        return primary;
     }
 
     int mutedTextColor() {
-        return lightStyle ? 0xFF566070 : 0xFFB6BAC1;
+        return muted;
     }
 
     int tileBgColor() {
-        return lightStyle ? 0x12000000 : 0x16FFFFFF;
+        return pillFill;
     }
 
     private int selectedTileBgColor() {
@@ -1122,11 +1131,11 @@ final class StatusPopupController {
     }
 
     int progressColor() {
-        return lightStyle ? 0xFF0067A5 : 0xFF94D8FF;
+        return primary;
     }
 
     int inverseColor() {
-        return lightStyle ? Color.WHITE : 0xFF181A1E;
+        return surface;
     }
 
     private int warnColor() {
