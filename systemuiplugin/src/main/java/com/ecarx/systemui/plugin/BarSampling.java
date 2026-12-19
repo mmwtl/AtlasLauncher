@@ -54,6 +54,7 @@ final class BarSampling {
     private CompositionSamplingListener directListener;
     private Rect registeredRect;
     private boolean drawListenerAttached;
+    private boolean drawRetryPosted;
 
     // RegionSamplingHelper fallback state
     private Object helper;
@@ -62,27 +63,41 @@ final class BarSampling {
     private final Runnable markEmptyTask = this::onEmptyDelayElapsed;
 
     private void onEmptyDelayElapsed() {
-        pendingEmpty = false;
-        if (target != null && !empty) {
-            empty = true;
-            onChanged.run();
+        try {
+            pendingEmpty = false;
+            if (target != null && !empty) {
+                empty = true;
+                onChanged.run();
+            }
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "BarSampling empty timer failed", t);
         }
     }
 
     private final View.OnLayoutChangeListener layoutListener =
             (v, l, t, r, b, ol, ot, or_, ob) -> {
-                if (target == v && mode == MODE_DIRECT) {
-                    tryRegisterDirect(v);
+                try {
+                    if (target == v && mode == MODE_DIRECT) {
+                        tryRegisterDirect(v);
+                    }
+                } catch (Throwable e) {
+                    Log.w(SystemActions.TAG, "BarSampling layout update failed", e);
                 }
             };
 
     private final ViewTreeObserver.OnDrawListener drawListener = () -> {
         View v = target;
-        if (v != null && mode == MODE_DIRECT) {
-            removeDrawListener(v);
+        if (v != null && mode == MODE_DIRECT && !drawRetryPosted) {
+            drawRetryPosted = true;
             main.post(() -> {
+                drawRetryPosted = false;
+                removeDrawListener(v);
                 if (target == v && mode == MODE_DIRECT) {
-                    tryRegisterDirect(v);
+                    try {
+                        tryRegisterDirect(v);
+                    } catch (Throwable e) {
+                        Log.w(SystemActions.TAG, "BarSampling draw retry failed", e);
+                    }
                 }
             });
         }
@@ -317,6 +332,7 @@ final class BarSampling {
         empty = false;
         lastLuma = -1f;
         registeredRect = null;
+        drawRetryPosted = false;
 
         if (old != null) {
             removeDrawListener(old);
@@ -361,9 +377,13 @@ final class BarSampling {
     private void removeDrawListener(View view) {
         if (!drawListenerAttached) return;
         drawListenerAttached = false;
-        ViewTreeObserver vto = view.getViewTreeObserver();
-        if (vto.isAlive()) {
-            vto.removeOnDrawListener(drawListener);
+        try {
+            ViewTreeObserver vto = view.getViewTreeObserver();
+            if (vto.isAlive()) {
+                vto.removeOnDrawListener(drawListener);
+            }
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "Cannot remove draw listener", t);
         }
     }
 
