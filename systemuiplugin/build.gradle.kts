@@ -3,6 +3,7 @@ plugins {
 }
 
 android {
+    sourceSets.getByName("main").java.srcDir(rootProject.file("shared/java"))
     namespace = "com.ecarx.systemui.plugin"
     compileSdk = 35
 

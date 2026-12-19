@@ -1,5 +1,7 @@
 package com.mmwtl.atlaslauncher;
 
+import com.mmwtl.bars.BarOrder;
+
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -7,10 +9,7 @@ import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Bundle;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * SharedPreferences keys, defaults, and IPC serialization for the custom OneOS SystemUI top and
@@ -30,6 +29,9 @@ final class SystemUiBarsConfig {
     // Top status bar element visibility keys
     static final String TOP_CLOCK = "sysui_bar_top_clock";
     static final String TOP_DATE = "sysui_bar_top_date";
+    static final String TOP_HIDE_APP_ON_HOME = "sysui_bar_top_hide_app_on_home";
+    static final String TOP_HIDE_MEDIA_ON_HOME = "sysui_bar_top_hide_media_on_home";
+    static final String TOP_KEEP_SPACE = "sysui_bar_top_keep_space";
     static final String TOP_HIDE_CLOCK_ON_HOME = "sysui_bar_top_hide_clock_on_home";
     static final String TOP_APP_CHIP = "sysui_bar_top_app_chip";
     static final String TOP_MEDIA = "sysui_bar_top_media";
@@ -124,6 +126,9 @@ final class SystemUiBarsConfig {
             TOP_CLOCK,
             TOP_DATE,
             TOP_HIDE_CLOCK_ON_HOME,
+            TOP_HIDE_APP_ON_HOME,
+            TOP_HIDE_MEDIA_ON_HOME,
+            TOP_KEEP_SPACE,
             TOP_APP_CHIP,
             TOP_MEDIA,
             TOP_CARPLAY,
@@ -193,6 +198,8 @@ final class SystemUiBarsConfig {
 
     static boolean defaultBool(String key) {
         return !(TOP_HIDE_CLOCK_ON_HOME.equals(key)
+                || TOP_HIDE_APP_ON_HOME.equals(key)
+                || TOP_HIDE_MEDIA_ON_HOME.equals(key)
                 || BOTTOM_TEMP_RIGHT.equals(key)
                 || BOTTOM_SHORTCUT_NAV.equals(key)
                 || BOTTOM_SHORTCUT_MUSIC.equals(key)
@@ -218,28 +225,7 @@ final class SystemUiBarsConfig {
 
     static List<String> getOrder(SharedPreferences prefs, String key, String[] defaults) {
         String raw = prefs == null ? "" : prefs.getString(key, "");
-        return normalizeOrder(raw, defaults);
-    }
-
-    static List<String> normalizeOrder(String raw, String[] defaults) {
-        Set<String> allowed = new LinkedHashSet<>();
-        for (String id : defaults) allowed.add(id);
-        List<String> result = new ArrayList<>(defaults.length);
-        Set<String> seen = new LinkedHashSet<>();
-        if (raw != null && !raw.trim().isEmpty()) {
-            for (String part : raw.split(",")) {
-                String id = part.trim();
-                if (allowed.contains(id) && seen.add(id)) {
-                    result.add(id);
-                }
-            }
-        }
-        for (String id : defaults) {
-            if (seen.add(id)) {
-                result.add(id);
-            }
-        }
-        return result;
+        return BarOrder.parse(raw, defaults);
     }
 
     static String serializeOrder(List<String> order) {

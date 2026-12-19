@@ -1,5 +1,7 @@
 package com.mmwtl.atlaslauncher;
 
+import com.mmwtl.bars.BarOrder;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -158,21 +160,36 @@ public class SystemUiBarsControllerTest {
 
     @Test
     public void normalizesAndSerializesBarElementOrderSafely() {
-        java.util.List<String> defaults = SystemUiBarsConfig.normalizeOrder("", SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER);
-        assertEquals(SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER.length, defaults.size());
+        java.util.List<String> defaults = BarOrder.parse("", SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER);
+        assertEquals(SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER.length + 2, defaults.size());
         assertEquals("back", defaults.get(0));
         assertEquals("volume", defaults.get(defaults.size() - 1));
 
         // Custom order with duplicates, unknown items, and missing items must be sanitized cleanly.
-        java.util.List<String> custom = SystemUiBarsConfig.normalizeOrder(
+        java.util.List<String> custom = BarOrder.parse(
                 "volume, climate, unknown_id, volume, back", SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER);
-        assertEquals(SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER.length, custom.size());
+        assertEquals(SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER.length + 2, custom.size());
         assertEquals("volume", custom.get(0));
-        assertEquals("climate", custom.get(1));
-        assertEquals("back", custom.get(2));
-        assertTrue(SystemUiBarsConfig.serializeOrder(custom).startsWith("volume,climate,back,"));
+        assertEquals("@center", custom.get(1));
+        assertEquals("climate", custom.get(2));
+        assertEquals("@right", custom.get(3));
+        assertEquals("back", custom.get(4));
+        assertTrue(SystemUiBarsConfig.serializeOrder(custom).startsWith("volume,@center,climate,@right,back,"));
         assertTrue(custom.contains("shortcut_custom2"));
         assertTrue(custom.contains("shortcut_custom3"));
+    }
+
+    @Test
+    public void keepsEmptyZonesAndSeveralCenteredItemsAcrossReload() {
+        String[] top = SystemUiBarsConfig.DEFAULT_TOP_ORDER;
+        java.util.List<String> order = BarOrder.parse("@center,media,clock,date,@right,wifi", top);
+        assertEquals("@center,media,clock,date,@right", String.join(",", order.subList(0, 5)));
+        assertEquals(order, BarOrder.parse(SystemUiBarsConfig.serializeOrder(order), top));
+        assertEquals(BarOrder.parse("clock,media,wifi", top),
+                BarOrder.parse("@right,clock,media,@center,wifi", top));
+        assertTrue(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_KEEP_SPACE));
+        assertFalse(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_HIDE_MEDIA_ON_HOME));
+        assertFalse(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_HIDE_APP_ON_HOME));
     }
 
     @Test
@@ -196,7 +213,7 @@ public class SystemUiBarsControllerTest {
         assertTrue(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_CARPLAY));
         assertTrue(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_ANDROID_AUTO));
         assertFalse(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_HIDE_CLOCK_ON_HOME));
-        java.util.List<String> topOrder = SystemUiBarsConfig.normalizeOrder(
+        java.util.List<String> topOrder = BarOrder.parse(
                 "clock,wifi", SystemUiBarsConfig.DEFAULT_TOP_ORDER);
         assertTrue(topOrder.contains("carplay"));
         assertTrue(topOrder.contains("android_auto"));

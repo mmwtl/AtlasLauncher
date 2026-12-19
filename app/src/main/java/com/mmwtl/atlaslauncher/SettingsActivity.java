@@ -1,7 +1,8 @@
 package com.mmwtl.atlaslauncher;
 
+import com.mmwtl.bars.BarOrder;
+
 import android.Manifest;
-import android.annotation.SuppressLint;
 import android.app.ActivityOptions;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -35,12 +36,13 @@ import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.util.Log;
 import android.view.Display;
+import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.CheckBox;
+
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -2294,18 +2296,21 @@ public final class SettingsActivity extends ScaledActivity {
         controller.refreshStatus();
 
         LinearLayout topCard = card(content, "Верхний бар (строка состояния)",
-                "Включайте элементы и перетаскивайте за «≡», чтобы менять порядок. "
-                        + "Элементы до «Медиаплеер» идут слева, после — справа.");
+                "Нажмите ≡ для выбора зоны или удерживайте и перетаскивайте между элементами. "
+                        + "По центру можно разместить несколько элементов.");
         addBarAppearance(topCard, true, notify);
         LinearLayout topList = column();
         topCard.addView(topList);
-        Runnable[] rebuildTop = new Runnable[1];
-        rebuildTop[0] = () -> renderReorderableBarList(topList, SystemUiBarsConfig.TOP_ORDER,
+        renderReorderableBarList(topList, SystemUiBarsConfig.TOP_ORDER,
                 SystemUiBarsConfig.DEFAULT_TOP_ORDER, true, notify);
-        rebuildTop[0].run();
+        topCard.addView(Ui.text(this, "Скрывать на домашнем экране", 17, Ui.TEXT), margin(16, -2));
+        toggle(topCard, "Время и дату", SystemUiBarsConfig.TOP_HIDE_CLOCK_ON_HOME, false, notify);
+        toggle(topCard, "Текущее приложение", SystemUiBarsConfig.TOP_HIDE_APP_ON_HOME, false, notify);
+        toggle(topCard, "Медиаплеер", SystemUiBarsConfig.TOP_HIDE_MEDIA_ON_HOME, false, notify);
+        toggle(topCard, "Сохранять место скрытых элементов", SystemUiBarsConfig.TOP_KEEP_SPACE, true, notify);
 
         LinearLayout bottomCard = card(content, "Нижний бар (навигация и климат)",
-                "Включайте элементы и перетаскивайте за «≡», чтобы менять порядок. "
+                "Нажмите ≡ для выбора зоны или удерживайте и перетаскивайте. "
                         + "По умолчанию показана одна зона температуры (водитель).");
         addBarAppearance(bottomCard, false, notify);
         LinearLayout bottomList = column();
@@ -2419,197 +2424,81 @@ public final class SettingsActivity extends ScaledActivity {
         });
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     private void renderReorderableBarList(LinearLayout container, String orderKey, String[] defaults,
                                           boolean isTop, Runnable notify) {
         container.removeAllViews();
+        container.setOrientation(LinearLayout.HORIZONTAL);
         List<String> order = SystemUiBarsConfig.getOrder(prefs, orderKey, defaults);
-        for (int i = 0; i < order.size(); i++) {
-            String id = order.get(i);
-            String prefKey = barElementPrefKey(id, isTop);
-            String label = barElementLabel(id, isTop);
-            if (prefKey == null || label == null) continue;
-
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(4), dp(6), dp(4), dp(6));
-            row.setTag(id);
-
-            TextView handle = Ui.text(this, "≡", 22, Ui.TEXT_SECONDARY);
-            handle.setGravity(Gravity.CENTER);
-            handle.setContentDescription("Перетащить " + label);
-            GradientDrawable handleBg = new GradientDrawable();
-            handleBg.setColor(Ui.SURFACE_RAISED);
-            handleBg.setCornerRadius(dp(10));
-            handle.setBackground(handleBg);
-            row.addView(handle, new LinearLayout.LayoutParams(dp(46), dp(40)));
-
-            Switch sw = new Switch(this);
-            sw.setText(label);
-            sw.setTextColor(Ui.TEXT);
-            sw.setTextSize(15);
-            sw.setChecked(SystemUiBarsConfig.isEnabled(prefs, prefKey));
-            sw.setOnCheckedChangeListener((v, checked) -> {
-                prefs.edit().putBoolean(prefKey, checked).apply();
-                notify.run();
+        String[] titles = {"Слева", "По центру", "Справа"};
+        int[] bounds = {-1, order.indexOf(BarOrder.CENTER), order.indexOf(BarOrder.RIGHT), order.size()};
+        Runnable save = () -> {
+            prefs.edit().putString(orderKey, SystemUiBarsConfig.serializeOrder(order)).apply();
+            notify.run();
+            container.post(() -> renderReorderableBarList(container, orderKey, defaults, isTop, notify));
+        };
+        for (int zone = 0; zone < titles.length; zone++) {
+            LinearLayout col = column();
+            col.setPadding(dp(5), dp(10), dp(5), dp(8));
+            col.addView(Ui.text(this, titles[zone], 15, Ui.TEXT_SECONDARY));
+            container.addView(col, new LinearLayout.LayoutParams(0, -1, 1f));
+            int end = bounds[zone + 1];
+            col.setOnDragListener((v, event) -> {
+                if (event.getLocalState() != container) return false;
+                switch (event.getAction()) {
+                    case DragEvent.ACTION_DRAG_ENTERED:
+                        col.setBackgroundColor(Ui.SURFACE_RAISED);
+                        break;
+                    case DragEvent.ACTION_DRAG_EXITED:
+                    case DragEvent.ACTION_DRAG_ENDED:
+                        col.setBackgroundColor(0);
+                        break;
+                    case DragEvent.ACTION_DROP:
+                        String id = event.getClipData().getItemAt(0).getText().toString();
+                        int target = end;
+                        for (int j = 1; j < col.getChildCount(); j++) {
+                            View child = col.getChildAt(j);
+                            if (event.getY() < child.getTop() + child.getHeight() / 2f) {
+                                target = order.indexOf(child.getTag());
+                                break;
+                            }
+                        }
+                        moveBarItem(order, id, target, save);
+                        break;
+                }
+                return true;
             });
-            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            swLp.leftMargin = dp(14);
-            if (isTop && "clock".equals(id)) {
-                LinearLayout clockCol = new LinearLayout(this);
-                clockCol.setOrientation(LinearLayout.VERTICAL);
-                clockCol.addView(sw, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-                CheckBox hideOnHome = new CheckBox(this);
-                hideOnHome.setText("Скрывать время и дату на главном экране");
-                hideOnHome.setTextColor(Ui.TEXT_SECONDARY);
-                hideOnHome.setTextSize(13);
-                hideOnHome.setChecked(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.TOP_HIDE_CLOCK_ON_HOME));
-                hideOnHome.setOnCheckedChangeListener((v, checked) -> {
-                    prefs.edit().putBoolean(SystemUiBarsConfig.TOP_HIDE_CLOCK_ON_HOME, checked).apply();
-                    notify.run();
-                });
-                LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                subLp.topMargin = dp(2);
-                clockCol.addView(hideOnHome, subLp);
-                row.addView(clockCol, swLp);
-            } else {
-                row.addView(sw, swLp);
+            for (int i = bounds[zone] + 1; i < end; i++) {
+                String id = order.get(i);
+                String label = barElementLabel(id, isTop);
+                String key = barElementPrefKey(id, isTop);
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setTag(id);
+                col.addView(row, margin(6, -2));
+                TextView handle = Ui.text(this, "≡", 22, Ui.TEXT_SECONDARY);
+                handle.setGravity(Gravity.CENTER);
+                handle.setContentDescription("Переместить " + label);
+                handle.setBackgroundColor(Ui.SURFACE_RAISED);
+                handle.setOnClickListener(v -> show(new AlertDialog.Builder(this).setTitle(label)
+                        .setItems(titles, (dialog, which) -> moveBarItem(order, id, bounds[which + 1], save))));
+                handle.setOnLongClickListener(v -> v.startDragAndDrop(
+                        ClipData.newPlainText(label, id), new View.DragShadowBuilder(row), container, 0));
+                row.addView(handle, new LinearLayout.LayoutParams(dp(42), dp(46)));
+                Switch sw = toggle(row, label, key, SystemUiBarsConfig.defaultBool(key), notify);
+                sw.setTextSize(14);
+                sw.setPadding(dp(7), dp(6), 0, dp(6));
+                sw.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
             }
-
-            attachRowDragHandle(handle, row, container, orderKey, notify);
-
-            container.addView(row, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private void attachRowDragHandle(View handle, View row, LinearLayout container,
-                                     String orderKey, Runnable notify) {
-        handle.setOnTouchListener(new View.OnTouchListener() {
-            private float startRawY;
-            private int origIndex = -1;
-            private int currentIndex = -1;
-            private List<View> visualRows;
-            private int[] origTops;
-            private int[] origHeights;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN: {
-                        int count = container.getChildCount();
-                        origIndex = container.indexOfChild(row);
-                        if (origIndex < 0 || count < 2) return false;
-                        currentIndex = origIndex;
-                        startRawY = event.getRawY();
-                        visualRows = new ArrayList<>(count);
-                        origTops = new int[count];
-                        origHeights = new int[count];
-                        for (int i = 0; i < count; i++) {
-                            View child = container.getChildAt(i);
-                            visualRows.add(child);
-                            origTops[i] = child.getTop();
-                            origHeights[i] = child.getHeight();
-                        }
-                        if (scroll != null) scroll.requestDisallowInterceptTouchEvent(true);
-                        GradientDrawable dragBg = new GradientDrawable();
-                        dragBg.setColor(Ui.SURFACE_RAISED);
-                        dragBg.setCornerRadius(dp(12));
-                        dragBg.setStroke(Math.max(1, dp(1)), Ui.ACCENT);
-                        row.setBackground(dragBg);
-                        row.setElevation(dp(8));
-                        row.setTranslationZ(dp(8));
-                        row.setAlpha(0.96f);
-                        return true;
-                    }
-                    case MotionEvent.ACTION_MOVE: {
-                        if (origIndex < 0 || visualRows == null) return false;
-                        float dy = event.getRawY() - startRawY;
-                        row.setTranslationY(dy);
-                        float draggedCenterY = origTops[origIndex] + origHeights[origIndex] / 2f + dy;
-
-                        int target = visualRows.size() - 1;
-                        int yCursor = origTops[0];
-                        for (int i = 0; i < visualRows.size(); i++) {
-                            int slotH = visualRows.get(i).getHeight();
-                            if (draggedCenterY < yCursor + slotH / 2f) {
-                                target = i;
-                                break;
-                            }
-                            yCursor += slotH;
-                        }
-                        if (target != currentIndex) {
-                            View moved = visualRows.remove(currentIndex);
-                            visualRows.add(target, moved);
-                            currentIndex = target;
-
-                            int nextTop = origTops[0];
-                            for (int i = 0; i < visualRows.size(); i++) {
-                                View item = visualRows.get(i);
-                                if (item != row) {
-                                    int itemOrigIdx = container.indexOfChild(item);
-                                    float shift = nextTop - origTops[itemOrigIdx];
-                                    item.animate().translationY(shift).setDuration(110).start();
-                                }
-                                nextTop += item.getHeight();
-                            }
-                            saveVisualOrder();
-                        }
-                        return true;
-                    }
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL: {
-                        if (scroll != null) scroll.requestDisallowInterceptTouchEvent(false);
-                        if (visualRows != null) {
-                            boolean changed = currentIndex != origIndex;
-                            int targetIdx = currentIndex;
-                            for (View item : visualRows) {
-                                item.animate().cancel();
-                                item.setTranslationY(0f);
-                            }
-                            row.setBackground(null);
-                            row.setElevation(0f);
-                            row.setTranslationZ(0f);
-                            row.setAlpha(1f);
-                            if (changed) {
-                                saveVisualOrder();
-                                // Defer child reordering past dispatchTouchEvent so ViewGroup.dispatchDraw
-                                // never sees a detached elevated child in the same touch frame.
-                                container.post(() -> {
-                                    if (row.getParent() == container) {
-                                        container.removeView(row);
-                                        int clamped = Math.max(0, Math.min(targetIdx, container.getChildCount()));
-                                        container.addView(row, clamped);
-                                    }
-                                });
-                            }
-                        }
-                        origIndex = -1;
-                        currentIndex = -1;
-                        visualRows = null;
-                        return true;
-                    }
-                    default:
-                        return false;
-                }
-            }
-
-            private void saveVisualOrder() {
-                if (visualRows == null) return;
-                List<String> updated = new ArrayList<>(visualRows.size());
-                for (View item : visualRows) {
-                    Object tag = item.getTag();
-                    if (tag instanceof String) updated.add((String) tag);
-                }
-                prefs.edit().putString(orderKey, SystemUiBarsConfig.serializeOrder(updated)).apply();
-                notify.run();
-            }
-        });
+    private static void moveBarItem(List<String> order, String id, int target, Runnable save) {
+        int from = order.indexOf(id);
+        if (from < target) target--;
+        if (from == target) return;
+        order.remove(from);
+        order.add(target, id);
+        save.run();
     }
 
     private static String barElementPrefKey(String id, boolean isTop) {

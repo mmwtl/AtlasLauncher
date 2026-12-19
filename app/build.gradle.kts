@@ -17,6 +17,7 @@ base {
 }
 
 android {
+    sourceSets.getByName("main").java.srcDir(rootProject.file("shared/java"))
     namespace = "com.mmwtl.atlaslauncher"
     compileSdk = 35
 

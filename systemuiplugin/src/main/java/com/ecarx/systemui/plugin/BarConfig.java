@@ -1,16 +1,14 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.BarOrder;
+
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Immutable visibility and target configuration for the custom top status bar and bottom navigation
@@ -27,6 +25,9 @@ final class BarConfig {
 
     static final String TOP_CLOCK = "sysui_bar_top_clock";
     static final String TOP_DATE = "sysui_bar_top_date";
+    static final String TOP_HIDE_APP_ON_HOME = "sysui_bar_top_hide_app_on_home";
+    static final String TOP_HIDE_MEDIA_ON_HOME = "sysui_bar_top_hide_media_on_home";
+    static final String TOP_KEEP_SPACE = "sysui_bar_top_keep_space";
     static final String TOP_HIDE_CLOCK_ON_HOME = "sysui_bar_top_hide_clock_on_home";
     static final String TOP_APP_CHIP = "sysui_bar_top_app_chip";
     static final String TOP_MEDIA = "sysui_bar_top_media";
@@ -103,7 +104,7 @@ final class BarConfig {
     static final int DEFAULT_SCALE_PCT = 100;
 
     static final BarConfig DEFAULT = new BarConfig(
-            true, true, false, false, true, true, true, true, true, true, true, true, true, true, true,
+            true, true, false, false, false, true, false, true, true, true, true, true, true, true, true, true, true, true,
             true, true, true, true, true, true, true, false, true,
             false, false, false, false, false, false,
             "", "", "", "", "", "", "",
@@ -117,6 +118,9 @@ final class BarConfig {
     final boolean topClock;
     final boolean topDate;
     final boolean topHideClockOnHome;
+    final boolean topHideAppOnHome;
+    final boolean topHideMediaOnHome;
+    final boolean topKeepSpace;
     final boolean onHomeHint;
     final boolean topAppChip;
     final boolean topMedia;
@@ -171,7 +175,8 @@ final class BarConfig {
     final int topTheme, bottomTheme, topTransparency, bottomTransparency;
     final int surface, text, muted;
 
-    BarConfig(boolean topClock, boolean topDate, boolean topHideClockOnHome, boolean onHomeHint,
+    BarConfig(boolean topClock, boolean topDate, boolean topHideClockOnHome,
+              boolean topHideAppOnHome, boolean topHideMediaOnHome, boolean topKeepSpace, boolean onHomeHint,
               boolean topAppChip, boolean topMedia,
               boolean topCarPlay, boolean topAndroidAuto, boolean topVolume,
               boolean topGps, boolean topHotspot,
@@ -196,6 +201,9 @@ final class BarConfig {
         this.topClock = topClock;
         this.topDate = topDate;
         this.topHideClockOnHome = topHideClockOnHome;
+        this.topHideAppOnHome = topHideAppOnHome;
+        this.topHideMediaOnHome = topHideMediaOnHome;
+        this.topKeepSpace = topKeepSpace;
         this.onHomeHint = onHomeHint;
         this.topAppChip = topAppChip;
         this.topMedia = topMedia;
@@ -235,8 +243,8 @@ final class BarConfig {
         this.bottomShortcutCustomIcon = safeDefault(bottomShortcutCustomIcon, "star");
         this.bottomShortcutCustom2Icon = safeDefault(bottomShortcutCustom2Icon, "phone");
         this.bottomShortcutCustom3Icon = safeDefault(bottomShortcutCustom3Icon, "camera");
-        this.topOrder = normalizeOrder(topOrderRaw, DEFAULT_TOP_ORDER);
-        this.bottomOrder = normalizeOrder(bottomOrderRaw, DEFAULT_BOTTOM_ORDER);
+        this.topOrder = BarOrder.parse(topOrderRaw, DEFAULT_TOP_ORDER);
+        this.bottomOrder = BarOrder.parse(bottomOrderRaw, DEFAULT_BOTTOM_ORDER);
         this.topHeightDp = clamp(topHeightDp, 56, 120);
         this.bottomHeightDp = clamp(bottomHeightDp, 72, 152);
         this.topScalePct = clamp(topScalePct, 75, 150);
@@ -271,6 +279,9 @@ final class BarConfig {
                 b.getBoolean(TOP_CLOCK, true),
                 b.getBoolean(TOP_DATE, true),
                 b.getBoolean(TOP_HIDE_CLOCK_ON_HOME, false),
+                b.getBoolean(TOP_HIDE_APP_ON_HOME, false),
+                b.getBoolean(TOP_HIDE_MEDIA_ON_HOME, false),
+                b.getBoolean(TOP_KEEP_SPACE, true),
                 b.getBoolean(EXTRA_ON_HOME, false),
                 b.getBoolean(TOP_APP_CHIP, true),
                 b.getBoolean(TOP_MEDIA, true),
@@ -339,6 +350,9 @@ final class BarConfig {
                         colBool(c, TOP_CLOCK, true),
                         colBool(c, TOP_DATE, true),
                         colBool(c, TOP_HIDE_CLOCK_ON_HOME, false),
+                        colBool(c, TOP_HIDE_APP_ON_HOME, false),
+                        colBool(c, TOP_HIDE_MEDIA_ON_HOME, false),
+                        colBool(c, TOP_KEEP_SPACE, true),
                         false,
                         colBool(c, TOP_APP_CHIP, true),
                         colBool(c, TOP_MEDIA, true),
@@ -395,27 +409,6 @@ final class BarConfig {
             Log.d(SystemActions.TAG, "BarConfig query() unavailable, using defaults: " + t.getMessage());
         }
         return DEFAULT;
-    }
-
-    static List<String> normalizeOrder(String raw, String[] defaults) {
-        Set<String> allowed = new LinkedHashSet<>();
-        Collections.addAll(allowed, defaults);
-        List<String> result = new ArrayList<>(defaults.length);
-        Set<String> seen = new LinkedHashSet<>();
-        if (raw != null && !raw.trim().isEmpty()) {
-            for (String part : raw.split(",")) {
-                String id = part.trim();
-                if (allowed.contains(id) && seen.add(id)) {
-                    result.add(id);
-                }
-            }
-        }
-        for (String id : defaults) {
-            if (seen.add(id)) {
-                result.add(id);
-            }
-        }
-        return Collections.unmodifiableList(result);
     }
 
     private static boolean colBool(Cursor c, String name, boolean def) {

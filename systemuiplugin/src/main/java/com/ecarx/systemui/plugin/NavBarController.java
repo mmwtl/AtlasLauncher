@@ -1,5 +1,7 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.BarOrder;
+
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -93,7 +95,7 @@ final class NavBarController {
     // References to live-themed and configurable elements in the attached bar
     private View barBackgroundView;
     private View topDividerView;
-    private LinearLayout navRowView;
+    private BarRow navRowView;
     private final Map<String, View> bottomElements = new LinkedHashMap<>();
     private final List<BarIcons.IconDrawable> themedIcons = new ArrayList<>();
     private final List<TextView> themedTexts = new ArrayList<>();
@@ -412,7 +414,7 @@ final class NavBarController {
         root.addView(topDivider, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)), Gravity.TOP));
 
-        LinearLayout row = new LinearLayout(context);
+        BarRow row = new BarRow(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         int padV = dp(Math.max(2, Math.round(5 * heightScale())));
@@ -719,6 +721,12 @@ final class NavBarController {
 
         String prevVisibleGroup = null;
         for (String id : config.bottomOrder) {
+            if (BarOrder.CENTER.equals(id) || BarOrder.RIGHT.equals(id)) {
+                if (BarOrder.CENTER.equals(id)) navRowView.centerStart = navRowView.getChildCount();
+                else navRowView.rightStart = navRowView.getChildCount();
+                prevVisibleGroup = null;
+                continue;
+            }
             View view = bottomElements.get(id);
             if (view == null) continue;
             boolean visible = isBottomElementVisible(id);

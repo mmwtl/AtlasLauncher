@@ -57,7 +57,7 @@ import android.widget.TextView;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.LinkedHashMap;
-import java.util.List;
+import com.mmwtl.bars.BarOrder;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -81,7 +81,7 @@ final class StatusBarView extends FrameLayout {
     private final MediaSessionTracker mediaTracker;
     private final ProjectionController projectionController;
 
-    private final LinearLayout barRow;
+    private final BarRow barRow;
     private final TextView clockView;
     private final TextView dateView;
     private final TextView appChipView;
@@ -124,8 +124,7 @@ final class StatusBarView extends FrameLayout {
     private final TextView netLabelView;
     private final BarIcons.IconDrawable settingsIcon;
     private final ImageView settingsView;
-    private final View leftSpacer;
-    private final View rightSpacer;
+    private boolean mediaAvailable;
     private final Map<String, View> topElements = new LinkedHashMap<>();
 
     private BarConfig config = BarConfig.DEFAULT;
@@ -245,7 +244,7 @@ final class StatusBarView extends FrameLayout {
                 String action = intent != null ? intent.getAction() : null;
                 if (BarConfig.ACTION_HOME_VISIBILITY_CHANGED.equals(action)) {
                     launcherHomeVisible = intent.getBooleanExtra(BarConfig.EXTRA_ON_HOME, false);
-                    applyClockDateVisibility();
+                    applyHomeVisibility();
                     return;
                 }
                 if (ACTION_VOLUME_CHANGED.equals(action) || ACTION_STREAM_MUTE_CHANGED.equals(action)) {
@@ -275,7 +274,7 @@ final class StatusBarView extends FrameLayout {
         setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
-        barRow = new LinearLayout(context);
+        barRow = new BarRow(context);
         barRow.setOrientation(LinearLayout.HORIZONTAL);
         barRow.setGravity(Gravity.CENTER_VERTICAL);
         barRow.setPadding(dp(28), dp(6), dp(24), dp(6));
@@ -315,7 +314,6 @@ final class StatusBarView extends FrameLayout {
         appChipView.setIncludeFontPadding(false);
         appChipView.setSingleLine(true);
         appChipView.setEllipsize(TextUtils.TruncateAt.END);
-        appChipView.setMaxWidth(dp(300));
         appChipView.setPadding(dp(14), dp(6), dp(14), dp(6));
         appChipView.setBackground(appChipBg);
         appChipView.setVisibility(View.GONE);
@@ -326,10 +324,6 @@ final class StatusBarView extends FrameLayout {
         LinearLayout.LayoutParams chipLp = wrapParams();
         chipLp.leftMargin = dp(20);
         barRow.addView(appChipView, chipLp);
-
-        // Centered media pill with flexible spacers on both sides
-        leftSpacer = new View(context);
-        barRow.addView(leftSpacer, new LinearLayout.LayoutParams(dp(12), 1, 1f));
 
         mediaPillBg = new GradientDrawable();
         mediaPillBg.setCornerRadius(dp(22));
@@ -352,7 +346,6 @@ final class StatusBarView extends FrameLayout {
         mediaTitleView.setIncludeFontPadding(false);
         mediaTitleView.setSingleLine(true);
         mediaTitleView.setEllipsize(TextUtils.TruncateAt.END);
-        mediaTitleView.setMaxWidth(dp(440));
         mediaPill.setOnClickListener(v -> popupController.toggle(StatusPopupController.Tab.MEDIA));
         LinearLayout.LayoutParams mediaTxtLp = wrapParams();
         mediaTxtLp.leftMargin = dp(10);
@@ -360,9 +353,6 @@ final class StatusBarView extends FrameLayout {
         mediaPill.addView(mediaTitleView, mediaTxtLp);
 
         barRow.addView(mediaPill, wrapParams());
-
-        rightSpacer = new View(context);
-        barRow.addView(rightSpacer, new LinearLayout.LayoutParams(dp(12), 1, 1f));
 
         // Right: Volume pill + GPS + Hotspot + Wi-Fi + Bluetooth + Network + Settings
         volumePillBg = new GradientDrawable();
@@ -494,6 +484,8 @@ final class StatusBarView extends FrameLayout {
         addView(volumeOverlay, new FrameLayout.LayoutParams(
                 dp(440), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
+        barRow.app = appChipView;
+        barRow.media = mediaPill;
         topElements.put("clock", clockView);
         topElements.put("date", dateView);
         topElements.put("app_chip", appChipView);
@@ -556,6 +548,9 @@ final class StatusBarView extends FrameLayout {
         clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f * scale);
         dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f * scale);
         appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * scale);
+        appChipView.setWidth(dp(Math.round(180 * scale)));
+        appChipView.setGravity(Gravity.CENTER);
+        mediaTitleView.setWidth(dp(Math.round(265 * scale)));
         int pillPadV = dp(Math.max(2, Math.round(5 * heightScale)));
         int chipPadH = dp(Math.max(10, Math.round(14 * scale)));
         appChipView.setPadding(chipPadH, pillPadV, chipPadH, pillPadV);
@@ -567,6 +562,8 @@ final class StatusBarView extends FrameLayout {
         int volIconPx = Math.min(maxInnerPx - pillPadV * 2, dp(Math.max(28, Math.round(38 * scale))));
         resizeSquare(volumeIconView, volIconPx);
         volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * scale);
+
+        volumeTextView.setMinWidth((int) Math.ceil(volumeTextView.getPaint().measureText("100%")));
 
         int overlayPadV = dp(Math.max(4, Math.round(7 * heightScale)));
         volumeOverlay.setPadding(dp(Math.max(16, Math.round(22 * scale))), overlayPadV,
@@ -601,6 +598,7 @@ final class StatusBarView extends FrameLayout {
 
         resizeSquare(netImgView, Math.min(maxInnerPx, dp(Math.max(26, Math.round(38 * scale)))));
         netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * scale);
+        netLabelView.setMinWidth((int) Math.ceil(netLabelView.getPaint().measureText("Без инета")));
     }
 
     private static void resizeSquare(View view, int sizePx) {
@@ -621,7 +619,7 @@ final class StatusBarView extends FrameLayout {
 
     private void applyElementVisibility() {
         applyElementOrder();
-        applyClockDateVisibility();
+        applyHomeVisibility();
         volumePill.setVisibility(config.topVolume ? View.VISIBLE : View.GONE);
         applyMediaSnapshot(mediaTracker.snapshot());
         refreshProjectionIcons();
@@ -637,36 +635,18 @@ final class StatusBarView extends FrameLayout {
 
     private void applyElementOrder() {
         if (topElements.isEmpty()) return;
-        List<String> order = config.topOrder;
-        int mediaIdx = order.indexOf("media");
         barRow.removeAllViews();
-
-        // Items before "media" sit on the left; "media" sits centered between two flex spacers;
-        // items after "media" sit on the right.
-        for (int i = 0; i < order.size(); i++) {
-            String id = order.get(i);
-            View v = topElements.get(id);
-            if (v == null) continue;
-            if (i == mediaIdx) {
-                barRow.addView(leftSpacer);
-                setHorizontalMargins(v, 0, 0);
-                barRow.addView(v);
-                barRow.addView(rightSpacer);
-            } else if (mediaIdx < 0 || i < mediaIdx) {
-                int left = (i == 0) ? 0 : dp(topGapDp(id));
-                setHorizontalMargins(v, left, 0);
-                barRow.addView(v);
+        for (String id : config.topOrder) {
+            if (BarOrder.CENTER.equals(id)) {
+                barRow.centerStart = barRow.getChildCount();
+            } else if (BarOrder.RIGHT.equals(id)) {
+                barRow.rightStart = barRow.getChildCount();
             } else {
-                boolean isLast = (i == order.size() - 1);
-                int right = isLast ? 0 : dp(topGapDp(id));
-                setHorizontalMargins(v, 0, right);
-                barRow.addView(v);
+                View view = topElements.get(id);
+                int gap = dp(topGapDp(id)) / 2;
+                setHorizontalMargins(view, gap, gap);
+                barRow.addView(view);
             }
-        }
-        if (mediaIdx < 0) {
-            barRow.addView(leftSpacer);
-            barRow.addView(mediaPill);
-            barRow.addView(rightSpacer);
         }
     }
 
@@ -706,16 +686,9 @@ final class StatusBarView extends FrameLayout {
         sampling.update(this, attachedToWindow && config.topTheme == BarConfig.THEME_BACKGROUND);
         boolean light = state.isLightStyle(safeContext);
         applyTheme(light);
-        applyClockDateVisibility();
         projectionController.onWindowStateChanged(state);
-
-        String appLabel = SystemActions.resolveAppLabel(safeContext, state.packageName);
-        if (!config.topAppChip || appLabel.isEmpty()) {
-            appChipView.setVisibility(View.GONE);
-        } else {
-            appChipView.setText(appLabel);
-            appChipView.setVisibility(View.VISIBLE);
-        }
+        appChipView.setText(SystemActions.resolveAppLabel(safeContext, state.packageName));
+        applyHomeVisibility();
     }
 
     private void applyTheme(boolean light) {
@@ -811,12 +784,9 @@ final class StatusBarView extends FrameLayout {
     private void applyMediaSnapshot(MediaSessionTracker.Snapshot snapshot) {
         try {
             popupController.updateMedia(config.topMedia ? snapshot : null);
-            if (!config.topMedia || snapshot == null || !snapshot.hasVisibleContent()) {
-                mediaPill.setVisibility(View.GONE);
-                return;
-            }
-            mediaTitleView.setText(snapshot.displayLabel());
-            mediaPill.setVisibility(View.VISIBLE);
+            mediaAvailable = snapshot != null && snapshot.hasVisibleContent();
+            if (mediaAvailable) mediaTitleView.setText(snapshot.displayLabel());
+            applyHomeVisibility();
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "applyMediaSnapshot failed", t);
         }
@@ -1030,12 +1000,18 @@ final class StatusBarView extends FrameLayout {
         androidAutoView.setVisibility(showAa ? View.VISIBLE : View.GONE);
     }
 
-    private void applyClockDateVisibility() {
+    private void applyHomeVisibility() {
         boolean onHome = launcherHomeVisible
                 || (lastWindowState != null && lastWindowState.isHomeScreen());
-        boolean hideOnHome = config.topHideClockOnHome && onHome;
-        clockView.setVisibility(config.topClock && !hideOnHome ? View.VISIBLE : View.GONE);
-        dateView.setVisibility(config.topDate && !hideOnHome ? View.VISIBLE : View.GONE);
+        int hidden = config.topKeepSpace ? View.INVISIBLE : View.GONE;
+        int time = config.topHideClockOnHome && onHome ? hidden : View.VISIBLE;
+        clockView.setVisibility(config.topClock ? time : View.GONE);
+        dateView.setVisibility(config.topDate ? time : View.GONE);
+        appChipView.setVisibility(!config.topAppChip ? View.GONE
+                : config.topHideAppOnHome && (onHome || appChipView.length() == 0) ? hidden
+                : appChipView.length() == 0 ? View.GONE : View.VISIBLE);
+        mediaPill.setVisibility(!config.topMedia || !mediaAvailable ? View.GONE
+                : config.topHideMediaOnHome && onHome ? hidden : View.VISIBLE);
     }
 
     private void refreshTime() {
