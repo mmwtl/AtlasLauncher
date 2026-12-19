@@ -20,6 +20,7 @@ import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Point;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -50,6 +51,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.NumberPicker;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -2205,12 +2207,14 @@ public final class SettingsActivity extends ScaledActivity {
         controlCard.addView(autoHintView);
         refreshAutoHint.run();
 
-        LinearLayout edgeCard = card(content, "Отступ нижнего бара",
-                "Док сообщает приложениям свою высоту. Приложение само решает, рисовать ли фон под доком. "
-                        + "Если прошивка не поддерживает отступ, док останется видимым поверх приложений.");
-        toggle(edgeCard, "Отступ по высоте дока", SystemUiBarsConfig.AUTO_INSET, true, notify);
-        LinearLayout insetCard = card(content, "Высота панелей",
-                "Высота дока и его автоматический отступ меняются сразу. Высоту окна верхней панели задаёт OneOS.");
+        LinearLayout insetCard = barSection(content, "Высота и отступ", () ->
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP) + " / "
+                        + SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP) + " px"
+                        + (SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.AUTO_INSET)
+                        ? "  ·  с отступом" : "  ·  без отступа"));
+        toggle(insetCard, "Отступ по высоте дока", SystemUiBarsConfig.AUTO_INSET, true, notify);
+        insetCard.addView(hint("Если прошивка не поддерживает отступ, док останется поверх приложений. "
+                + "Высота дока меняется сразу. Высоту окна верхней панели задаёт OneOS."));
         int currentNavInsetPx = SystemUiBarsController.getSystemNavBarHeightPx();
         int currentStatusInsetPx = SystemUiBarsController.getSystemStatusBarHeightPx();
         boolean navInsetActive = currentNavInsetPx > 0;
@@ -2296,10 +2300,10 @@ public final class SettingsActivity extends ScaledActivity {
         controller.addListener(barsListener);
         controller.refreshStatus();
 
-        LinearLayout topCard = card(content, "Верхний бар (строка состояния)",
-                "Тяните за ≡ для переноса или нажмите для выбора зоны. «+» добавляет разделитель. "
-                        + "По центру можно разместить несколько элементов.");
-        addBarAppearance(topCard, true, notify);
+        LinearLayout topCard = barSection(content, "Верхний бар", () -> barSummary(true));
+        addBarAppearance(expandable(topCard, "Оформление", () -> "Цвет, прозрачность, масштаб"), true, notify);
+        addZoneWidths(topCard, BarOrder.TOP_WIDTHS, notify);
+        topCard.addView(hint("Тяните плитку за значок или название. Нажатие открывает выбор зоны. «+» добавляет разделитель."));
         LinearLayout topList = column();
         topCard.addView(topList);
         renderReorderableBarList(topList, SystemUiBarsConfig.TOP_ORDER,
@@ -2310,10 +2314,10 @@ public final class SettingsActivity extends ScaledActivity {
         toggle(topCard, "Медиаплеер", SystemUiBarsConfig.TOP_HIDE_MEDIA_ON_HOME, false, notify);
         toggle(topCard, "Сохранять место скрытых элементов", SystemUiBarsConfig.TOP_KEEP_SPACE, true, notify);
 
-        LinearLayout bottomCard = card(content, "Нижний бар (навигация и климат)",
-                "Тяните за ≡ или нажмите для выбора зоны. «+» добавляет разделитель. "
-                        + "По умолчанию показана одна зона температуры (водитель).");
-        addBarAppearance(bottomCard, false, notify);
+        LinearLayout bottomCard = barSection(content, "Нижний бар", () -> barSummary(false));
+        addBarAppearance(expandable(bottomCard, "Оформление", () -> "Цвет, прозрачность, масштаб"), false, notify);
+        addZoneWidths(bottomCard, BarOrder.BOTTOM_WIDTHS, notify);
+        bottomCard.addView(hint("Тяните плитку за значок или название. Нажатие открывает выбор зоны. «+» добавляет разделитель."));
         LinearLayout bottomList = column();
         bottomCard.addView(bottomList);
         Runnable[] rebuildBottom = new Runnable[1];
@@ -2321,9 +2325,8 @@ public final class SettingsActivity extends ScaledActivity {
                 SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER, false, notify);
         rebuildBottom[0].run();
 
-        LinearLayout shortcutsCard = card(content, "Ярлыки и действия нижнего бара",
-                "Назначьте приложения или ярлыки для кнопок «Приложения», «Климат» и 5 слотов быстрого запуска. "
-                        + "Справа от каждого слота можно выбрать монохромную иконку.");
+        LinearLayout shortcutsCard = barSection(content, "Ярлыки и действия", () -> "Нижний бар");
+        shortcutsCard.addView(hint("Выберите действия кнопок «Приложения» и «Климат», приложения и иконки ярлыков."));
         toggle(shortcutsCard, "Монохромные иконки ярлыков",
                 SystemUiBarsConfig.BOTTOM_SHORTCUTS_MONOCHROME, false, notify);
         shortcutsCard.addView(hint("Если включено, на нижнем баре остаются выбранные монохромные иконки в стиле панели даже для назначенных приложений."));
@@ -2405,8 +2408,7 @@ public final class SettingsActivity extends ScaledActivity {
                 "Штатный климат OneOS"));
         refreshBarTargets.run();
 
-        LinearLayout actionsCard = card(content, "Сброс",
-                "Вернуть настройки элементов, порядок и высоту верхнего и нижнего баров по умолчанию.");
+        LinearLayout actionsCard = barSection(content, "Сброс", () -> "Обе панели");
         action(actionsCard, "Сбросить настройки баров", () -> {
             SharedPreferences.Editor editor = prefs.edit();
             editor.remove(SystemUiBarsConfig.EDGE_TO_EDGE);
@@ -2423,6 +2425,41 @@ public final class SettingsActivity extends ScaledActivity {
             SystemUiBarsConfig.notifyChanged(this);
             recreate();
         });
+    }
+
+    private String barSummary(boolean top) {
+        String key = top ? BarOrder.TOP_WIDTHS : BarOrder.BOTTOM_WIDTHS;
+        int[] widths = BarOrder.widths(prefs.getString(key, ""));
+        String zones = widths == null ? "Авто" : widths[0] + " / " + widths[1] + " / " + widths[2] + "%";
+        int scale = SystemUiBarsConfig.getInt(prefs, top ? SystemUiBarsConfig.TOP_SCALE_PCT
+                : SystemUiBarsConfig.BOTTOM_SCALE_PCT);
+        return "Зоны: " + zones + "  ·  Масштаб " + scale + "%";
+    }
+
+    private LinearLayout barSection(LinearLayout parent, String title, Supplier<String> summary) {
+        LinearLayout card = Ui.card(this);
+        parent.addView(card);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setMinimumHeight(dp(44));
+        header.addView(Ui.heading(this, title, 19), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView detail = Ui.text(this, summary.get(), 14, Ui.TEXT_SECONDARY);
+        header.addView(detail);
+        TextView arrow = Ui.text(this, "▾", 20, Ui.ACCENT);
+        arrow.setGravity(Gravity.END);
+        header.addView(arrow, new LinearLayout.LayoutParams(dp(34), -2));
+        card.addView(header);
+        LinearLayout body = column();
+        body.setVisibility(View.GONE);
+        card.addView(body);
+        header.setOnClickListener(v -> {
+            boolean open = body.getVisibility() == View.GONE;
+            body.setVisibility(open ? View.VISIBLE : View.GONE);
+            arrow.setText(open ? "▴" : "▾");
+            detail.setVisibility(open ? View.GONE : View.VISIBLE);
+            if (!open) detail.setText(summary.get());
+        });
+        return body;
     }
 
     private void renderReorderableBarList(LinearLayout container, String orderKey, String[] defaults,
@@ -2461,27 +2498,38 @@ public final class SettingsActivity extends ScaledActivity {
                 }
                 Toast.makeText(this, "Достигнут предел разделителей", Toast.LENGTH_SHORT).show();
             });
+            GradientDrawable marker = Ui.rounded(Ui.ACCENT, dp(2));
             col.setOnDragListener((v, event) -> {
-                if (event.getLocalState() != container) return false;
+                if (!(event.getLocalState() instanceof View)) return false;
+                View source = (View) event.getLocalState();
+                if (source.getParent() == null || source.getParent().getParent() != container) return false;
                 switch (event.getAction()) {
                     case DragEvent.ACTION_DRAG_ENTERED:
-                        col.setBackgroundColor(Ui.SURFACE_RAISED);
+                        col.getOverlay().add(marker);
+                        break;
+                    case DragEvent.ACTION_DRAG_ENDED:
+                        source.setAlpha(1f);
+                        col.getOverlay().remove(marker);
                         break;
                     case DragEvent.ACTION_DRAG_EXITED:
-                    case DragEvent.ACTION_DRAG_ENDED:
-                        col.setBackgroundColor(0);
+                        col.getOverlay().remove(marker);
                         break;
+                    case DragEvent.ACTION_DRAG_LOCATION:
                     case DragEvent.ACTION_DROP:
-                        String id = event.getClipData().getItemAt(0).getText().toString();
                         int target = end;
+                        int y = header.getBottom() + dp(4);
                         for (int j = 1; j < col.getChildCount(); j++) {
                             View child = col.getChildAt(j);
                             if (event.getY() < child.getTop() + child.getHeight() / 2f) {
                                 target = order.indexOf(child.getTag());
                                 break;
                             }
+                            y = child.getBottom() + dp(4);
                         }
-                        moveBarItem(order, id, target, save);
+                        marker.setBounds(dp(6), y - dp(2), col.getWidth() - dp(6), y + dp(2));
+                        if (event.getAction() == DragEvent.ACTION_DROP) {
+                            moveBarItem(order, (String) source.getTag(), target, save);
+                        }
                         break;
                 }
                 return true;
@@ -2494,36 +2542,47 @@ public final class SettingsActivity extends ScaledActivity {
                 LinearLayout row = new LinearLayout(this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setTag(id);
-                col.addView(row, margin(6, -2));
-                TextView handle = Ui.text(this, "≡", 22, Ui.TEXT_SECONDARY);
-                handle.setGravity(Gravity.CENTER);
-                handle.setContentDescription("Переместить " + label);
-                handle.setBackgroundColor(Ui.SURFACE_RAISED);
-                handle.setOnClickListener(v -> show(new AlertDialog.Builder(this).setTitle(label)
+                row.setBackground(Ui.rounded(Ui.SURFACE_RAISED, dp(12)));
+                row.setMinimumHeight(dp(58));
+                row.setPadding(0, dp(3), dp(6), dp(3));
+                col.addView(row, margin(8, -2));
+                TextView grip = Ui.text(this, "⠿", 21, Ui.TEXT_SECONDARY);
+                grip.setGravity(Gravity.CENTER);
+                grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                row.addView(grip, new LinearLayout.LayoutParams(dp(38), -2));
+                TextView name = Ui.text(this, label, 15, Ui.TEXT);
+                name.setPadding(0, dp(6), dp(5), dp(6));
+                row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+                row.setOnClickListener(v -> show(new AlertDialog.Builder(this).setTitle(label)
                         .setItems(titles, (dialog, which) -> moveBarItem(order, id, bounds[which + 1], save))));
-                attachBarDrag(handle, row, container, label, id);
-                row.addView(handle, new LinearLayout.LayoutParams(dp(42), dp(46)));
+                attachBarDrag(row, label, id);
                 if (divider) {
-                    Button remove = Ui.button(this, "Разделитель  ×");
+                    TextView remove = Ui.text(this, "×", 24, Ui.TEXT_SECONDARY);
+                    remove.setGravity(Gravity.CENTER);
                     remove.setContentDescription("Удалить разделитель");
                     remove.setOnClickListener(v -> {
                         order.remove(id);
                         save.run();
                     });
-                    row.addView(remove, new LinearLayout.LayoutParams(0, -2, 1f));
-                    continue;
+                    row.addView(remove, new LinearLayout.LayoutParams(dp(52), dp(50)));
+                } else {
+                    Switch sw = new Switch(this);
+                    sw.setContentDescription(label);
+                    sw.setChecked(SystemUiBarsConfig.isEnabled(prefs, key));
+                    sw.setPadding(dp(6), 0, dp(6), 0);
+                    sw.setOnCheckedChangeListener((v, enabled) -> {
+                        prefs.edit().putBoolean(key, enabled).apply();
+                        notify.run();
+                    });
+                    row.addView(sw, new LinearLayout.LayoutParams(-2, dp(50)));
                 }
-                Switch sw = toggle(row, label, key, SystemUiBarsConfig.defaultBool(key), notify);
-                sw.setTextSize(14);
-                sw.setPadding(dp(7), dp(6), 0, dp(6));
-                sw.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
             }
         }
     }
 
-    private void attachBarDrag(View handle, View row, LinearLayout container, String label, String id) {
+    private void attachBarDrag(View row, String label, String id) {
         int slop = ViewConfiguration.get(this).getScaledTouchSlop();
-        handle.setOnTouchListener(new View.OnTouchListener() {
+        row.setOnTouchListener(new View.OnTouchListener() {
             float x, y;
             boolean dragging;
 
@@ -2538,7 +2597,13 @@ public final class SettingsActivity extends ScaledActivity {
                     case MotionEvent.ACTION_MOVE:
                         if (!dragging && Math.hypot(event.getX() - x, event.getY() - y) > slop) {
                             dragging = v.startDragAndDrop(ClipData.newPlainText(label, id),
-                                    new View.DragShadowBuilder(row), container, 0);
+                                    new View.DragShadowBuilder(row) {
+                                        @Override public void onProvideShadowMetrics(Point size, Point touch) {
+                                            size.set(row.getWidth(), row.getHeight());
+                                            touch.set((int) x, (int) y);
+                                        }
+                                    }, row, View.DRAG_FLAG_OPAQUE);
+                            if (dragging) row.setAlpha(0.25f);
                         }
                         break;
                     case MotionEvent.ACTION_UP:
@@ -2651,13 +2716,12 @@ public final class SettingsActivity extends ScaledActivity {
         addBarSlider(parent, "Масштаб содержимого",
                 top ? SystemUiBarsConfig.TOP_SCALE_PCT : SystemUiBarsConfig.BOTTOM_SCALE_PCT,
                 SystemUiBarsConfig.MIN_SCALE_PCT, SystemUiBarsConfig.MAX_SCALE_PCT, notify);
-        addZoneWidths(parent, top ? BarOrder.TOP_WIDTHS : BarOrder.BOTTOM_WIDTHS, notify);
     }
 
     private void addZoneWidths(LinearLayout parent, String key, Runnable notify) {
         int[] saved = BarOrder.widths(prefs.getString(key, ""));
         int[] widths = saved == null ? new int[]{33, 34, 33} : saved;
-        LinearLayout controls = new LinearLayout(this);
+        LinearLayout controls = column();
         controls.setVisibility(saved == null ? View.GONE : View.VISIBLE);
         Runnable save = () -> {
             String value = widths[0] + "," + widths[1] + "," + widths[2];
@@ -2669,39 +2733,92 @@ public final class SettingsActivity extends ScaledActivity {
             save.run();
         });
         parent.addView(controls);
-        String[] names = {"Слева", "По центру", "Справа"};
+        controls.addView(hint("Тяните границу между зонами или нажмите на неё для точной настройки. "
+                + "Третья зона не меняется."));
+        LinearLayout track = new LinearLayout(this);
+        controls.addView(track, margin(8, dp(52)));
         TextView[] labels = new TextView[3];
-        SeekBar[] sliders = new SeekBar[3];
         Runnable update = () -> {
             for (int i = 0; i < 3; i++) {
-                labels[i].setText(getString(R.string.clock_slider, names[i], widths[i], "%"));
-                sliders[i].setProgress(widths[i] - 10);
+                labels[i].setText(String.format(java.util.Locale.ROOT, "%d%%", widths[i]));
+                ((LinearLayout.LayoutParams) labels[i].getLayoutParams()).weight = widths[i];
             }
+            track.requestLayout();
         };
         for (int i = 0; i < 3; i++) {
-            int zone = i;
-            LinearLayout cell = column();
-            controls.addView(cell, new LinearLayout.LayoutParams(0, -2, 1f));
-            labels[i] = Ui.text(this, "", 14, Ui.TEXT);
-            cell.addView(labels[i]);
-            SeekBar slider = sliders[i] = new SeekBar(this);
-            slider.setContentDescription("Ширина • " + names[i]);
-            slider.setMax(70);
-            cell.addView(slider, new LinearLayout.LayoutParams(-1, dp(44)));
-            slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                private int[] initial;
-
-                @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
-                    if (!user) return;
-                    BarOrder.adjust(widths, initial == null ? widths : initial, zone, progress + 10);
-                    update.run();
-                    save.run();
-                }
-                @Override public void onStartTrackingTouch(SeekBar bar) { initial = widths.clone(); }
-                @Override public void onStopTrackingTouch(SeekBar bar) { initial = null; }
+            labels[i] = Ui.heading(this, "", 16);
+            labels[i].setGravity(Gravity.CENTER);
+            labels[i].setBackground(Ui.rounded(Ui.SURFACE_RAISED, dp(8)));
+            track.addView(labels[i], new LinearLayout.LayoutParams(0, -1, widths[i]));
+            if (i == 2) break;
+            int boundary = i;
+            Button grip = Ui.button(this, "↔");
+            grip.setPadding(0, 0, 0, 0);
+            grip.setTextSize(21);
+            grip.setGravity(Gravity.CENTER);
+            grip.setBackground(Ui.rounded(Ui.ACCENT, dp(8)));
+            grip.setTextColor(Ui.ON_ACCENT);
+            String title = i == 0 ? "Ширина левой зоны, %" : "Ширина правой зоны, %";
+            grip.setContentDescription(title);
+            track.addView(grip, new LinearLayout.LayoutParams(dp(54), -1));
+            grip.setOnClickListener(v -> {
+                NumberPicker picker = new NumberPicker(this);
+                picker.setMinValue(10);
+                picker.setMaxValue(widths[boundary] + widths[boundary + 1] - 10);
+                picker.setWrapSelectorWheel(false);
+                picker.setValue(widths[boundary * 2]);
+                show(new AlertDialog.Builder(this).setTitle(title).setView(picker)
+                        .setNegativeButton("Отмена", null).setPositiveButton("Применить", (dialog, which) -> {
+                            picker.clearFocus();
+                            int value = picker.getValue();
+                            BarOrder.moveBoundary(widths, boundary, boundary == 0 ? value
+                                    : widths[1] + widths[2] - value);
+                            update.run();
+                            save.run();
+                        }));
             });
+            attachBoundaryDrag(grip, track, widths, boundary, update, save);
         }
         update.run();
+    }
+
+    private void attachBoundaryDrag(View grip, LinearLayout track, int[] widths, int boundary,
+                                    Runnable update, Runnable save) {
+        int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+        grip.setOnTouchListener(new View.OnTouchListener() {
+            float startX;
+            int startWidth;
+            boolean moved;
+
+            @Override public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = event.getRawX();
+                        startWidth = widths[boundary];
+                        moved = false;
+                        track.requestDisallowInterceptTouchEvent(true);
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = event.getRawX() - startX;
+                        if (!moved && Math.abs(dx) < slop) break;
+                        moved = true;
+                        int span = track.getWidth() - 2 * v.getWidth();
+                        int before = widths[boundary];
+                        BarOrder.moveBoundary(widths, boundary, startWidth + Math.round(100f * dx / span));
+                        if (before != widths[boundary]) {
+                            update.run();
+                            save.run();
+                        }
+                        break;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        track.requestDisallowInterceptTouchEvent(false);
+                        if (!moved && event.getActionMasked() == MotionEvent.ACTION_UP) v.performClick();
+                        break;
+                }
+                return true;
+            }
+        });
     }
 
     private void addBarSlider(LinearLayout parent, String label, String key, int min, int max, Runnable notify) {

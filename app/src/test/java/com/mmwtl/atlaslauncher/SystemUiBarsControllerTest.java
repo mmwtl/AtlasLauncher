@@ -203,23 +203,26 @@ public class SystemUiBarsControllerTest {
     }
 
     @Test
-    public void distributesZoneWidthsWithoutCumulativeRounding() {
+    public void movingBoundaryLeavesOppositeZoneFixed() {
         assertTrue(BarOrder.widths("") == null);
         assertTrue(BarOrder.widths("20,30,40") == null);
         assertTrue(BarOrder.widths("0,50,50") == null);
-        int[] initial = BarOrder.widths("30,40,30");
-        int[] widths = initial.clone();
-        for (int zone = 0; zone < 3; zone++) {
-            for (int value = 10; value <= 80; value++) {
-                BarOrder.adjust(widths, initial, zone, value);
-                assertEquals(value, widths[zone]);
+        for (int boundary = 0; boundary < 2; boundary++) {
+            int[] widths = BarOrder.widths("30,40,30");
+            for (int value = 0; value <= 100; value++) {
+                BarOrder.moveBoundary(widths, boundary, value);
+                assertEquals(30, widths[boundary == 0 ? 2 : 0]);
+                assertEquals(Math.max(10, Math.min(60, value)), widths[boundary]);
                 assertEquals(100, widths[0] + widths[1] + widths[2]);
                 for (int width : widths) assertTrue(width >= 10);
             }
         }
-        BarOrder.adjust(widths, initial, 1, 50);
-        assertEquals(25, widths[0]);
-        assertEquals(25, widths[2]);
+        int[] widths = BarOrder.widths("30,40,30");
+        BarOrder.moveBoundary(widths, 0, 40);
+        BarOrder.moveBoundary(widths, 1, 25);
+        assertEquals(40, widths[0]);
+        assertEquals(25, widths[1]);
+        assertEquals(35, widths[2]);
     }
 
     @Test

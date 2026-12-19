@@ -23,14 +23,11 @@ public final class BarOrder {
         return left + middle + right == 100 ? new int[]{left, middle, right} : null;
     }
 
-    public static void adjust(int[] widths, int[] initial, int zone, int percent) {
-        int a = (zone + 1) % 3;
-        int b = (zone + 2) % 3;
-        int rest = 100 - percent;
-        int share = Math.round((float) rest * initial[a] / (initial[a] + initial[b]));
-        widths[zone] = percent;
-        widths[a] = Math.max(10, Math.min(rest - 10, share));
-        widths[b] = rest - widths[a];
+    /** A boundary moves only space between its two neighbors. */
+    public static void moveBoundary(int[] widths, int leftZone, int leftPercent) {
+        int total = widths[leftZone] + widths[leftZone + 1];
+        widths[leftZone] = Math.max(10, Math.min(total - 10, leftPercent));
+        widths[leftZone + 1] = total - widths[leftZone];
     }
 
     public static List<String> parse(String raw, String[] defaults) {
