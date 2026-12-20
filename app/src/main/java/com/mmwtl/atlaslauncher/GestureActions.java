@@ -16,6 +16,7 @@ import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.Display;
 import android.view.KeyEvent;
@@ -92,7 +93,7 @@ final class GestureActions {
                 openRecents();
                 return true;
             case GestureMap.ASSIST:
-                keys.send(KeyEvent.KEYCODE_ASSIST);
+                openAssistant();
                 return true;
             case GestureMap.SCREENSHOT:
                 keys.send(KeyEvent.KEYCODE_SYSRQ);
@@ -130,6 +131,20 @@ final class GestureActions {
             default:
                 return false;
         }
+    }
+
+    private void openAssistant() {
+        // OneOS relays filtered keys after the system has already handled KEYCODE_ASSIST.
+        String selected = Settings.Secure.getString(context.getContentResolver(), "assistant");
+        ComponentName assistant = selected == null ? null : ComponentName.unflattenFromString(selected);
+        if (assistant == null) {
+            main.post(() -> Toast.makeText(context, "Выберите цифрового помощника в настройках Android",
+                    Toast.LENGTH_SHORT).show());
+            return;
+        }
+        // The selected component may be a voice service. Resolve its activity within the same app.
+        open(new Intent(Intent.ACTION_ASSIST).setPackage(assistant.getPackageName())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Цифровой помощник недоступен");
     }
 
     /** Opens AtlasLauncher straight away when it is HOME, so the system does not pick Launcher3 first. */
