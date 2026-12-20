@@ -438,9 +438,9 @@ final class SystemUiBarsController {
 
     /** Returns the current system {@code navigation_bar_height} in physical pixels (0 when stock on OneOS). */
     @SuppressLint({"DiscouragedApi", "InternalInsetResource"})
-    static int getSystemNavBarHeightPx() {
+    static int getSystemNavBarHeightPx(Context context) {
         try {
-            Resources sys = Resources.getSystem();
+            Resources sys = context.getApplicationContext().getResources();
             int id = sys.getIdentifier("navigation_bar_height", "dimen", "android");
             return id > 0 ? sys.getDimensionPixelSize(id) : 0;
         } catch (Throwable ignored) {
@@ -448,11 +448,18 @@ final class SystemUiBarsController {
         }
     }
 
+    // A device's system override must not travel with a launcher settings backup.
+    static int fixedBottomDp(Context context) {
+        int height = context.getSharedPreferences("bars_idmap", Context.MODE_PRIVATE).getInt("bottom_dp", 0);
+        float density = context.getApplicationContext().getResources().getDisplayMetrics().density;
+        return height > 0 && Math.round(height * density) == getSystemNavBarHeightPx(context) ? height : 0;
+    }
+
     /** Returns the current system {@code status_bar_height} in physical pixels (96 when stock on OneOS). */
     @SuppressLint({"DiscouragedApi", "InternalInsetResource"})
-    static int getSystemStatusBarHeightPx() {
+    static int getSystemStatusBarHeightPx(Context context) {
         try {
-            Resources sys = Resources.getSystem();
+            Resources sys = context.getApplicationContext().getResources();
             int id = sys.getIdentifier("status_bar_height", "dimen", "android");
             return id > 0 ? sys.getDimensionPixelSize(id) : 0;
         } catch (Throwable ignored) {
@@ -470,7 +477,7 @@ final class SystemUiBarsController {
         if (busy) return;
         busy = true;
         int safeBottom = SystemUiBarsConfig.clampBottomHeightDp(bottomHeightDp);
-        int safeTop = SystemUiBarsConfig.clampTopHeightDp(topHeightDp);
+        int safeTop = topHeightDp == 0 ? 0 : SystemUiBarsConfig.clampTopHeightDp(topHeightDp);
         Snapshot previous = snapshot;
         publish(State.BUSY, "Применение отступов…");
         worker.execute(() -> {
@@ -510,7 +517,7 @@ final class SystemUiBarsController {
 
                 byte[] patched = IdmapNavInsetPatcher.patchNavBarHeightDp(
                         original, navHeightId, navHeightLandId, safeBottom);
-                if (safeTop != SystemUiBarsConfig.DEFAULT_TOP_HEIGHT_DP || statusAlreadyPatched) {
+                if (safeTop > 0 && (safeTop != SystemUiBarsConfig.DEFAULT_TOP_HEIGHT_DP || statusAlreadyPatched)) {
                     patched = IdmapNavInsetPatcher.patchDimensDp(
                             patched,
                             new int[]{statusHeightId, statusHeightLandId, statusHeightPortId},
@@ -524,7 +531,12 @@ final class SystemUiBarsController {
                 if (!installOutput.contains(MARKER_IDMAP_OK)) {
                     throw new IOException("Не удалось записать @idmap: " + firstLine(installOutput));
                 }
-                String label = safeTop != SystemUiBarsConfig.DEFAULT_TOP_HEIGHT_DP
+                // Persist before restarting zygote, which also kills this process.
+                if (!appContext.getSharedPreferences("bars_idmap", Context.MODE_PRIVATE).edit()
+                        .putInt("bottom_dp", safeBottom).commit()) {
+                    throw new IOException("Отступ записан, но режим не сохранён. Повторите применение.");
+                }
+                String label = safeTop > 0
                         ? "Системные отступы (верх " + safeTop + " px, низ " + safeBottom + " px) записаны, перезапуск Android…"
                         : "Системный отступ " + safeBottom + " px записан, перезапуск Android…";
                 showToast(label);
@@ -559,6 +571,10 @@ final class SystemUiBarsController {
                 Log.i(TAG, "Disable nav inset output: " + output.trim());
                 if (!output.contains(MARKER_IDMAP_RESTORED)) {
                     throw new IOException("Не удалось восстановить @idmap: " + firstLine(output));
+                }
+                if (!appContext.getSharedPreferences("bars_idmap", Context.MODE_PRIVATE).edit()
+                        .remove("bottom_dp").commit()) {
+                    throw new IOException("Отступ восстановлен, но режим не сброшен. Повторите отмену.");
                 }
                 showToast("Системный отступ убран, перезапуск Android…");
                 restartZygote(endpoint);

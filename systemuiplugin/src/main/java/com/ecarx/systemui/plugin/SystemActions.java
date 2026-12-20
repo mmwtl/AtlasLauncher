@@ -461,9 +461,9 @@ final class SystemActions {
         return new VolumeState(0, 100, true, false);
     }
 
-    static int getNavigationBarHeightPx() {
+    static int getNavigationBarHeightPx(Context context) {
         try {
-            Resources sys = Resources.getSystem();
+            Resources sys = context.getResources();
             int id = sys.getIdentifier("navigation_bar_height", "dimen", "android");
             return id > 0 ? sys.getDimensionPixelSize(id) : 0;
         } catch (Throwable t) {

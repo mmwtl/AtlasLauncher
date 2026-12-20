@@ -2180,7 +2180,7 @@ public final class SettingsActivity extends ScaledActivity {
 
         LinearLayout controlCard = card(content, "Бары OneOS",
                 "Подменяет штатный плагин SystemUI через локальный ADB (mount --bind) и перезапускает SystemUI. "
-                        + "Настройки элементов ниже применяются сразу без перезапуска.");
+                        + "Фиксация нижнего бара требует перезапуска Android.");
         TextView statusView = hint("Статус: проверка…");
         controlCard.addView(statusView);
         SystemUiBarsController controller = SystemUiBarsController.get(this);
@@ -2207,34 +2207,46 @@ public final class SettingsActivity extends ScaledActivity {
         controlCard.addView(autoHintView);
         refreshAutoHint.run();
 
+        int fixedBottom = SystemUiBarsController.fixedBottomDp(this);
+        int currentNavInsetPx = SystemUiBarsController.getSystemNavBarHeightPx(this);
+        int currentStatusInsetPx = SystemUiBarsController.getSystemStatusBarHeightPx(this);
         LinearLayout insetCard = barSection(content, "Высота и отступ", () ->
                 SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP) + " / "
                         + SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP) + " px"
-                        + (SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.AUTO_INSET)
+                        + (fixedBottom > 0 ? "  ·  после применения" :
+                        SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.AUTO_INSET)
                         ? "  ·  с отступом" : "  ·  без отступа"));
-        toggle(insetCard, "Отступ по высоте дока", SystemUiBarsConfig.AUTO_INSET, true, notify);
-        insetCard.addView(hint("Если прошивка не поддерживает отступ, док останется поверх приложений. "
-                + "Высота дока меняется сразу. Высоту окна верхней панели задаёт OneOS."));
-        int currentNavInsetPx = SystemUiBarsController.getSystemNavBarHeightPx();
-        int currentStatusInsetPx = SystemUiBarsController.getSystemStatusBarHeightPx();
-        boolean navInsetActive = currentNavInsetPx > 0;
-        boolean statusInsetCustom = currentStatusInsetPx > 0
-                && currentStatusInsetPx != SystemUiBarsConfig.DEFAULT_TOP_HEIGHT_DP;
-        insetCard.addView(hint("Верхний бар"));
-        Button[] applyBtnHolder = new Button[1];
-        Button[] rollbackBtnHolder = new Button[1];
+        if (fixedBottom == 0) {
+            toggle(insetCard, "Отступ по высоте дока", SystemUiBarsConfig.AUTO_INSET, true, notify);
+            insetCard.addView(hint("Если прошивка не поддерживает отступ, док останется поверх приложений. "
+                    + "Высота дока меняется сразу. Высоту окна верхней панели задаёт OneOS."));
+        } else {
+            insetCard.addView(hint("Нижний бар зафиксирован. Новую высоту примените в разделе «Зафиксировать нижний бар»."));
+        }
+        LinearLayout reserve = barSection(content, "Зафиксировать нижний бар", () ->
+                fixedBottom > 0 ? "Включено · " + currentNavInsetPx + " px" : "Выключено");
+        reserve.addView(hint("Android зарезервирует место под бар даже при отключении панелей Atlas. "
+                + "Бар останется внизу при открытии клавиатуры. Автоматический отступ будет приостановлен."));
+        reserve.addView(hint("Включение, изменение высоты и отмена перезапускают Android (около 15–20 секунд)."));
+        reserve.addView(hint("Системные отступы сейчас: верх " + currentStatusInsetPx + " px, низ "
+                + currentNavInsetPx + " px."));
+        Switch includeTop = toggle(reserve, "Также изменить верхний отступ", false, on -> {});
+        Button applyInsetBtn = action(reserve, "", null);
+        Button rollbackInsetBtn = action(reserve, "Вернуть штатные отступы OneOS", null);
         Runnable refreshInsetControls = () -> {
-            int chosenTop = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP);
             int chosenBottom = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP);
-            String targetDesc = chosenTop != SystemUiBarsConfig.DEFAULT_TOP_HEIGHT_DP
-                    ? "верх " + chosenTop + " px, низ " + chosenBottom + " px"
-                    : "низ " + chosenBottom + " px";
-            boolean matchesCurrent = navInsetActive && currentNavInsetPx == chosenBottom
-                    && (currentStatusInsetPx == 0 || currentStatusInsetPx == chosenTop);
-            applyBtnHolder[0].setVisibility(matchesCurrent ? View.GONE : View.VISIBLE);
-            applyBtnHolder[0].setText("Применить (" + targetDesc + ")");
-            rollbackBtnHolder[0].setVisibility((navInsetActive || statusInsetCustom) ? View.VISIBLE : View.GONE);
+            int chosenTop = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP);
+            boolean changeTop = currentStatusInsetPx != chosenTop;
+            includeTop.setVisibility(changeTop ? View.VISIBLE : View.GONE);
+            includeTop.setText("Также изменить верхний отступ на " + chosenTop + " px");
+            applyInsetBtn.setVisibility(fixedBottom != chosenBottom || (changeTop && includeTop.isChecked())
+                    ? View.VISIBLE : View.GONE);
+            applyInsetBtn.setText((fixedBottom > 0 ? "Изменить высоту" : "Зафиксировать") + " · " + chosenBottom + " px");
+            rollbackInsetBtn.setVisibility(currentNavInsetPx > 0 || (currentStatusInsetPx > 0
+                    && currentStatusInsetPx != SystemUiBarsConfig.DEFAULT_TOP_HEIGHT_DP) ? View.VISIBLE : View.GONE);
         };
+        insetCard.addView(hint("Верхний бар"));
+        includeTop.setOnCheckedChangeListener((v, checked) -> refreshInsetControls.run());
         choice(insetCard, heightPresetLabels(SystemUiBarsConfig.TOP_HEIGHT_PRESETS),
                 nearestPresetIndex(SystemUiBarsConfig.TOP_HEIGHT_PRESETS,
                         SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP)),
@@ -2256,24 +2268,11 @@ public final class SettingsActivity extends ScaledActivity {
                     refreshInsetControls.run();
                 });
 
-        Button advanced = action(insetCard, "Резервные системные отступы (idmap)", null);
-        LinearLayout reserve = column();
-        insetCard.addView(reserve);
-        reserve.setVisibility(View.GONE);
-        advanced.setOnClickListener(v -> reserve.setVisibility(
-                reserve.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-        reserve.addView(hint("Системные значения OneOS без учёта дока: верх " + currentStatusInsetPx
-                + " px, низ " + currentNavInsetPx + " px. Если автоматический отступ не работает, "
-                + "можно задать отступы обеих панелей через idmap. Потребуется перезапуск Android."));
-        Button applyInsetBtn = action(reserve, "", null);
-        Button rollbackInsetBtn = action(reserve, "Вернуть штатные отступы OneOS", null);
-        applyBtnHolder[0] = applyInsetBtn;
-        rollbackBtnHolder[0] = rollbackInsetBtn;
-        applyInsetBtn.setOnClickListener(v -> {
-            int chosenTop = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP);
-            int chosenBottom = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP);
-            confirmBarInsetsEnable(controller, chosenTop, chosenBottom, applyInsetBtn, rollbackInsetBtn);
-        });
+        applyInsetBtn.setOnClickListener(v -> confirmBarInsetsEnable(controller,
+                includeTop.getVisibility() == View.VISIBLE && includeTop.isChecked()
+                        ? SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP) : 0,
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP),
+                applyInsetBtn, rollbackInsetBtn));
         rollbackInsetBtn.setOnClickListener(v -> confirmBarInsetsDisable(controller, applyInsetBtn, rollbackInsetBtn));
         refreshInsetControls.run();
 
@@ -2897,14 +2896,10 @@ public final class SettingsActivity extends ScaledActivity {
 
     private void confirmBarInsetsEnable(SystemUiBarsController controller, int topHeightDp, int bottomHeightDp,
                                         Button applyBtn, Button rollbackBtn) {
-        String desc = topHeightDp != SystemUiBarsConfig.DEFAULT_TOP_HEIGHT_DP
-                ? "верх " + topHeightDp + " px, низ " + bottomHeightDp + " px"
-                : "низ " + bottomHeightDp + " px";
-        String title = "Применить системные отступы (" + desc + ")?";
-        String message = "В кэше /data/resource-cache/ будет сохранён бэкап и заданы системные отступы (" + desc + "), "
-                + "затем выполнится перезапуск Android (~15–20 сек).\n\n"
-                + "Read-only разделы прошивки не затрагиваются. После перезапуска включите кастомные бары вручную "
-                + "виджетом или на этой странице.";
+        String title = "Зафиксировать нижний бар на " + bottomHeightDp + " px?";
+        String message = "Android перезапустится примерно на 15–20 секунд. Сохраните работу и выполняйте это на стоянке.\n\n"
+                + "Системный отступ останется и при выключенных барах Atlas. Для отмены выберите «Вернуть штатные отступы OneOS».";
+        if (topHeightDp > 0) message += "\n\nВерхний отступ также изменится на " + topHeightDp + " px.";
         show(new AlertDialog.Builder(this)
                 .setTitle(title)
                 .setMessage(message)
@@ -2912,22 +2907,18 @@ public final class SettingsActivity extends ScaledActivity {
                 .setPositiveButton("Применить и перезапустить", (dialog, which) -> {
                     applyBtn.setEnabled(false);
                     rollbackBtn.setEnabled(false);
-                    Runnable onError = () -> {
+                    controller.enableBarInsets(bottomHeightDp, topHeightDp, () -> {
                         applyBtn.setEnabled(true);
                         rollbackBtn.setEnabled(true);
-                    };
-                    controller.enableBarInsets(bottomHeightDp, topHeightDp, onError);
+                    });
                 }));
     }
 
     private void confirmBarInsetsDisable(SystemUiBarsController controller, Button applyBtn, Button rollbackBtn) {
-        String title = "Убрать системные отступы?";
-        String message = "Будет восстановлен исходный @idmap в /data/resource-cache/ и выполнен перезапуск Android (~15–20 сек).\n\n"
-                + "Read-only разделы прошивки не изменяются. После перезапуска экран вернётся к штатным отступам OneOS "
-                + "(верх 96 px, низ 0 px).";
         show(new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setMessage(message)
+                .setTitle("Вернуть штатные отступы OneOS?")
+                .setMessage("Будут восстановлены оба системных отступа и прежняя настройка автоматического отступа. "
+                        + "Android перезапустится примерно на 15–20 секунд. Выполняйте это на стоянке.")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Откатить и перезапустить", (dialog, which) -> {
                     applyBtn.setEnabled(false);

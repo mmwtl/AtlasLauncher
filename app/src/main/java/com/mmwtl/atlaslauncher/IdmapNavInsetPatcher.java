@@ -58,7 +58,11 @@ final class IdmapNavInsetPatcher {
     static byte[] patchNavBarHeightDp(byte[] original, int navHeightResId, int navHeightLandscapeResId,
                                       int heightDp) throws IOException {
         int id = navHeightResId != 0 ? navHeightResId : DEFAULT_NAV_BAR_HEIGHT_ID;
-        return patchDimensDp(original, new int[]{id, navHeightLandscapeResId}, heightDp);
+        byte[] patched = patchDimensDp(original, new int[]{id, navHeightLandscapeResId}, heightDp);
+        if (readNavBarHeightDp(patched, id) != heightDp) {
+            throw new IOException("В idmap нет высоты нижнего бара для портретного экрана");
+        }
+        return patched;
     }
 
     /**

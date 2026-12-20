@@ -149,14 +149,14 @@ public class MainActivity extends Activity {
 
     public static View createSystemUIWidget(Context context, Bundle bundle) {
         try {
-            Log.i(SystemActions.TAG, "createSystemUIWidget called: uid=" + Process.myUid()
-                    + " pid=" + Process.myPid()
-                    + " navBarHeightRes=" + SystemActions.getNavigationBarHeightPx() + "px");
             if (context == null) {
                 Log.e(SystemActions.TAG, "createSystemUIWidget received null context");
                 return null;
             }
             Context hostCtx = SystemActions.getHostContext(context);
+            Log.i(SystemActions.TAG, "createSystemUIWidget called: uid=" + Process.myUid()
+                    + " pid=" + Process.myPid()
+                    + " navBarHeightRes=" + SystemActions.getNavigationBarHeightPx(hostCtx) + "px");
             lastConfig = BarConfig.load(hostCtx);
             registerConfigListeners(hostCtx);
 

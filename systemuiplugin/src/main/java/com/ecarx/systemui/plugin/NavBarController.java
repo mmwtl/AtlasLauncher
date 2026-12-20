@@ -204,7 +204,7 @@ final class NavBarController {
             return;
         }
 
-        navBarHeightResPx = SystemActions.getNavigationBarHeightPx();
+        navBarHeightResPx = SystemActions.getNavigationBarHeightPx(safeContext);
         actualBarHeightPx = computeBarHeightPx(config != null ? config.bottomHeightDp : BarConfig.DEFAULT_BOTTOM_HEIGHT_DP);
         appliedScalePct = config != null ? config.bottomScalePct : BarConfig.DEFAULT_SCALE_PCT;
         fallbackReason = "none";

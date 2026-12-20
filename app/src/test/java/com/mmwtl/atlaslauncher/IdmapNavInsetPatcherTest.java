@@ -63,6 +63,13 @@ public class IdmapNavInsetPatcherTest {
     }
 
     @Test
+    public void rejectsLandscapeOnlyInsetBeforeRestart() {
+        byte[] landscape = buildSyntheticIdmap(0, new int[][]{{0x010501c2, 0x01, 0x7f050021}});
+        assertThrows(IOException.class, () -> IdmapNavInsetPatcher.patchNavBarHeightDp(
+                landscape, 0x010501c0, 0x010501c2, 96));
+    }
+
+    @Test
     public void supportsVariableDebugInfoLength() throws IOException {
         byte[] sample = buildSyntheticIdmap(37, new int[][]{
                 {0x010501c0, 0x01, 0x7f050021}

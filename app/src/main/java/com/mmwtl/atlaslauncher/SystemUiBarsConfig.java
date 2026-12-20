@@ -321,6 +321,12 @@ final class SystemUiBarsConfig {
         for (String key : INT_KEYS) {
             bundle.putInt(key, getInt(prefs, key));
         }
+        int fixedBottom = SystemUiBarsController.fixedBottomDp(context);
+        if (fixedBottom > 0) {
+            // OneOS reserves the IME area. Keep the dock at the bottom without a second inset.
+            bundle.putBoolean(AUTO_INSET, false);
+            bundle.putInt(BOTTOM_HEIGHT_DP, fixedBottom);
+        }
         AtlasTheme.Palette dayPalette = AtlasTheme.palette(context, false);
         AtlasTheme.Palette nightPalette = AtlasTheme.palette(context, true);
         boolean night = ThemeMode.isNight(context);
