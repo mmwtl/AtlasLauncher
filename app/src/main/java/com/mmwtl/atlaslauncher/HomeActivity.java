@@ -1034,6 +1034,8 @@ public final class HomeActivity extends Activity {
                 bottom = 0;
             } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !standaloneClimateDock
                     && SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.AUTO_INSET)
+                    // With a fixed dock OneOS already ends the HOME window above the bar.
+                    && SystemUiBarsController.fixedBottomDp(this) == 0
                     && latestSystemUiBars.state != SystemUiBarsController.State.OFF) {
                 // OneOS clears even the stable inset on swipe. Keep only the dock's space on HOME.
                 int height = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP);
