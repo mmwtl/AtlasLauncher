@@ -38,6 +38,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -1115,14 +1116,17 @@ final class NavBarController {
         card.addView(title);
 
         TextView body = new TextView(safeContext);
-        body.setText(snapshot);
+        body.setText(snapshot + "\n\nЗапрос данных WindowManager…");
         body.setTextColor(0xFFCBD5E1);
         body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         body.setTypeface(Typeface.MONOSPACE);
         LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bodyLp.topMargin = dp(16);
-        card.addView(body, bodyLp);
+        bodyLp.weight = 1;
+        ScrollView scroll = new ScrollView(safeContext);
+        scroll.addView(body);
+        card.addView(scroll, bodyLp);
 
         LinearLayout actions = new LinearLayout(safeContext);
         actions.setOrientation(LinearLayout.HORIZONTAL);
@@ -1180,6 +1184,13 @@ final class NavBarController {
                 lp.setTitle("AtlasSystemUIDiag");
                 windowManager.addView(card, lp);
                 diagOverlayView = card;
+                int displayId = windowManager.getDefaultDisplay().getDisplayId();
+                new Thread(() -> {
+                    String details = WindowDiagnostics.read(displayId);
+                    card.post(() -> {
+                        if (diagOverlayView == card) body.setText(snapshot + "\n\n" + details);
+                    });
+                }, "AtlasWindowDiagnostics").start();
                 return;
             } catch (Throwable t) {
                 Log.e(SystemActions.TAG, "Failed to show diagnostics overlay with type=" + type, t);
