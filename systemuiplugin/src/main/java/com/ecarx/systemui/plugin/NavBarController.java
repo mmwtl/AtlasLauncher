@@ -30,6 +30,7 @@ import android.util.Log;
 import android.util.TypedValue;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -101,6 +102,7 @@ final class NavBarController {
     private int appliedScalePct = BarConfig.DEFAULT_SCALE_PCT;
     private String fallbackReason = "none";
     private String lastInsetsLog = "none";
+    private View restoreHandle;
     private boolean forceVisible = false;
     private boolean lightStyle = false;
     private WindowState lastWindowState = new WindowState(0, 0, "", "", 0);
@@ -333,6 +335,7 @@ final class NavBarController {
     }
 
     private void detachNavBar() {
+        removeRestoreHandle();
         raisedDockHeight = 0;
         publishDockHeight(0);
         if (imeObserver != null) {
@@ -485,7 +488,8 @@ final class NavBarController {
         }
 
         if (navWindowRoot != null) {
-            boolean shouldHide = !forceVisible && state.isNavBarHidden();
+            if (config.bottomFixed || forceVisible) removeRestoreHandle();
+            boolean shouldHide = restoreHandle != null || (!forceVisible && state.isNavBarHidden());
             sampling.update(navWindowRoot, config.bottomTransparency > 0 && !shouldHide);
             int targetVis = shouldHide ? View.GONE : View.VISIBLE;
             if (navWindowRoot.getVisibility() != targetVis) {
@@ -498,8 +502,87 @@ final class NavBarController {
         applyCurrentTheme();
     }
 
+    private void removeRestoreHandle() {
+        if (restoreHandle == null) return;
+        windowManager.removeView(restoreHandle);
+        restoreHandle = null;
+    }
+
+    private void hideWithHandle() {
+        if (config.bottomFixed || forceVisible || restoreHandle != null) return;
+        FrameLayout handle = new SwipeFrame(safeContext, true);
+        handle.setContentDescription("Свайп вверх, чтобы вернуть нижний бар");
+        View pill = new View(safeContext);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(Color.WHITE);
+        shape.setStroke(dp(2), 0xCC14181F);
+        shape.setCornerRadius(dp(5));
+        pill.setBackground(shape);
+        handle.addView(pill, new FrameLayout.LayoutParams(dp(120), dp(10), Gravity.CENTER));
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(dp(180), dp(36),
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        lp.setTitle("AtlasDockHandle");
+        try {
+            windowManager.addView(handle, lp);
+        } catch (RuntimeException error) {
+            Log.w(SystemActions.TAG, "Cannot show dock handle", error);
+            return;
+        }
+        restoreHandle = handle;
+        applyWindowState(lastWindowState);
+    }
+
+    private class SwipeFrame extends FrameLayout {
+        private final boolean handle;
+        private float startX, startY;
+
+        SwipeFrame(Context context, boolean handle) {
+            super(context);
+            this.handle = handle;
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent event) {
+            if ((this != navWindowRoot && this != restoreHandle) || config.bottomFixed || forceVisible) {
+                return super.dispatchTouchEvent(event);
+            }
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    startX = event.getRawX();
+                    startY = event.getRawY();
+                    break;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    startY = Float.NaN;
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                case MotionEvent.ACTION_UP:
+                    float dy = (event.getRawY() - startY) * (handle ? -1 : 1);
+                    if (dy >= dp(28) && dy > Math.abs(event.getRawX() - startX) * 1.5f) {
+                        startY = Float.NaN;
+                        // Cancel the pressed button before changing the window.
+                        MotionEvent cancel = MotionEvent.obtain(event);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);
+                        cancel.recycle();
+                        if (handle) {
+                            removeRestoreHandle();
+                            applyWindowState(lastWindowState);
+                        } else {
+                            hideWithHandle();
+                        }
+                        return true;
+                    }
+                    break;
+            }
+            super.dispatchTouchEvent(event);
+            return true; // Keep tracking swipes starting between buttons.
+        }
+    }
+
     private View buildNavBarView(Context context, boolean bindLiveRefs) {
-        FrameLayout root = new FrameLayout(context) {
+        FrameLayout root = new SwipeFrame(context, false) {
             @Override
             protected void onConfigurationChanged(Configuration newConfig) {
                 super.onConfigurationChanged(newConfig);

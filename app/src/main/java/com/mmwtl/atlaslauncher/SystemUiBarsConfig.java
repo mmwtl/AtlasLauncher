@@ -112,6 +112,7 @@ final class SystemUiBarsConfig {
 
     // Content scale inside top/bottom bars (percentage, independent of bar height)
     static final String TOP_SCALE_PCT = "sysui_bar_top_scale_pct";
+    static final String BOTTOM_FIXED = "sysui_bar_bottom_fixed";
     static final String AUTO_INSET = "sysui_bar_auto_inset";
     static final String TOP_TRANSPARENCY = "sysui_bar_top_transparency";
     static final String BOTTOM_TRANSPARENCY = "sysui_bar_bottom_transparency";
@@ -194,7 +195,7 @@ final class SystemUiBarsConfig {
             BOTTOM_SCALE_PCT, TOP_THEME, BOTTOM_THEME, TOP_TRANSPARENCY, BOTTOM_TRANSPARENCY
     };
 
-    private static final String[] PALETTE_COLUMNS = {
+    private static final String[] EXTRA_COLUMNS = {
             ThemeProvider.COL_COLOR_SURFACE,
             ThemeProvider.COL_COLOR_TEXT_PRIMARY,
             ThemeProvider.COL_COLOR_TEXT_SECONDARY,
@@ -204,17 +205,17 @@ final class SystemUiBarsConfig {
             COL_NIGHT_SURFACE,
             COL_NIGHT_TEXT,
             COL_NIGHT_MUTED,
-            ThemeProvider.COL_THEME_MODE, COL_DAY_ACCENT, COL_NIGHT_ACCENT
+            ThemeProvider.COL_THEME_MODE, COL_DAY_ACCENT, COL_NIGHT_ACCENT, BOTTOM_FIXED
     };
 
     private static final String[] CURSOR_COLUMNS;
     static {
         int base = BOOL_KEYS.length + STRING_KEYS.length + INT_KEYS.length;
-        CURSOR_COLUMNS = new String[base + PALETTE_COLUMNS.length];
+        CURSOR_COLUMNS = new String[base + EXTRA_COLUMNS.length];
         System.arraycopy(BOOL_KEYS, 0, CURSOR_COLUMNS, 0, BOOL_KEYS.length);
         System.arraycopy(STRING_KEYS, 0, CURSOR_COLUMNS, BOOL_KEYS.length, STRING_KEYS.length);
         System.arraycopy(INT_KEYS, 0, CURSOR_COLUMNS, BOOL_KEYS.length + STRING_KEYS.length, INT_KEYS.length);
-        System.arraycopy(PALETTE_COLUMNS, 0, CURSOR_COLUMNS, base, PALETTE_COLUMNS.length);
+        System.arraycopy(EXTRA_COLUMNS, 0, CURSOR_COLUMNS, base, EXTRA_COLUMNS.length);
     }
 
     private SystemUiBarsConfig() {
@@ -322,6 +323,7 @@ final class SystemUiBarsConfig {
             bundle.putInt(key, getInt(prefs, key));
         }
         int fixedBottom = SystemUiBarsController.fixedBottomDp(context);
+        bundle.putInt(BOTTOM_FIXED, fixedBottom > 0 ? 1 : 0);
         if (fixedBottom > 0) {
             // OneOS reserves the IME area. Keep the dock at the bottom without a second inset.
             bundle.putBoolean(AUTO_INSET, false);

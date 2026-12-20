@@ -96,6 +96,7 @@ final class BarConfig {
     static final int DEFAULT_BOTTOM_HEIGHT_DP = 120;
 
     static final String TOP_SCALE_PCT = "sysui_bar_top_scale_pct";
+    static final String BOTTOM_FIXED = "sysui_bar_bottom_fixed";
     static final String AUTO_INSET = "sysui_bar_auto_inset";
     static final String TOP_TRANSPARENCY = "sysui_bar_top_transparency";
     static final String BOTTOM_TRANSPARENCY = "sysui_bar_bottom_transparency";
@@ -122,7 +123,7 @@ final class BarConfig {
             "nav", "music", "star", "phone", "camera",
             "", "", "", "",
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP,
-            DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true,
+            DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true, false,
             false, false, DEFAULT_SCALE_PCT,
             0, 0, 60, 60, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0, BarAppearance.THEME_MODE_AUTO
@@ -190,6 +191,7 @@ final class BarConfig {
     final int topScalePct;
     final int bottomScalePct;
     final boolean autoInset;
+    final boolean bottomFixed;
     final int topTheme, bottomTheme, topTransparency, bottomTransparency;
     final int atlasThemeMode;
     final BarAppearance.Palette atlasDay;
@@ -215,7 +217,7 @@ final class BarConfig {
               String bottomShortcutCustom3Icon,
               String topOrderRaw, String bottomOrderRaw, String topWidths, String bottomWidths,
               int topHeightDp, int bottomHeightDp,
-              int topScalePct, int bottomScalePct, boolean autoInset,
+              int topScalePct, int bottomScalePct, boolean autoInset, boolean bottomFixed,
               boolean mediaCover, boolean mediaTwoLines, int mediaTextPct,
               int topTheme, int bottomTheme, int topTransparency, int bottomTransparency,
               int surface, int text, int muted,
@@ -278,6 +280,7 @@ final class BarConfig {
         this.bottomHeightDp = clamp(bottomHeightDp, 72, 152);
         this.topScalePct = clamp(topScalePct, 75, 150);
         this.autoInset = autoInset;
+        this.bottomFixed = bottomFixed;
         this.topTheme = topTheme == THEME_ATLAS ? THEME_ATLAS : 0;
         this.bottomTheme = bottomTheme == THEME_ATLAS ? THEME_ATLAS : 0;
         this.topTransparency = clamp(topTransparency, 0, 100);
@@ -358,7 +361,7 @@ final class BarConfig {
                 b.getInt(BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP),
                 b.getInt(TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
                 b.getInt(BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT),
-                b.getBoolean(AUTO_INSET, true),
+                b.getBoolean(AUTO_INSET, true), b.getInt(BOTTOM_FIXED, 0) != 0,
                 b.getBoolean(MEDIA_COVER), b.getBoolean(MEDIA_TWO_LINES),
                 b.getInt(MEDIA_TEXT_PCT, DEFAULT_SCALE_PCT),
                 b.getInt(TOP_THEME), b.getInt(BOTTOM_THEME),
@@ -435,7 +438,7 @@ final class BarConfig {
                         colInt(c, BOTTOM_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP),
                         colInt(c, TOP_SCALE_PCT, DEFAULT_SCALE_PCT),
                         colInt(c, BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT),
-                        colBool(c, AUTO_INSET, true),
+                        colBool(c, AUTO_INSET, true), colBool(c, BOTTOM_FIXED, false),
                         colBool(c, MEDIA_COVER, false), colBool(c, MEDIA_TWO_LINES, false),
                         colInt(c, MEDIA_TEXT_PCT, DEFAULT_SCALE_PCT),
                         colInt(c, TOP_THEME, 0), colInt(c, BOTTOM_THEME, 0),
