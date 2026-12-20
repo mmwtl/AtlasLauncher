@@ -58,7 +58,7 @@ public class SystemUiBarsControllerTest {
 
     @Test
     public void enableScriptStagesBindsAndRestartsSystemUiSafely() {
-        String script = SystemUiBarsController.buildEnableScript("/data/user/0/com.geely.atlaslauncher/no_backup/atlas_systemui_plugin.apk");
+        String script = SystemUiBarsController.buildEnableScript("/data/user/0/com.geely.atlaslauncher/no_backup/atlas_systemui_plugin.apk", 10015);
         assertTrue(script.contains("'/data/user/0/com.geely.atlaslauncher/no_backup/atlas_systemui_plugin.apk'"));
         assertTrue(script.contains(SystemUiBarsController.STAGED_APK_PATH));
         assertTrue(script.contains(SystemUiBarsController.EMPTY_OAT_DIR));
@@ -69,14 +69,14 @@ public class SystemUiBarsControllerTest {
         assertTrue(script.contains("nsenter -t 1 -m --"));
         assertTrue(script.contains("mount --bind"));
         assertTrue(script.contains("umount -l"));
-        assertTrue(script.contains("pidof com.android.systemui"));
+        assertTrue(script.contains(SystemUiBarsController.systemUiPidCommand(10015)));
         assertFalse("Must not use pkill -f on own command line", script.contains("pkill -f"));
         assertTrue(script.contains(SystemUiBarsController.MARKER_MOUNT_OK));
     }
 
     @Test
     public void disableScriptUnmountsBothPathsAndRestartsSystemUi() {
-        String script = SystemUiBarsController.buildDisableScript(true);
+        String script = SystemUiBarsController.buildDisableScript(true, 10015);
         assertTrue(script.contains(SystemUiBarsController.TARGET_APK_PATH));
         assertTrue(script.contains(SystemUiBarsController.TARGET_OAT_DIR));
         assertTrue(script.contains("nsenter -t 1 -m --"));
@@ -84,15 +84,15 @@ public class SystemUiBarsControllerTest {
         assertTrue(script.contains("umount -l \"$TOAT\""));
         assertTrue(script.contains(SystemUiBarsController.MARKER_UMOUNT_OK));
         assertTrue(script.contains("settings delete global atlas_raised_dock_height_px"));
-        assertTrue(script.contains("pidof com.android.systemui"));
+        assertTrue(script.contains(SystemUiBarsController.systemUiPidCommand(10015)));
     }
 
     @Test
     public void combinedDisableDefersRestartUntilInsetsAreRestored() {
-        String script = SystemUiBarsController.buildDisableScript(false);
+        String script = SystemUiBarsController.buildDisableScript(false, 10015);
         assertTrue(script.contains("umount -l \"$TAPK\""));
         assertTrue(script.contains(SystemUiBarsController.MARKER_UMOUNT_OK));
-        assertFalse(script.contains("pidof com.android.systemui"));
+        assertFalse(script.contains(SystemUiBarsController.systemUiPidCommand(10015)));
         assertFalse(script.contains("killall"));
     }
 
@@ -165,6 +165,18 @@ public class SystemUiBarsControllerTest {
         assertTrue(SystemUiBarsController.shouldAutoEnable(true, 1));
         assertFalse(SystemUiBarsController.shouldAutoEnable(true, 2));
         assertFalse(SystemUiBarsController.shouldAutoEnable(true, 5));
+    }
+
+    @Test
+    public void systemUiPidIgnoresGeelyRecentsAndOtherProcessesOfSameUid() throws Exception {
+        String rows = "1000 5414 com.android.systemui\n10015 4872 com.android.systemui\n"
+                + "10015 5000 com.android.systemui:service\n";
+        String command = "ps() { printf '%s' '" + rows + "'; }; "
+                + SystemUiBarsController.systemUiPidCommand(10015);
+        Process process = new ProcessBuilder("sh", "-c", command).start();
+        assertEquals(0, process.waitFor());
+        assertEquals("4872\n", new String(process.getInputStream().readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8));
     }
 
     @Test

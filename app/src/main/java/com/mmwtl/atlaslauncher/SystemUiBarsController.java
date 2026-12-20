@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.os.Handler;
 import android.os.Looper;
@@ -364,7 +365,7 @@ final class SystemUiBarsController {
 
     private String readSystemUiPid(Endpoint endpoint) {
         try {
-            return adb.exec(endpoint.host, endpoint.port, "pidof com.android.systemui 2>/dev/null || true", 3_000);
+            return adb.exec(endpoint.host, endpoint.port, systemUiPidCommand(systemUiUid()), 3_000);
         } catch (IOException ignored) {
             return "";
         }
@@ -445,7 +446,7 @@ final class SystemUiBarsController {
 
     private void enableOn(Endpoint endpoint) throws IOException {
         File extracted = extractPluginApk();
-        String script = buildEnableScript(extracted.getAbsolutePath());
+        String script = buildEnableScript(extracted.getAbsolutePath(), systemUiUid());
         String output = adb.exec(endpoint.host, endpoint.port, script, 10_000);
         Log.i(TAG, "Enable output: " + output.trim());
         if (!output.contains(MARKER_MOUNT_OK)) {
@@ -456,7 +457,7 @@ final class SystemUiBarsController {
     }
 
     private void disableOn(Endpoint endpoint, boolean restoreInsets) throws IOException {
-        String script = buildDisableScript(!restoreInsets);
+        String script = buildDisableScript(!restoreInsets, systemUiUid());
         String output = adb.exec(endpoint.host, endpoint.port, script, 10_000);
         Log.i(TAG, "Disable output: " + output.trim());
         if (!output.contains(MARKER_UMOUNT_OK)) {
@@ -472,7 +473,7 @@ final class SystemUiBarsController {
             } catch (IOException error) {
                 // The plugin is already unmounted. Load stock SystemUI even if restoration failed.
                 publish(State.OFF, "Штатные");
-                adb.exec(endpoint.host, endpoint.port, buildRestartSystemUiSnippet(), 3_000);
+                adb.exec(endpoint.host, endpoint.port, buildRestartSystemUiSnippet(systemUiUid()), 3_000);
                 throw error;
             }
             showToast("Бары отключены, отступы восстановлены. Перезапуск Android…");
@@ -765,9 +766,9 @@ final class SystemUiBarsController {
         return false;
     }
 
-    static String buildEnableScript(String sourceApkPath) {
+    static String buildEnableScript(String sourceApkPath, int uid) {
         String quotedSource = shellQuote(sourceApkPath);
-        String restartCmd = buildRestartSystemUiSnippet();
+        String restartCmd = buildRestartSystemUiSnippet(uid);
         return "set -e; "
                 + "SRC=" + quotedSource + "; "
                 + "DST=" + shellQuote(STAGED_APK_PATH) + "; "
@@ -793,8 +794,8 @@ final class SystemUiBarsController {
                 + "else echo " + MARKER_MOUNT_FAIL + "; exit 1; fi";
     }
 
-    static String buildDisableScript(boolean restartSystemUi) {
-        String restartCmd = restartSystemUi ? buildRestartSystemUiSnippet() : ":";
+    static String buildDisableScript(boolean restartSystemUi, int uid) {
+        String restartCmd = restartSystemUi ? buildRestartSystemUiSnippet(uid) : ":";
         return "TAPK=" + shellQuote(TARGET_APK_PATH) + "; "
                 + "TOAT=" + shellQuote(TARGET_OAT_DIR) + "; "
                 + "run_ns() { if command -v nsenter >/dev/null 2>&1; then nsenter -t 1 -m -- \"$@\"; else \"$@\"; fi; }; "
@@ -848,11 +849,22 @@ final class SystemUiBarsController {
                 + "echo " + MARKER_IDMAP_RESTORED;
     }
 
-    private static String buildRestartSystemUiSnippet() {
-        // Avoid `pkill -f com.android.systemui` because our own shell command line contains that string.
-        return "PIDS=$(pidof com.android.systemui 2>/dev/null || true); "
-                + "if [ -n \"$PIDS\" ]; then kill $PIDS; "
-                + "else killall com.android.systemui 2>/dev/null || true; fi";
+    private int systemUiUid() throws IOException {
+        try {
+            return appContext.getPackageManager().getPackageUid("com.android.systemui", 0);
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IOException("Не найден пакет SystemUI", e);
+        }
+    }
+
+    static String systemUiPidCommand(int uid) {
+        // Geely Recents also runs as com.android.systemui, but under a different UID.
+        return "ps -A -o UID,PID,NAME | awk '$1 == " + uid + " && $3 == \"com.android.systemui\" {print $2}'";
+    }
+
+    private static String buildRestartSystemUiSnippet(int uid) {
+        return "PIDS=$(" + systemUiPidCommand(uid) + "); "
+                + "if [ -n \"$PIDS\" ]; then kill $PIDS; fi";
     }
 
     static String shellQuote(String value) {
