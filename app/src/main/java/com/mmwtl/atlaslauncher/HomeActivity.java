@@ -3509,7 +3509,7 @@ public final class HomeActivity extends Activity {
         } else if (isBuiltIn(placement.id, SYSTEM_UI_BARS_WIDGET_ID)) {
             hostView = SystemUiBarsWidget.create(this, placement, latestSystemUiBars, () -> {
                 if (editingWidgets) return;
-                SystemUiBarsController.get(this).toggle();
+                SystemUiBarsController.get(this).toggle(this);
             });
         } else {
             AppWidgetHostView widgetView;
@@ -4135,7 +4135,7 @@ public final class HomeActivity extends Activity {
         else if (isBuiltIn(placement.id, SYSTEM_UI_BARS_WIDGET_ID))
             SystemUiBarsWidget.update(this, view, placement, latestSystemUiBars, () -> {
                 if (editingWidgets) return;
-                SystemUiBarsController.get(this).toggle();
+                SystemUiBarsController.get(this).toggle(this);
             });
     }
 

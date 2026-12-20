@@ -76,7 +76,7 @@ public class SystemUiBarsControllerTest {
 
     @Test
     public void disableScriptUnmountsBothPathsAndRestartsSystemUi() {
-        String script = SystemUiBarsController.buildDisableScript();
+        String script = SystemUiBarsController.buildDisableScript(true);
         assertTrue(script.contains(SystemUiBarsController.TARGET_APK_PATH));
         assertTrue(script.contains(SystemUiBarsController.TARGET_OAT_DIR));
         assertTrue(script.contains("nsenter -t 1 -m --"));
@@ -85,6 +85,15 @@ public class SystemUiBarsControllerTest {
         assertTrue(script.contains(SystemUiBarsController.MARKER_UMOUNT_OK));
         assertTrue(script.contains("settings delete global atlas_raised_dock_height_px"));
         assertTrue(script.contains("pidof com.android.systemui"));
+    }
+
+    @Test
+    public void combinedDisableDefersRestartUntilInsetsAreRestored() {
+        String script = SystemUiBarsController.buildDisableScript(false);
+        assertTrue(script.contains("umount -l \"$TAPK\""));
+        assertTrue(script.contains(SystemUiBarsController.MARKER_UMOUNT_OK));
+        assertFalse(script.contains("pidof com.android.systemui"));
+        assertFalse(script.contains("killall"));
     }
 
     @Test

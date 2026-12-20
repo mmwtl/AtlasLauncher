@@ -2184,7 +2184,7 @@ public final class SettingsActivity extends ScaledActivity {
         TextView statusView = hint("Статус: проверка…");
         controlCard.addView(statusView);
         SystemUiBarsController controller = SystemUiBarsController.get(this);
-        Button toggleBtn = action(controlCard, "Включить кастомные бары", controller::toggle);
+        Button toggleBtn = action(controlCard, "Включить кастомные бары", () -> controller.toggle(this));
         TextView autoHintView = hint("");
         Runnable refreshAutoHint = () -> {
             String disabledReason = prefs.getString(SystemUiBarsConfig.AUTO_DISABLED_REASON, "");

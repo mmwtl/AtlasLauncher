@@ -1,6 +1,8 @@
 package com.mmwtl.atlaslauncher;
 
 import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Resources;
@@ -354,7 +356,7 @@ final class SystemUiBarsController {
     private void rollbackUnstableBars(Endpoint endpoint) {
         Log.e(TAG, "SystemUI unstable, restoring stock bars");
         try {
-            disableOn(endpoint);
+            disableOn(endpoint, false);
         } catch (IOException error) {
             Log.e(TAG, "Bars rollback failed", error);
         }
@@ -386,7 +388,29 @@ final class SystemUiBarsController {
     }
 
     /** Toggles custom SystemUI bars ON or OFF on a background thread and reports result via Toast and widget state. */
-    void toggle() {
+    void toggle(Activity activity) {
+        toggle(activity, ToggleAction.TOGGLE);
+    }
+
+    private enum ToggleAction { TOGGLE, KEEP_INSET, RESTORE_INSETS }
+
+    private void showDisableDialog(Activity activity) {
+        if (activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()) return;
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle("Отключить бары Atlas?")
+                .setMessage("Если оставить фиксацию, внизу может остаться пустое место. Автозапуск не изменится."
+                        + "\n\nСнятие фиксации вернёт оба штатных отступа OneOS, отключит автозапуск баров "
+                        + "и перезапустит Android на 15–20 секунд. Делайте это на стоянке.")
+                .setNeutralButton("Только отключить бары", (d, which) -> toggle(activity, ToggleAction.KEEP_INSET))
+                .setPositiveButton("Отключить и снять фиксацию", (d, which) -> toggle(activity, ToggleAction.RESTORE_INSETS))
+                .setNegativeButton("Отмена", null)
+                .show();
+        int screen = activity.getResources().getDisplayMetrics().widthPixels;
+        dialog.getWindow().setLayout(Math.min(screen - Ui.dp(activity, 48), Ui.dp(activity, 720)),
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private void toggle(Activity activity, ToggleAction action) {
         if (busy) return;
         busy = true;
         publish(State.BUSY, "Переключение…");
@@ -396,8 +420,14 @@ final class SystemUiBarsController {
                 adb.ensureRoot(endpoint.host, endpoint.port, 8_000);
                 String mounts = adb.exec(endpoint.host, endpoint.port, buildStatusCommand(), 3_000);
                 boolean currentlyMounted = isMountedFromProcMounts(mounts);
-                if (currentlyMounted) {
-                    disableOn(endpoint);
+                if (currentlyMounted && action == ToggleAction.TOGGLE && fixedBottomDp(appContext) > 0) {
+                    publish(State.ON, "Активны");
+                    main.post(() -> showDisableDialog(activity));
+                } else if (currentlyMounted) {
+                    disableOn(endpoint, action == ToggleAction.RESTORE_INSETS);
+                } else if (action != ToggleAction.TOGGLE) {
+                    // Another operation may have removed the mount while the dialog was open.
+                    publish(State.OFF, "Штатные");
                 } else {
                     enableOn(endpoint);
                     resetAutoEnableHealth(appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE));
@@ -425,15 +455,32 @@ final class SystemUiBarsController {
         showToast("Бары Atlas включены, SystemUI перезапускается");
     }
 
-    private void disableOn(Endpoint endpoint) throws IOException {
-        String script = buildDisableScript();
+    private void disableOn(Endpoint endpoint, boolean restoreInsets) throws IOException {
+        String script = buildDisableScript(!restoreInsets);
         String output = adb.exec(endpoint.host, endpoint.port, script, 10_000);
         Log.i(TAG, "Disable output: " + output.trim());
         if (!output.contains(MARKER_UMOUNT_OK)) {
             throw new IOException("Не удалось размонтировать плагин: " + firstLine(output));
         }
+        if (restoreInsets) {
+            try {
+                restoreBarInsets(endpoint);
+                if (!appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE).edit()
+                        .putBoolean(SystemUiBarsConfig.AUTO_ENABLE, false).commit()) {
+                    throw new IOException("Не удалось отключить автозапуск баров");
+                }
+            } catch (IOException error) {
+                // The plugin is already unmounted. Load stock SystemUI even if restoration failed.
+                publish(State.OFF, "Штатные");
+                adb.exec(endpoint.host, endpoint.port, buildRestartSystemUiSnippet(), 3_000);
+                throw error;
+            }
+            showToast("Бары отключены, отступы восстановлены. Перезапуск Android…");
+            restartZygote(endpoint);
+        } else {
+            showToast("Штатные бары OneOS восстановлены, SystemUI перезапускается");
+        }
         publish(State.OFF, "Штатные");
-        showToast("Штатные бары OneOS восстановлены, SystemUI перезапускается");
     }
 
     /** Returns the current system {@code navigation_bar_height} in physical pixels (0 when stock on OneOS). */
@@ -567,15 +614,7 @@ final class SystemUiBarsController {
             try {
                 Endpoint endpoint = findReachableEndpoint();
                 adb.ensureRoot(endpoint.host, endpoint.port, 8_000);
-                String output = adb.exec(endpoint.host, endpoint.port, buildRestoreIdmapScript(), 10_000);
-                Log.i(TAG, "Disable nav inset output: " + output.trim());
-                if (!output.contains(MARKER_IDMAP_RESTORED)) {
-                    throw new IOException("Не удалось восстановить @idmap: " + firstLine(output));
-                }
-                if (!appContext.getSharedPreferences("bars_idmap", Context.MODE_PRIVATE).edit()
-                        .remove("bottom_dp").commit()) {
-                    throw new IOException("Отступ восстановлен, но режим не сброшен. Повторите отмену.");
-                }
+                restoreBarInsets(endpoint);
                 showToast("Системный отступ убран, перезапуск Android…");
                 restartZygote(endpoint);
             } catch (IOException error) {
@@ -589,6 +628,18 @@ final class SystemUiBarsController {
                 busy = false;
             }
         });
+    }
+
+    private void restoreBarInsets(Endpoint endpoint) throws IOException {
+        String output = adb.exec(endpoint.host, endpoint.port, buildRestoreIdmapScript(), 10_000);
+        Log.i(TAG, "Disable nav inset output: " + output.trim());
+        if (!output.contains(MARKER_IDMAP_RESTORED)) {
+            throw new IOException("Не удалось восстановить @idmap: " + firstLine(output));
+        }
+        if (!appContext.getSharedPreferences("bars_idmap", Context.MODE_PRIVATE).edit()
+                .remove("bottom_dp").commit()) {
+            throw new IOException("Отступ восстановлен, но режим не сброшен. Повторите отмену.");
+        }
     }
 
     private void restartZygote(Endpoint endpoint) {
@@ -742,8 +793,8 @@ final class SystemUiBarsController {
                 + "else echo " + MARKER_MOUNT_FAIL + "; exit 1; fi";
     }
 
-    static String buildDisableScript() {
-        String restartCmd = buildRestartSystemUiSnippet();
+    static String buildDisableScript(boolean restartSystemUi) {
+        String restartCmd = restartSystemUi ? buildRestartSystemUiSnippet() : ":";
         return "TAPK=" + shellQuote(TARGET_APK_PATH) + "; "
                 + "TOAT=" + shellQuote(TARGET_OAT_DIR) + "; "
                 + "run_ns() { if command -v nsenter >/dev/null 2>&1; then nsenter -t 1 -m -- \"$@\"; else \"$@\"; fi; }; "
