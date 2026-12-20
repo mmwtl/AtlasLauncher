@@ -48,8 +48,6 @@ import java.util.Map;
 
 /**
  * Manages the custom bottom navigation bar window and compact diagnostics overlay.
- * Attempts {@code TYPE_NAVIGATION_BAR (2019)} first for true system insets, with automatic fallback
- * to OneOS OEM overlay type {@code 2059} ({@code geely_dock}) when {@code 2019} fails or conflicts.
  */
 final class NavBarController {
     /** Hidden platform constant {@code WindowManager.LayoutParams.TYPE_NAVIGATION_BAR}. */
@@ -91,7 +89,9 @@ final class NavBarController {
             new BarAppearance.Palette(0xFF10141C, 0xFFF3F6FA, 0xFFB8C6D8);
 
     private static final int ITYPE_EXTRA_NAVIGATION_BAR = extraNavigationType();
-    private boolean extraInsetAttached;
+    private static final int ITYPE_NAVIGATION_BAR = 1;
+    private static final int NO_INSET = -1;
+    private int attachedInset = NO_INSET;
     private final BarSampling sampling = new BarSampling(this::applyCurrentTheme);
     private boolean preferTypeNavBar;
     private boolean preview;
@@ -194,6 +194,10 @@ final class NavBarController {
 
     /** Creates or recreates the WindowManager-attached bottom navigation bar. */
     void attachOrRecreate() {
+        attachOrRecreate(attachedInset == ITYPE_NAVIGATION_BAR);
+    }
+
+    private void attachOrRecreate(boolean tryPrimary) {
         detachNavBar();
         if (windowManager == null) {
             Log.e(SystemActions.TAG, "WindowManager is null; cannot attach NavBar");
@@ -204,38 +208,31 @@ final class NavBarController {
         actualBarHeightPx = computeBarHeightPx(config != null ? config.bottomHeightDp : BarConfig.DEFAULT_BOTTOM_HEIGHT_DP);
         appliedScalePct = config != null ? config.bottomScalePct : BarConfig.DEFAULT_SCALE_PCT;
         fallbackReason = "none";
+        lastInsetsLog = "none";
 
         // OneOS SystemUI keeps its own empty NavigationBar0 window (type=2019) hidden/off-screen.
         // Even when navigation_bar_height > 0 (e.g. 120px via @idmap, which shrinks all apps to
         // [0, 1800]), rendering our bar in OEM type=2059 (geely_dock) fills that exact reserved
         // strip reliably without fighting SystemUI's hidden NavigationBar0 surface.
-        extraInsetAttached = false;
-        int[] candidates = preview ? new int[]{WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
-                : config.autoInset
-                ? new int[]{TYPE_OEM_DOCK, TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
-                : preferTypeNavBar
-                ? new int[]{TYPE_NAVIGATION_BAR, TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
-                : new int[]{TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY};
+        attachedInset = NO_INSET;
+        int overlay = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
+        int attachedType = TYPE_OEM_DOCK;
         View attachedView = null;
-        int attachedType = 0;
-        for (int i = 0; i < candidates.length; i++) {
-            int candidateType = candidates[i];
-            boolean provideInset = !preview && config.autoInset && i == 0;
-            View candidateView = buildNavBarView(safeContext, true);
-            candidateView.setOnApplyWindowInsetsListener((v, insets) -> {
-                try {
-                    lastInsetsLog = describeInsets(insets);
-                    Log.i(SystemActions.TAG, "NavBar insets received: " + lastInsetsLog);
-                } catch (Throwable ignored) {
+        if (!preview) {
+            if (config.autoInset) {
+                if (tryPrimary) attachedView = tryAddNavWindow(TYPE_OEM_DOCK, ITYPE_NAVIGATION_BAR);
+                if (attachedView == null) {
+                    attachedView = tryAddNavWindow(TYPE_OEM_DOCK, ITYPE_EXTRA_NAVIGATION_BAR);
                 }
-                return insets;
-            });
-            if (tryAddNavWindow(candidateView, candidateType, provideInset)) {
-                extraInsetAttached = provideInset;
-                attachedView = candidateView;
-                attachedType = candidateType;
-                break;
+            } else if (preferTypeNavBar) {
+                attachedView = tryAddNavWindow(TYPE_NAVIGATION_BAR, NO_INSET);
+                if (attachedView != null) attachedType = TYPE_NAVIGATION_BAR;
             }
+            if (attachedView == null) attachedView = tryAddNavWindow(TYPE_OEM_DOCK, NO_INSET);
+        }
+        if (attachedView == null) {
+            attachedType = overlay;
+            attachedView = tryAddNavWindow(overlay, NO_INSET);
         }
         if (attachedView == null) {
             activeWindowType = 0;
@@ -244,7 +241,7 @@ final class NavBarController {
         }
         activeWindowType = attachedType;
         navWindowRoot = attachedView;
-        if (extraInsetAttached) observeKeyboard(attachedView);
+        if (attachedInset != NO_INSET) observeKeyboard(attachedView);
 
         registerVolumeReceiver();
         startTempRefresh();
@@ -382,25 +379,35 @@ final class NavBarController {
         muteIconView = null;
     }
 
-    private boolean tryAddNavWindow(View view, int windowType, boolean provideInset) {
+    private View tryAddNavWindow(int windowType, int insetType) {
+        View view = buildNavBarView(safeContext, true);
+        view.setOnApplyWindowInsetsListener((v, insets) -> {
+            try {
+                lastInsetsLog = describeInsets(insets);
+                Log.i(SystemActions.TAG, "NavBar insets received: " + lastInsetsLog);
+            } catch (Throwable ignored) {
+            }
+            return insets;
+        });
         try {
             WindowManager.LayoutParams lp = createLayoutParams(windowType, actualBarHeightPx);
-            if (provideInset) {
+            if (insetType != NO_INSET) {
                 WindowManager.LayoutParams.class.getField("providesInsetsTypes")
-                        .set(lp, new int[]{ITYPE_EXTRA_NAVIGATION_BAR});
+                        .set(lp, new int[]{insetType});
             }
             windowManager.addView(view, lp);
-            return true;
+            attachedInset = insetType;
+            return view;
         } catch (Throwable t) {
             // WindowManagerGlobal may leave the failed view registered in mViews before ViewRootImpl.setView throws.
             try {
                 windowManager.removeViewImmediate(view);
             } catch (Throwable ignored) {
             }
-            fallbackReason = "type=" + windowType + " failed: "
+            fallbackReason = "type=" + windowType + " inset=" + insetType + " failed: "
                     + t.getClass().getSimpleName() + ": " + t.getMessage();
-            Log.e(SystemActions.TAG, "addView failed for type=" + windowType, t);
-            return false;
+            Log.e(SystemActions.TAG, fallbackReason, t);
+            return null;
         }
     }
 
@@ -1072,8 +1079,9 @@ final class NavBarController {
         return statusDiagnostics() + "\nUID: " + Process.myUid() + " | PID: " + Process.myPid()
                 + "\nNavWindow: " + typeDesc
                 + (preview ? "\nExtra inset: unavailable in preview"
-                        : "\nExtra inset " + ITYPE_EXTRA_NAVIGATION_BAR + ": "
-                        + (config.autoInset ? (extraInsetAttached ? "attached" : "fallback") : "off"))
+                        : attachedInset == ITYPE_NAVIGATION_BAR ? "\nОсновная навигация (1): attached"
+                        : "\nДополнительная навигация (" + ITYPE_EXTRA_NAVIGATION_BAR + "): "
+                        + (config.autoInset ? (attachedInset != NO_INSET ? "attached" : "fallback") : "off"))
                 + "\nPreferred: " + (preview ? "2038" : !config.autoInset && preferTypeNavBar ? "2019" : "2059")
                 + " | Fallback: " + fallbackReason
                 + "\nnavigation_bar_height: " + navBarHeightResPx + "px | Bar: " + actualBarHeightPx + "px"
@@ -1137,10 +1145,18 @@ final class NavBarController {
         card.addView(actions, actionsLp);
 
         String switchLabel = preferTypeNavBar ? "Режим 2059 (OEM)" : "Режим 2019 (NavBar)";
-        if (!preview && !config.autoInset) actions.addView(makeDiagButton(switchLabel, 0xFF2563EB, v -> {
-            preferTypeNavBar = !preferTypeNavBar;
+        if (config.autoInset) {
+            switchLabel = attachedInset == ITYPE_NAVIGATION_BAR
+                    ? "На дополнительную (" + ITYPE_EXTRA_NAVIGATION_BAR + ")" : "На основную (1)";
+        }
+        if (!preview) actions.addView(makeDiagButton(switchLabel, 0xFF2563EB, v -> {
             dismissDiagnostics();
-            attachOrRecreate();
+            if (config.autoInset) {
+                attachOrRecreate(attachedInset != ITYPE_NAVIGATION_BAR);
+            } else {
+                preferTypeNavBar = !preferTypeNavBar;
+                attachOrRecreate();
+            }
             showDiagnostics();
         }));
 
