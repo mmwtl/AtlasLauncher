@@ -2040,8 +2040,9 @@ public final class HomeActivity extends Activity {
         Drawable scrim = scrimView.getForeground();
         if (scrim != null) scrim.setAlpha(night ? 255 : Math.round(255 * (1 - tint / alphas[alphas.length - 1])));
         // The strong copy fades in over the weak one, so between the levels the blur grows evenly.
-        weakBlurView.setImageAlpha(Math.round(255 * Math.min(1, blur)));
-        strongBlurView.setImageAlpha(Math.round(255 * Math.max(0, Math.min(1, blur - 1))));
+        // TransitionDrawable changes its children's alpha while fading. Keep page opacity on the view.
+        weakBlurView.setAlpha(Math.min(1f, blur));
+        strongBlurView.setAlpha(Math.max(0f, Math.min(1f, blur - 1)));
     }
 
     /** Slides the backdrop to the page in view, as the pages slide to it. */
@@ -2103,8 +2104,9 @@ public final class HomeActivity extends Activity {
         Canvas canvas = new Canvas(sample);
         canvas.scale(1 / 8f, 1 / 8f);
         wallpaperView.draw(canvas);
-        weakBlurView.draw(canvas);
-        strongBlurView.draw(canvas);
+        // Direct draw() skips the view alpha normally applied by the parent.
+        drawBlurSample(canvas, weakBlurView);
+        drawBlurSample(canvas, strongBlurView);
         scrimView.draw(canvas);
         int[] pixels = new int[sample.getWidth() * sample.getHeight()];
         sample.getPixels(pixels, 0, sample.getWidth(), 0, 0, sample.getWidth(), sample.getHeight());
@@ -2119,6 +2121,14 @@ public final class HomeActivity extends Activity {
         }
         boolean darkIcons = lightness / pixels.length > 0.75f && darkPixels < (int) (pixels.length * 0.025f);
         setStatusBarIcons(darkIcons);
+    }
+
+    private static void drawBlurSample(Canvas canvas, ImageView view) {
+        float alpha = view.getAlpha();
+        if (alpha == 0f) return;
+        if (alpha < 1f) canvas.saveLayerAlpha(null, Math.round(255 * alpha));
+        view.draw(canvas);
+        if (alpha < 1f) canvas.restore();
     }
 
     private void setStatusBarIcons(boolean dark) {
