@@ -143,8 +143,11 @@ final class GestureActions {
             return;
         }
         // The selected component may be a voice service. Resolve its activity within the same app.
-        open(new Intent(Intent.ACTION_ASSIST).setPackage(assistant.getPackageName())
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Цифровой помощник недоступен");
+        Intent intent = new Intent(Intent.ACTION_VOICE_COMMAND).setPackage(assistant.getPackageName());
+        if (intent.resolveActivity(context.getPackageManager()) == null) {
+            intent.setAction(Intent.ACTION_ASSIST);
+        }
+        open(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Цифровой помощник недоступен");
     }
 
     /** Opens AtlasLauncher straight away when it is HOME, so the system does not pick Launcher3 first. */
