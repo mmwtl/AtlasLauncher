@@ -91,6 +91,9 @@ final class GestureActions {
             case GestureMap.RECENTS:
                 openRecents();
                 return true;
+            case GestureMap.ASSIST:
+                keys.send(KeyEvent.KEYCODE_ASSIST);
+                return true;
             case GestureMap.SCREENSHOT:
                 keys.send(KeyEvent.KEYCODE_SYSRQ);
                 return true;

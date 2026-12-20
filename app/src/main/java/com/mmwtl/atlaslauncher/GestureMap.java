@@ -41,6 +41,7 @@ final class GestureMap {
     static final String RECENTS = "RECENTS";
     // The notification shade opened by a key does not open on OneOS; a saved binding falls back to the default.
     private static final String REMOVED_NOTIFICATIONS = "NOTIFICATIONS";
+    static final String ASSIST = "ASSIST";
     static final String SCREENSHOT = "SCREENSHOT";
     static final String PLAY_PAUSE = "PLAY_PAUSE";
     static final String NEXT_TRACK = "NEXT_TRACK";
