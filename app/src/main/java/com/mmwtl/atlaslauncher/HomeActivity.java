@@ -307,6 +307,7 @@ public final class HomeActivity extends Activity {
     };
     private boolean standaloneClimateDock;
     private int desktopStatusBarInset;
+    private int desktopDockInset;
     private FrameLayout widgetRow;
     private GradientDrawable shortcutDropOutline;
     private int shortcutDragEdge;
@@ -507,6 +508,10 @@ public final class HomeActivity extends Activity {
             case STACK_INDICATORS:
                 if (!editingWidgets) scheduleShowWidgets();
                 break;
+            case SystemUiBarsConfig.AUTO_INSET:
+            case SystemUiBarsConfig.BOTTOM_HEIGHT_DP:
+                desktopContent.requestApplyInsets();
+                break;
             case CLIMATE_PANEL_HIDDEN:
                 applyClimatePanel();
                 applyDesktopContentHeight(prefs.getBoolean(CLIMATE_PANEL_HIDDEN, false));
@@ -575,7 +580,10 @@ public final class HomeActivity extends Activity {
     private final SystemUiBarsController.Listener systemUiBarsListener = snapshot -> {
         boolean changed = latestSystemUiBars != null && latestSystemUiBars.customActive != snapshot.customActive;
         latestSystemUiBars = snapshot;
-        if (changed) updateRecoveryBanner();
+        if (changed) {
+            updateRecoveryBanner();
+            desktopContent.requestApplyInsets();
+        }
         updateDesktopBuiltIns(SYSTEM_UI_BARS_WIDGET_ID);
     };
     private final TelemetryHub.Listener telemetryListener = snapshot -> {
@@ -1019,14 +1027,27 @@ public final class HomeActivity extends Activity {
                 if (stableTop > 0) desktopStatusBarInset = stableTop;
                 else if (desktopStatusBarInset == 0) desktopStatusBarInset = top;
             }
-            // Ignore bottom navigation insets while climate hiding is enabled, including during Recents.
+            int bottom = insets.getSystemWindowInsetBottom();
             if (prefs.getBoolean(CLIMATE_PANEL_HIDDEN, false)) {
                 // Keep transient space above the grid even when OneOS drops both top insets.
-                int reservedTop = Math.max(top, desktopStatusBarInset);
-                if (reservedTop != top || insets.getSystemWindowInsetBottom() != 0) {
-                    insets = insets.replaceSystemWindowInsets(insets.getSystemWindowInsetLeft(),
-                            reservedTop, insets.getSystemWindowInsetRight(), 0);
+                top = Math.max(top, desktopStatusBarInset);
+                bottom = 0;
+            } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !standaloneClimateDock
+                    && SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.AUTO_INSET)
+                    && latestSystemUiBars.state != SystemUiBarsController.State.OFF) {
+                // OneOS clears even the stable inset on swipe. Keep only the dock's space on HOME.
+                int height = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP);
+                int dock = Math.round(height * getApplicationContext().getResources().getDisplayMetrics().density);
+                if (bottom == dock) desktopDockInset = dock;
+                if (bottom == 0 && (desktopDockInset == dock || latestSystemUiBars.customActive)) {
+                    bottom = dock;
                 }
+            } else {
+                desktopDockInset = 0;
+            }
+            if (top != insets.getSystemWindowInsetTop() || bottom != insets.getSystemWindowInsetBottom()) {
+                insets = insets.replaceSystemWindowInsets(insets.getSystemWindowInsetLeft(),
+                        top, insets.getSystemWindowInsetRight(), bottom);
             }
             return view.onApplyWindowInsets(insets);
         });
