@@ -147,6 +147,9 @@ final class GestureActions {
         if (intent.resolveActivity(context.getPackageManager()) == null) {
             intent.setAction(Intent.ACTION_ASSIST);
         }
+        if ("com.yandex.aliceapp".equals(assistant.getPackageName())) {
+            intent.putExtra("com.yandex.quark.assistant.invocation_source", "VoiceActivation");
+        }
         open(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Цифровой помощник недоступен");
     }
 
