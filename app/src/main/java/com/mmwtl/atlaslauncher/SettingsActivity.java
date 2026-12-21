@@ -2719,6 +2719,8 @@ public final class SettingsActivity extends ScaledActivity {
                 case "carplay": return SystemUiBarsConfig.TOP_CARPLAY;
                 case "android_auto": return SystemUiBarsConfig.TOP_ANDROID_AUTO;
                 case "volume": return SystemUiBarsConfig.TOP_VOLUME;
+                case "wpc": return SystemUiBarsConfig.TOP_WPC;
+                case "usb": return SystemUiBarsConfig.TOP_USB;
                 case "gps": return SystemUiBarsConfig.TOP_GPS;
                 case "hotspot": return SystemUiBarsConfig.TOP_HOTSPOT;
                 case "wifi": return SystemUiBarsConfig.TOP_WIFI;
@@ -2757,6 +2759,8 @@ public final class SettingsActivity extends ScaledActivity {
                 case "carplay": return "CarPlay (при подключении)";
                 case "android_auto": return "Android Auto / OpenHeadUnit";
                 case "volume": return "Громкость";
+                case "wpc": return "Беспроводная зарядка";
+                case "usb": return "USB-флешка";
                 case "gps": return "GPS";
                 case "hotspot": return "Точка доступа";
                 case "wifi": return "Wi-Fi";

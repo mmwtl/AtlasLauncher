@@ -42,6 +42,8 @@ final class SystemUiBarsConfig {
     static final String TOP_CARPLAY = "sysui_bar_top_carplay";
     static final String TOP_ANDROID_AUTO = "sysui_bar_top_android_auto";
     static final String TOP_VOLUME = "sysui_bar_top_volume";
+    static final String TOP_WPC = "sysui_bar_top_wpc";
+    static final String TOP_USB = "sysui_bar_top_usb";
     static final String TOP_GPS = "sysui_bar_top_gps";
     static final String TOP_HOTSPOT = "sysui_bar_top_hotspot";
     static final String TOP_WIFI = "sysui_bar_top_wifi";
@@ -89,7 +91,7 @@ final class SystemUiBarsConfig {
     static final String[] DEFAULT_TOP_ORDER = {
             "clock", "date", "app_chip", "media",
             "carplay", "android_auto",
-            "volume", "gps", "hotspot", "wifi", "bluetooth", "network", "settings"
+            "volume", "wpc", "usb", "gps", "hotspot", "wifi", "bluetooth", "network", "settings"
     };
 
     static final String[] DEFAULT_BOTTOM_ORDER = {
@@ -147,6 +149,8 @@ final class SystemUiBarsConfig {
             TOP_CARPLAY,
             TOP_ANDROID_AUTO,
             TOP_VOLUME,
+            TOP_WPC,
+            TOP_USB,
             TOP_GPS,
             TOP_HOTSPOT,
             TOP_WIFI,

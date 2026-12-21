@@ -474,6 +474,10 @@ public class SystemUiBarsControllerTest {
                 "clock,wifi", SystemUiBarsConfig.DEFAULT_TOP_ORDER);
         assertTrue(topOrder.contains("carplay"));
         assertTrue(topOrder.contains("android_auto"));
+        assertTrue(topOrder.contains("wpc"));
+        assertTrue(topOrder.contains("usb"));
+        assertTrue(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_WPC));
+        assertTrue(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_USB));
     }
 
     @Test

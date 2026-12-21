@@ -109,7 +109,11 @@ final class StatusBarView extends FrameLayout {
     private final BarIcons.IconDrawable overlayVolMuteIcon;
     private final TextView overlayVolTextView;
 
+    private final BarIcons.IconDrawable wpcIcon;
+    private final BarIcons.IconDrawable usbIcon;
     private final BarIcons.IconDrawable gpsIcon;
+    private final ImageView wpcView;
+    private final ImageView usbView;
     private final ImageView gpsView;
     private final BarIcons.IconDrawable hotspotIcon;
     private final ImageView hotspotView;
@@ -125,6 +129,7 @@ final class StatusBarView extends FrameLayout {
     private final BarIcons.IconDrawable settingsIcon;
     private final ImageView settingsView;
     private boolean mediaAvailable;
+    private final AccessoryStatus accessories;
     private final Map<String, View> topElements = new LinkedHashMap<>();
 
     private static final BarAppearance.Palette NEUTRAL_LIGHT =
@@ -405,6 +410,15 @@ final class StatusBarView extends FrameLayout {
         volPillLp.rightMargin = dp(16);
         barRow.addView(volumePill, volPillLp);
 
+        wpcIcon = BarIcons.of(BarIcons.Kind.WPC, Color.WHITE);
+        wpcView = addStatusIcon(wpcIcon, dp(48), dp(8), null, null);
+        wpcView.setContentDescription("Беспроводная зарядка");
+        wpcView.setVisibility(GONE);
+        usbIcon = BarIcons.of(BarIcons.Kind.USB, Color.WHITE);
+        usbView = addStatusIcon(usbIcon, dp(48), dp(8), null, null);
+        usbView.setContentDescription("USB-флешка");
+        usbView.setVisibility(GONE);
+        accessories = new AccessoryStatus(safeContext, wpcView, usbView);
         gpsIcon = BarIcons.of(BarIcons.Kind.GPS, Color.WHITE);
         gpsView = addStatusIcon(gpsIcon, dp(48), dp(8),
                 v -> popupController.toggle(StatusPopupController.Tab.GPS),
@@ -510,6 +524,8 @@ final class StatusBarView extends FrameLayout {
         topElements.put("carplay", carPlayView);
         topElements.put("android_auto", androidAutoView);
         topElements.put("volume", volumePill);
+        topElements.put("wpc", wpcView);
+        topElements.put("usb", usbView);
         topElements.put("gps", gpsView);
         topElements.put("hotspot", hotspotView);
         topElements.put("wifi", wifiView);
@@ -527,7 +543,7 @@ final class StatusBarView extends FrameLayout {
         ImageView img = new ImageView(getContext());
         img.setImageDrawable(drawable);
         img.setPadding(dp(8), dp(8), dp(8), dp(8));
-        img.setOnClickListener(onClick);
+        if (onClick != null) img.setOnClickListener(onClick);
         if (onLongClick != null) img.setOnLongClickListener(onLongClick);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(iconDp + dp(16), iconDp + dp(16));
         lp.rightMargin = rightMarginDp;
@@ -548,6 +564,7 @@ final class StatusBarView extends FrameLayout {
         applyElementVisibility();
         applyWindowState(lastWindowState);
         syncLocationTracking();
+        if (attachedToWindow) accessories.update(config.topWpc, config.topUsb);
         refreshAll();
     }
 
@@ -610,6 +627,8 @@ final class StatusBarView extends FrameLayout {
         int iconSize = Math.min(maxStatusIcon, dp(Math.max(32, Math.round(48 * scale))));
         resizeStatusIcon(carPlayView, iconSize, iconPad);
         resizeStatusIcon(androidAutoView, iconSize, iconPad);
+        resizeStatusIcon(wpcView, iconSize, iconPad);
+        resizeStatusIcon(usbView, iconSize, iconPad);
         resizeStatusIcon(gpsView, iconSize, iconPad);
         resizeStatusIcon(hotspotView, iconSize, iconPad);
         resizeStatusIcon(wifiView, iconSize, iconPad);
@@ -767,6 +786,8 @@ final class StatusBarView extends FrameLayout {
         overlayVolIcon.setIconColor(primary);
         overlayVolMuteIcon.setIconColor(primary);
 
+        wpcIcon.setIconColor(primary);
+        usbIcon.setIconColor(primary);
         gpsIcon.setIconColor(primary);
         hotspotIcon.setIconColor(primary);
         wifiIcon.setIconColor(primary);
@@ -797,6 +818,7 @@ final class StatusBarView extends FrameLayout {
         mediaTracker.start();
         projectionController.start();
         syncLocationTracking();
+        accessories.update(config.topWpc, config.topUsb);
         refreshAll();
         triggerInternetProbe(false);
         handler.removeCallbacks(periodicRefresh);
@@ -807,6 +829,7 @@ final class StatusBarView extends FrameLayout {
     protected void onDetachedFromWindow() {
         sampling.stop();
         attachedToWindow = false;
+        accessories.update(false, false);
         stopHotspotClients();
         handler.removeCallbacks(periodicRefresh);
         touchingVolume = false;

@@ -59,6 +59,8 @@ final class BarIcons {
         VOLUME_MUTE,
         WIFI,
         HOTSPOT,
+        WPC,
+        USB,
         GPS,
         BLUETOOTH,
         NETWORK,
@@ -730,6 +732,34 @@ final class BarIcons {
                     } else if (indicator && !enabled) {
                         canvas.drawLine(4f * u, 4f * u, 20f * u, 20f * u, strokePaint);
                     }
+                    break;
+
+                case WPC:
+                    strokePaint.setStrokeWidth(1.7f * u);
+                    for (int radius = 7; radius <= 10; radius += 3) {
+                        rect.set((12 - radius) * u, (12 - radius) * u, (12 + radius) * u, (12 + radius) * u);
+                        canvas.drawArc(rect, -42f, 84f, false, strokePaint);
+                        canvas.drawArc(rect, 138f, 84f, false, strokePaint);
+                    }
+                    path.reset();
+                    path.moveTo(14 * u, 4 * u);
+                    path.lineTo(8 * u, 13 * u);
+                    path.lineTo(12 * u, 13 * u);
+                    path.lineTo(10 * u, 20 * u);
+                    path.lineTo(16 * u, 11 * u);
+                    path.lineTo(12 * u, 11 * u);
+                    path.close();
+                    canvas.drawPath(path, fillPaint);
+                    break;
+
+                case USB:
+                    strokePaint.setStrokeWidth(1.7f * u);
+                    canvas.drawRect(8 * u, 2 * u, 16 * u, 8 * u, strokePaint);
+                    canvas.drawPoint(10.5f * u, 5 * u, strokePaint);
+                    canvas.drawPoint(13.5f * u, 5 * u, strokePaint);
+                    rect.set(6 * u, 8 * u, 18 * u, 22 * u);
+                    canvas.drawRoundRect(rect, 2 * u, 2 * u, strokePaint);
+                    canvas.drawLine(11 * u, 18 * u, 13 * u, 18 * u, strokePaint);
                     break;
 
                 case GPS:
