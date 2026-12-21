@@ -2179,35 +2179,11 @@ public final class SettingsActivity extends ScaledActivity {
         Runnable notify = () -> SystemUiBarsConfig.notifyChanged(this);
 
         LinearLayout controlCard = card(content, "Бары OneOS",
-                "Подменяет штатный плагин SystemUI через локальный ADB или Telnet (mount --bind) и перезапускает SystemUI. "
-                        + "Фиксация нижнего бара требует перезапуска Android.");
+                "Заменяет штатные верхний и нижний бары OneOS панелями Atlas (требуется локальный ADB или Telnet с root).");
         TextView statusView = hint("Статус: проверка…");
         controlCard.addView(statusView);
         SystemUiBarsController controller = SystemUiBarsController.get(this);
         Button toggleBtn = action(controlCard, "Включить кастомные бары", () -> controller.toggle(this));
-        TextView autoHintView = hint("");
-        Runnable refreshAutoHint = () -> {
-            String disabledReason = prefs.getString(SystemUiBarsConfig.AUTO_DISABLED_REASON, "");
-            if (disabledReason != null && !disabledReason.isEmpty()) {
-                autoHintView.setText("Автозапуск был отключён (" + disabledReason
-                        + "). Включите тумблер снова после проверки.");
-            } else {
-                autoHintView.setText("Если 2 попытки подряд не сработают или SystemUI перезапустится со сбоем — "
-                        + "автозапуск отключится и останутся штатные бары OneOS.");
-            }
-        };
-        boolean[] syncingAutoSwitch = {false};
-        Switch autoSwitch = toggle(controlCard, "Включать автоматически при запуске",
-                prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false), on -> {
-                    if (syncingAutoSwitch[0]) return;
-                    prefs.edit().putBoolean(SystemUiBarsConfig.AUTO_ENABLE, on).apply();
-                    if (on) {
-                        SystemUiBarsController.resetAutoEnableHealth(prefs);
-                    }
-                    refreshAutoHint.run();
-                });
-        controlCard.addView(autoHintView);
-        refreshAutoHint.run();
 
         int fixedBottom = SystemUiBarsController.fixedBottomDp(this);
         int currentNavInsetPx = SystemUiBarsController.getSystemNavBarHeightPx(this);
@@ -2223,29 +2199,98 @@ public final class SettingsActivity extends ScaledActivity {
             insetCard.addView(hint("Если прошивка не поддерживает отступ, док останется поверх приложений. "
                     + "Высота дока меняется сразу. Высоту окна верхней панели задаёт OneOS."));
         } else {
-            insetCard.addView(hint("Нижний бар зафиксирован. Новую высоту примените в разделе «Фиксация и запуск со старта»."));
+            insetCard.addView(hint("Нижний бар зафиксирован. Новую высоту примените в разделе «Автозапуск»."));
         }
-        Supplier<String> systemSectionSummary = () -> {
+
+        Supplier<String> autostartSummary = () -> {
             boolean pinnedNow = controller.snapshot().pinned;
-            if (fixedBottom > 0 && pinnedNow) return "Отступ " + currentNavInsetPx + " px · прибиты";
-            if (fixedBottom > 0) return "Отступ " + currentNavInsetPx + " px";
-            if (pinnedNow) return "Прибиты со старта";
-            return "Выключено";
+            boolean autoNow = prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false);
+            List<String> parts = new ArrayList<>();
+            if (pinnedNow) parts.add("Прибиты со старта");
+            else if (autoNow) parts.add("Через лаунчер");
+            if (fixedBottom > 0) parts.add("Отступ " + currentNavInsetPx + " px");
+            return parts.isEmpty() ? "Выключено" : TextUtils.join(" · ", parts);
         };
-        LinearLayout reserve = barSection(content, "Фиксация и запуск со старта (экспериментально)",
-                systemSectionSummary);
-        TextView insetSubheading = Ui.heading(this, "Зафиксировать нижний бар", 16);
-        LinearLayout.LayoutParams insetSubLp = new LinearLayout.LayoutParams(-1, -2);
-        insetSubLp.topMargin = dp(6);
-        reserve.addView(insetSubheading, insetSubLp);
-        reserve.addView(hint("Android зарезервирует место под бар даже при отключении панелей Atlas. "
-                + "Бар останется внизу при открытии клавиатуры. Автоматический отступ будет приостановлен."));
-        reserve.addView(hint("Включение, изменение высоты и отмена перезапускают Android (около 15–20 секунд)."));
-        reserve.addView(hint("Системные отступы сейчас: верх " + currentStatusInsetPx + " px, низ "
-                + currentNavInsetPx + " px."));
-        Switch includeTop = toggle(reserve, "Также изменить верхний отступ", false, on -> {});
-        Button applyInsetBtn = action(reserve, "", null);
-        Button rollbackInsetBtn = action(reserve, "Вернуть штатные отступы OneOS", null);
+        LinearLayout autostart = barSection(content, "Автозапуск", autostartSummary);
+        Runnable refreshAutostartHeader = () -> {
+            View header = ((ViewGroup) autostart.getParent()).getChildAt(0);
+            if (header instanceof ViewGroup && ((ViewGroup) header).getChildCount() > 1) {
+                View summaryView = ((ViewGroup) header).getChildAt(1);
+                if (summaryView instanceof TextView) {
+                    ((TextView) summaryView).setText(autostartSummary.get());
+                }
+            }
+        };
+
+        TextView autoSubheading = Ui.heading(this, "Через лаунчер (mount --bind)", 16);
+        LinearLayout.LayoutParams firstSubLp = new LinearLayout.LayoutParams(-1, -2);
+        firstSubLp.topMargin = dp(6);
+        autostart.addView(autoSubheading, firstSubLp);
+        TextView autoHintView = hint("");
+        Runnable refreshAutoHint = () -> {
+            String disabledReason = prefs.getString(SystemUiBarsConfig.AUTO_DISABLED_REASON, "");
+            if (disabledReason != null && !disabledReason.isEmpty()) {
+                autoHintView.setText("Автозапуск был отключён (" + disabledReason
+                        + "). Включите тумблер снова после проверки.");
+            } else if (controller.snapshot().pinned) {
+                autoHintView.setText("Не требуется, пока бары прибиты со старта. "
+                        + "Обычный автозапуск включает бары уже после загрузки лаунчера через mount --bind.");
+            } else {
+                autoHintView.setText("После загрузки ГУ лаунчер сам подключится к ADB/Telnet, подменит плагин в памяти "
+                        + "и перезапустит SystemUI. После 2 сбоев подряд отключится сам и оставит штатные бары.");
+            }
+        };
+        boolean[] syncingAutoSwitch = {false};
+        Switch autoSwitch = toggle(autostart, "Включать автоматически при запуске",
+                prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false), on -> {
+                    if (syncingAutoSwitch[0]) return;
+                    prefs.edit().putBoolean(SystemUiBarsConfig.AUTO_ENABLE, on).apply();
+                    if (on) {
+                        SystemUiBarsController.resetAutoEnableHealth(prefs);
+                    }
+                    refreshAutoHint.run();
+                    refreshAutostartHeader.run();
+                });
+        autostart.addView(autoHintView);
+        refreshAutoHint.run();
+
+        View pinDivider = new View(this);
+        pinDivider.setBackgroundColor(Ui.SURFACE_RAISED);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(-1, dp(1));
+        divLp.topMargin = dp(18);
+        divLp.bottomMargin = dp(14);
+        autostart.addView(pinDivider, divLp);
+        autostart.addView(Ui.heading(this, "Прибить бары со старта (экспериментально)", 16));
+        autostart.addView(hint("Компилирует бары в RW-кэш ART (/data/dalvik-cache/arm64/), не трогая системные "
+                + "RO-разделы. Бары загружаются сразу при старте ГУ — без мелькания штатных панелей, "
+                + "без mount --bind и без ожидания ADB/Telnet."));
+        autostart.addView(hint("При обновлении прошивки или сбое SystemUI автоматически вернутся штатные бары."));
+        Button pinBtn = action(autostart, "Прибить бары со старта", null);
+        Button unpinBtn = action(autostart, "Снять прибитие и вернуть штатные", () -> controller.toggle(this));
+        unpinBtn.setVisibility(View.GONE);
+        pinBtn.setOnClickListener(v -> confirmPinBars(controller, pinBtn, unpinBtn, () -> {
+            syncingAutoSwitch[0] = true;
+            autoSwitch.setChecked(prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false));
+            syncingAutoSwitch[0] = false;
+            refreshAutoHint.run();
+            refreshAutostartHeader.run();
+        }));
+
+        View insetDivider = new View(this);
+        insetDivider.setBackgroundColor(Ui.SURFACE_RAISED);
+        LinearLayout.LayoutParams insetDivLp = new LinearLayout.LayoutParams(-1, dp(1));
+        insetDivLp.topMargin = dp(18);
+        insetDivLp.bottomMargin = dp(14);
+        autostart.addView(insetDivider, insetDivLp);
+        autostart.addView(Ui.heading(this, "Зафиксировать нижний бар (системный отступ)", 16));
+        autostart.addView(hint("Записывает высоту нижнего бара в системный отступ Android — приложения и клавиатура "
+                + "всегда оставляют место под бар с самого старта, даже если бары Atlas выключены. "
+                + "Автоматический отступ при этом приостанавливается."));
+        autostart.addView(hint("Включение, изменение высоты и отмена перезапускают Android (около 15–20 секунд). "
+                + "Системные отступы сейчас: верх " + currentStatusInsetPx + " px, низ " + currentNavInsetPx + " px."));
+        Switch includeTop = toggle(autostart, "Также изменить верхний отступ", false, on -> {});
+        Button applyInsetBtn = action(autostart, "", null);
+        Button rollbackInsetBtn = action(autostart, "Вернуть штатные отступы OneOS", null);
         Runnable refreshInsetControls = () -> {
             int chosenBottom = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP);
             int chosenTop = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP);
@@ -2289,28 +2334,6 @@ public final class SettingsActivity extends ScaledActivity {
         rollbackInsetBtn.setOnClickListener(v -> confirmBarInsetsDisable(controller, applyInsetBtn, rollbackInsetBtn));
         refreshInsetControls.run();
 
-        View pinDivider = new View(this);
-        pinDivider.setBackgroundColor(Ui.SURFACE_RAISED);
-        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(-1, dp(1));
-        divLp.topMargin = dp(18);
-        divLp.bottomMargin = dp(14);
-        reserve.addView(pinDivider, divLp);
-        reserve.addView(Ui.heading(this, "Прибить бары со старта", 16));
-        reserve.addView(hint("Записывает скомпилированный плагин баров в RW-кэш ART (/data/dalvik-cache/arm64/), "
-                + "не затрагивая RO-разделы. Бары загружаются сразу при старте ГУ — без mount --bind, "
-                + "мелькания штатных панелей и ожидания ADB/Telnet."));
-        reserve.addView(hint("При обновлении прошивки Android автоматически вернётся к штатным барам. "
-                + "Если SystemUI не запустится стабильно после прибития, кэш удалится автоматически."));
-        Button pinBtn = action(reserve, "Прибить бары со старта", null);
-        Button unpinBtn = action(reserve, "Снять прибитие и вернуть штатные", () -> controller.toggle(this));
-        unpinBtn.setVisibility(View.GONE);
-        pinBtn.setOnClickListener(v -> confirmPinBars(controller, pinBtn, unpinBtn, () -> {
-            syncingAutoSwitch[0] = true;
-            autoSwitch.setChecked(prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false));
-            syncingAutoSwitch[0] = false;
-            refreshAutoHint.run();
-        }));
-
         if (barsListener != null) {
             controller.removeListener(barsListener);
         }
@@ -2330,13 +2353,8 @@ public final class SettingsActivity extends ScaledActivity {
             unpinBtn.setEnabled(notBusy);
             pinBtn.setText(pinned ? "Пересобрать прибитые бары" : "Прибить бары со старта");
             unpinBtn.setVisibility(pinned ? View.VISIBLE : View.GONE);
-            View reserveHeader = ((ViewGroup) reserve.getParent()).getChildAt(0);
-            if (reserveHeader instanceof ViewGroup && ((ViewGroup) reserveHeader).getChildCount() > 1) {
-                View summaryView = ((ViewGroup) reserveHeader).getChildAt(1);
-                if (summaryView instanceof TextView) {
-                    ((TextView) summaryView).setText(systemSectionSummary.get());
-                }
-            }
+            refreshAutoHint.run();
+            refreshAutostartHeader.run();
             toggleBtn.setText(state == SystemUiBarsController.State.ON
                     ? "Вернуть штатные бары OneOS"
                     : state == SystemUiBarsController.State.BUSY
