@@ -802,8 +802,14 @@ public final class HomeActivity extends Activity {
         if (startupPending) {
             sendBroadcast(new Intent("com.android.launcher3.startup"));
             // Posted before the window is attached, the delays count from the first frame.
-            getWindow().getDecorView().postDelayed(this::preloadLauncher3, LAUNCHER3_PRELOAD_DELAY_MS);
-            getWindow().getDecorView().postDelayed(this::bindDimKeyService, BOOT_LOGO_HOLD_MS);
+            // With pinned bars SystemUI already booted with our bars and Launcher3 is not preloaded,
+            // so report boot complete to QNX right away without holding the boot logo for 5 s.
+            if (latestSystemUiBars != null && latestSystemUiBars.pinned) {
+                getWindow().getDecorView().post(this::bindDimKeyService);
+            } else {
+                getWindow().getDecorView().postDelayed(this::preloadLauncher3, LAUNCHER3_PRELOAD_DELAY_MS);
+                getWindow().getDecorView().postDelayed(this::bindDimKeyService, BOOT_LOGO_HOLD_MS);
+            }
         }
         startupPending = false;
     }
