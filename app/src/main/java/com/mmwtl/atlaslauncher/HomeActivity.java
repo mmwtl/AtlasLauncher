@@ -736,11 +736,12 @@ public final class HomeActivity extends Activity {
         connectivity.addAction(LocationManager.MODE_CHANGED_ACTION);
         registerReceiver(connectivityReceiver, connectivity);
         registerWifiNetworkCallback();
+        SystemUiBarsController barsController = SystemUiBarsController.get(this);
+        latestSystemUiBars = barsController.snapshot();
         buildHome();
         TelemetryHub telemetryHub = TelemetryHub.get(this);
         telemetryHub.addListener(telemetryListener);
         latestTelemetry = telemetryHub.snapshot();
-        SystemUiBarsController barsController = SystemUiBarsController.get(this);
         barsController.addListener(systemUiBarsListener);
         latestSystemUiBars = barsController.snapshot();
         barsController.checkRedirectOnStartup(prefs);
@@ -1025,7 +1026,13 @@ public final class HomeActivity extends Activity {
             if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !standaloneClimateDock) {
                 int stableTop = insets.getStableInsetTop();
                 if (stableTop > 0) desktopStatusBarInset = stableTop;
-                else if (desktopStatusBarInset == 0) desktopStatusBarInset = top;
+                else if (desktopStatusBarInset == 0) {
+                    desktopStatusBarInset = top > 0 ? top : SystemUiBarsController.getSystemStatusBarHeightPx(this);
+                }
+                // At boot HOME can lay out before SystemUI attaches the status bar window; keep its space steady.
+                if (top == 0 && desktopStatusBarInset > 0) {
+                    top = desktopStatusBarInset;
+                }
             }
             int bottom = insets.getSystemWindowInsetBottom();
             if (prefs.getBoolean(CLIMATE_PANEL_HIDDEN, false)) {
@@ -1037,11 +1044,14 @@ public final class HomeActivity extends Activity {
                     // With a fixed dock OneOS already ends the HOME window above the bar.
                     && SystemUiBarsController.fixedBottomDp(this) == 0
                     && latestSystemUiBars.state != SystemUiBarsController.State.OFF) {
-                // OneOS clears even the stable inset on swipe. Keep only the dock's space on HOME.
+                // OneOS clears even the stable inset on swipe. Keep only the dock's space on HOME,
+                // and reserve it upfront during boot while pinned or auto-enabled bars are starting.
                 int height = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP);
                 int dock = Math.round(height * getApplicationContext().getResources().getDisplayMetrics().density);
                 if (bottom == dock) desktopDockInset = dock;
-                if (bottom == 0 && (desktopDockInset == dock || latestSystemUiBars.customActive)) {
+                boolean expectingCustomBars = latestSystemUiBars.customActive
+                        || prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false);
+                if (bottom == 0 && (desktopDockInset == dock || expectingCustomBars)) {
                     bottom = dock;
                 }
             } else {

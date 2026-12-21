@@ -168,6 +168,9 @@ final class SystemUiBarsController {
     private SystemUiBarsController(Context context) {
         this.appContext = context.getApplicationContext();
         this.adb = new LocalAdbClient(this.appContext);
+        if (DalvikCachePluginPatcher.isPinnedLocally(resolveTargetApkPath())) {
+            this.snapshot = new Snapshot(State.ON, "Активны (прибиты)", true, true);
+        }
     }
 
     static SystemUiBarsController get(Context context) {
@@ -205,14 +208,18 @@ final class SystemUiBarsController {
         refreshStatus();
     }
 
-    /** Passive read-only check against {@code /proc/mounts} and {@code /data/dalvik-cache/}; does not escalate to root or modify anything. */
+    /** Passive read-only check against {@code /data/dalvik-cache/} and {@code /proc/mounts}; does not escalate to root or modify anything. */
     void refreshStatus() {
         if (busy) return;
         worker.execute(() -> {
             if (busy) return;
+            String targetApk = resolveTargetApkPath();
+            if (DalvikCachePluginPatcher.isPinnedLocally(targetApk)) {
+                publish(State.ON, "Активны (прибиты)", true);
+                return;
+            }
             try {
                 ShellTarget target = connect(false);
-                String targetApk = resolveTargetApkPath();
                 String statusOut = exec(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(targetApk), 3_000);
                 boolean mounted = isMountedFromProcMounts(statusOut, targetApk);
                 boolean pinned = isPinnedFromStatus(statusOut);

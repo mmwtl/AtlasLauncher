@@ -140,6 +140,59 @@ public class DalvikCachePluginPatcherTest {
                 () -> DalvikCachePluginPatcher.patchOdex(odex, new int[]{0xdeadbeef, expected[1]}, target));
     }
 
+    @Test
+    public void detectsLocalPinnedFilesOnlyWhenMarkerAndStockCrcsMatch() throws Exception {
+        File stockApk = tmp.newFile("stock.apk");
+        byte[] dex1 = DalvikCachePluginPatcher.makeEmptyDex();
+        byte[] dex2 = DalvikCachePluginPatcher.makeEmptyDex();
+        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(stockApk))) {
+            zos.putNextEntry(new ZipEntry("classes.dex"));
+            zos.write(dex1);
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("classes2.dex"));
+            zos.write(dex2);
+            zos.closeEntry();
+        }
+        int[] stockCrcs = DalvikCachePluginPatcher.readDexCrcs(stockApk);
+
+        File dexFile = tmp.newFile("cached.dex");
+        File vdexFile = tmp.newFile("cached.vdex");
+        try (FileOutputStream out = new FileOutputStream(dexFile)) {
+            out.write(new byte[0x1000]);
+            out.write("oat\n183\0--dex-file=/data/local/tmp/atlas_dalvik_stage.apk\0"
+                    .getBytes(StandardCharsets.US_ASCII));
+        }
+        byte[] vdex = new byte[64];
+        System.arraycopy("vdex021\0".getBytes(StandardCharsets.US_ASCII), 0, vdex, 0, 8);
+        System.arraycopy("002\0".getBytes(StandardCharsets.US_ASCII), 0, vdex, 8, 4);
+        ByteBuffer.wrap(vdex).order(ByteOrder.LITTLE_ENDIAN)
+                .putInt(0x0c, 2)
+                .putInt(0x1c, stockCrcs[0])
+                .putInt(0x20, stockCrcs[1]);
+        try (FileOutputStream out = new FileOutputStream(vdexFile)) {
+            out.write(vdex);
+        }
+
+        assertTrue(DalvikCachePluginPatcher.isPinnedFiles(stockApk, dexFile, vdexFile));
+
+        // Mismatched CRC (e.g., after an OTA updated the stock APK) must report not pinned.
+        ByteBuffer.wrap(vdex).order(ByteOrder.LITTLE_ENDIAN).putInt(0x1c, stockCrcs[0] ^ 1);
+        try (FileOutputStream out = new FileOutputStream(vdexFile)) {
+            out.write(vdex);
+        }
+        org.junit.Assert.assertFalse(DalvikCachePluginPatcher.isPinnedFiles(stockApk, dexFile, vdexFile));
+
+        // Stock dexopt output without Atlas marker must report not pinned even if CRCs match.
+        ByteBuffer.wrap(vdex).order(ByteOrder.LITTLE_ENDIAN).putInt(0x1c, stockCrcs[0]);
+        try (FileOutputStream out = new FileOutputStream(vdexFile)) {
+            out.write(vdex);
+        }
+        try (FileOutputStream out = new FileOutputStream(dexFile)) {
+            out.write("oat\n183\0--dex-file=oneOS_SystemUIPlugin.apk\0".getBytes(StandardCharsets.US_ASCII));
+        }
+        org.junit.Assert.assertFalse(DalvikCachePluginPatcher.isPinnedFiles(stockApk, dexFile, vdexFile));
+    }
+
     private static byte[] buildSyntheticOat183(String[] locations, int[] crcs) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         // Simulated ELF header padding before oatdata at 0x1000

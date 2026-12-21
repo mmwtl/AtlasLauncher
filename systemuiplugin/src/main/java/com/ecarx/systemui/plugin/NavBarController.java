@@ -93,7 +93,10 @@ final class NavBarController {
     private static final int ITYPE_NAVIGATION_BAR = 1;
     private static final int NO_INSET = -1;
     private int attachedInset = NO_INSET;
-    private final BarSampling sampling = new BarSampling(this::applyCurrentTheme);
+    private final BarSampling sampling = new BarSampling(this::applyCurrentTheme, true);
+    private String sampledPackage = "";
+    private boolean sampledNight;
+    private boolean sampledVisible;
     private boolean preferTypeNavBar;
     private boolean preview;
     private int activeWindowType = 0;
@@ -345,6 +348,8 @@ final class NavBarController {
         handler.removeCallbacks(tempRefreshTask);
         unregisterVolumeReceiver();
         sampling.stop();
+        sampledPackage = "";
+        sampledVisible = false;
         View old = navWindowRoot;
         navWindowRoot = null;
         backIcon = null;
@@ -470,6 +475,13 @@ final class NavBarController {
             attachOrRecreate();
             return;
         }
+        if (previous.bottomTransparency != config.bottomTransparency
+                || previous.bottomTheme != config.bottomTheme
+                || previous.atlasThemeMode != config.atlasThemeMode
+                || previous.onHomeHint != config.onHomeHint) {
+            sampledPackage = "";
+            sampledVisible = false;
+        }
         applyWindowState(lastWindowState);
         applyElementVisibility();
         refreshShortcutIcons();
@@ -490,7 +502,25 @@ final class NavBarController {
         if (navWindowRoot != null) {
             if (config.bottomFixed || forceVisible) removeRestoreHandle();
             boolean shouldHide = restoreHandle != null || (!forceVisible && state.isNavBarHidden());
-            sampling.update(navWindowRoot, config.bottomTransparency > 0 && !shouldHide);
+            boolean samplingEnabled = config.bottomTransparency > 0 && !shouldHide;
+            if (!samplingEnabled) {
+                sampling.stop();
+                sampledVisible = false;
+            } else {
+                String pkg = state.packageName == null ? "" : state.packageName;
+                boolean nightNow = BarConfig.isSystemNight(safeContext);
+                boolean pkgChanged = !pkg.isEmpty() && !pkg.equals(sampledPackage);
+                boolean nightChanged = nightNow != sampledNight;
+                boolean becameVisible = !sampledVisible;
+                if (pkgChanged || nightChanged || becameVisible) {
+                    if (!pkg.isEmpty()) sampledPackage = pkg;
+                    sampledNight = nightNow;
+                    sampledVisible = true;
+                    sampling.resample(navWindowRoot, true);
+                } else {
+                    sampling.update(navWindowRoot, true);
+                }
+            }
             int targetVis = shouldHide ? View.GONE : View.VISIBLE;
             if (navWindowRoot.getVisibility() != targetVis) {
                 navWindowRoot.setVisibility(targetVis);

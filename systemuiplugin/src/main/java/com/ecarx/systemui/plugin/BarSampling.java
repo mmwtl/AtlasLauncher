@@ -33,6 +33,8 @@ final class BarSampling {
     private static final int MODE_DIRECT = 1;
     private static final int MODE_HELPER = 2;
     private static final int MODE_UNAVAILABLE = 3;
+    /** Settle window before locking a one-shot sample after an app switch, avoiding launch-frame flicker. */
+    private static final long SETTLE_LOCK_MS = 1_200L;
 
     private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "atlas-bar-sampling");
@@ -41,6 +43,7 @@ final class BarSampling {
     });
 
     private final Runnable onChanged;
+    private final boolean lockAfterSettle;
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private View target;
@@ -48,6 +51,8 @@ final class BarSampling {
     private Boolean sampledLight;
     private boolean empty;
     private boolean pendingEmpty;
+    private boolean locked;
+    private boolean pendingLock;
     private float lastLuma = -1f;
 
     // Direct CompositionSamplingListener state
@@ -61,23 +66,49 @@ final class BarSampling {
     private Method helperDestroy;
 
     private final Runnable markEmptyTask = this::onEmptyDelayElapsed;
+    private final Runnable lockTask = this::onSettleTimerElapsed;
 
     private void onEmptyDelayElapsed() {
         try {
             pendingEmpty = false;
-            if (target != null && !empty) {
+            if (target != null && !locked && !empty) {
                 empty = true;
                 onChanged.run();
+                if (pendingLock && sampledLight != null) {
+                    lockCurrentSample();
+                }
             }
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "BarSampling empty timer failed", t);
         }
     }
 
+    private void onSettleTimerElapsed() {
+        try {
+            if (target == null || locked || !lockAfterSettle) return;
+            if (sampledLight != null && !pendingEmpty) {
+                lockCurrentSample();
+            } else {
+                // Wait for the first real sample (or pending empty confirmation), then lock immediately.
+                pendingLock = true;
+            }
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "BarSampling lock timer failed", t);
+        }
+    }
+
+    private void lockCurrentSample() {
+        locked = true;
+        pendingLock = false;
+        main.removeCallbacks(lockTask);
+        cancelPendingEmpty();
+        teardownActiveListeners(target);
+    }
+
     private final View.OnLayoutChangeListener layoutListener =
             (v, l, t, r, b, ol, ot, or_, ob) -> {
                 try {
-                    if (target == v && mode == MODE_DIRECT) {
+                    if (target == v && !locked && mode == MODE_DIRECT) {
                         tryRegisterDirect(v);
                     }
                 } catch (Throwable e) {
@@ -87,12 +118,12 @@ final class BarSampling {
 
     private final ViewTreeObserver.OnDrawListener drawListener = () -> {
         View v = target;
-        if (v != null && mode == MODE_DIRECT && !drawRetryPosted) {
+        if (v != null && !locked && mode == MODE_DIRECT && !drawRetryPosted) {
             drawRetryPosted = true;
             main.post(() -> {
                 drawRetryPosted = false;
                 removeDrawListener(v);
-                if (target == v && mode == MODE_DIRECT) {
+                if (target == v && !locked && mode == MODE_DIRECT) {
                     try {
                         tryRegisterDirect(v);
                     } catch (Throwable e) {
@@ -104,7 +135,12 @@ final class BarSampling {
     };
 
     BarSampling(Runnable onChanged) {
+        this(onChanged, false);
+    }
+
+    BarSampling(Runnable onChanged, boolean lockAfterSettle) {
         this.onChanged = onChanged;
+        this.lockAfterSettle = lockAfterSettle;
     }
 
     boolean hasSample() {
@@ -121,13 +157,15 @@ final class BarSampling {
 
     String summary() {
         if (target == null || mode == MODE_OFF) return "off";
+        String suffix = locked ? ", locked" : "";
         if (mode == MODE_DIRECT) {
             if (lastLuma < 0f) return "waiting";
             String state = empty ? "empty" : (Boolean.TRUE.equals(sampledLight) ? "light" : "dark");
-            return String.format(Locale.ROOT, "luma=%.3f (%s)", lastLuma, state);
+            return String.format(Locale.ROOT, "luma=%.3f (%s%s)", lastLuma, state, suffix);
         }
         if (mode == MODE_HELPER) {
-            return sampledLight == null ? "helper:waiting" : ("helper:" + (sampledLight ? "light" : "dark"));
+            return sampledLight == null ? "helper:waiting"
+                    : ("helper:" + (sampledLight ? "light" : "dark") + suffix);
         }
         return "unavailable";
     }
@@ -138,8 +176,37 @@ final class BarSampling {
             return;
         }
         if (target == view) return;
-        stop();
+        startSampling(view, true);
+    }
+
+    /**
+     * Triggers a fresh sample (e.g., when switching foreground apps) without clearing the current
+     * bar color until the new content is measured, then locks again after {@link #SETTLE_LOCK_MS}.
+     */
+    void resample(View view, boolean enabled) {
+        if (!enabled || view == null) {
+            stop();
+            return;
+        }
+        if (target == view && !locked && mode != MODE_OFF) {
+            scheduleLock();
+            return;
+        }
+        startSampling(view, target != view);
+    }
+
+    private void startSampling(View view, boolean resetSample) {
+        if (resetSample) {
+            stop();
+        } else {
+            main.removeCallbacks(lockTask);
+            cancelPendingEmpty();
+            teardownActiveListeners(target);
+            locked = false;
+            pendingLock = false;
+        }
         target = view;
+        scheduleLock();
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             startHelperFallback(view);
             return;
@@ -147,6 +214,14 @@ final class BarSampling {
         mode = MODE_DIRECT;
         view.addOnLayoutChangeListener(layoutListener);
         tryRegisterDirect(view);
+    }
+
+    private void scheduleLock() {
+        main.removeCallbacks(lockTask);
+        pendingLock = false;
+        if (lockAfterSettle) {
+            main.postDelayed(lockTask, SETTLE_LOCK_MS);
+        }
     }
 
     @TargetApi(Build.VERSION_CODES.Q)
@@ -238,7 +313,7 @@ final class BarSampling {
     }
 
     private void onLumaSample(CompositionSamplingListener sender, float medianLuma) {
-        if (sender != directListener || target == null || mode != MODE_DIRECT) return;
+        if (sender != directListener || target == null || locked || mode != MODE_DIRECT) return;
         if (Float.isNaN(medianLuma)) return;
 
         boolean hadSample = sampledLight != null;
@@ -253,6 +328,7 @@ final class BarSampling {
                 // First sample is already blank black; avoid an initial dark flash.
                 empty = true;
                 onChanged.run();
+                if (pendingLock) lockCurrentSample();
                 return;
             }
             if (!empty && !pendingEmpty) {
@@ -261,6 +337,9 @@ final class BarSampling {
             }
             if (lightChanged) {
                 onChanged.run();
+            }
+            if (pendingLock && !pendingEmpty) {
+                lockCurrentSample();
             }
         } else {
             if (pendingEmpty) {
@@ -271,6 +350,9 @@ final class BarSampling {
             empty = false;
             if (lightChanged || emptyChanged) {
                 onChanged.run();
+            }
+            if (pendingLock) {
+                lockCurrentSample();
             }
         }
     }
@@ -296,13 +378,17 @@ final class BarSampling {
             Object listener = Proxy.newProxyInstance(loader, new Class<?>[]{callback}, (proxy, method, args) -> {
                 switch (method.getName()) {
                     case "getSampledRegion": return bounds(view);
-                    case "isSamplingEnabled": return target == view && mode == MODE_HELPER;
+                    case "isSamplingEnabled": return target == view && !locked && mode == MODE_HELPER;
                     case "onRegionDarknessChanged":
                         boolean next = !(boolean) args[0];
-                        if (target == view && mode == MODE_HELPER
-                                && (sampledLight == null || sampledLight != next)) {
-                            sampledLight = next;
-                            onChanged.run();
+                        if (target == view && !locked && mode == MODE_HELPER) {
+                            if (sampledLight == null || sampledLight != next) {
+                                sampledLight = next;
+                                onChanged.run();
+                            }
+                            if (pendingLock) {
+                                lockCurrentSample();
+                            }
                         }
                         return null;
                     default: return method.invoke(this, args);
@@ -324,19 +410,26 @@ final class BarSampling {
     }
 
     void stop() {
+        main.removeCallbacks(lockTask);
         cancelPendingEmpty();
         View old = target;
         target = null;
         mode = MODE_OFF;
         sampledLight = null;
         empty = false;
+        locked = false;
+        pendingLock = false;
         lastLuma = -1f;
+        teardownActiveListeners(old);
+    }
+
+    private void teardownActiveListeners(View view) {
         registeredRect = null;
         drawRetryPosted = false;
 
-        if (old != null) {
-            removeDrawListener(old);
-            old.removeOnLayoutChangeListener(layoutListener);
+        if (view != null) {
+            removeDrawListener(view);
+            view.removeOnLayoutChangeListener(layoutListener);
         }
         CompositionSamplingListener listener = directListener;
         directListener = null;
@@ -345,8 +438,8 @@ final class BarSampling {
             IO.execute(() -> unregisterQuietly(listener, unregisterMethod));
         }
         if (helper != null) {
-            if (old != null) {
-                old.removeOnLayoutChangeListener((View.OnLayoutChangeListener) helper);
+            if (view != null) {
+                view.removeOnLayoutChangeListener((View.OnLayoutChangeListener) helper);
             }
             try {
                 helperDestroy.invoke(helper);
