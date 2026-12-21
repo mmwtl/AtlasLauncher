@@ -777,11 +777,10 @@ final class SystemUiBarsController {
         try {
             command.exec("setprop ctl.restart zygote");
             return true;
-        } catch (java.io.EOFException | java.net.SocketException ignored) {
-            // A restart can tear down the connection before the shell replies.
-            return true;
-        } catch (java.net.SocketTimeoutException timeout) {
-            // The command was already sent; do not retry or report the saved inset change as failed.
+        } catch (java.net.ConnectException connectError) {
+            throw connectError;
+        } catch (java.io.EOFException | java.net.SocketException | java.net.SocketTimeoutException unconfirmed) {
+            // The shell did not confirm the command; do not retry or treat saved insets as failed.
             return false;
         }
     }

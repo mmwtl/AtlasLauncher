@@ -196,17 +196,24 @@ public class SystemUiBarsControllerTest {
     }
 
     @Test
-    public void zygoteRestartDistinguishesDisconnectTimeoutAndExplicitFailure() throws Exception {
+    public void zygoteRestartDistinguishesConfirmationAmbiguousTransportAndExplicitFailure() throws Exception {
         assertTrue(SystemUiBarsController.executeZygoteRestart(cmd -> ""));
-        assertTrue(SystemUiBarsController.executeZygoteRestart(cmd -> {
+        assertFalse(SystemUiBarsController.executeZygoteRestart(cmd -> {
             throw new java.io.EOFException("closed");
         }));
-        assertTrue(SystemUiBarsController.executeZygoteRestart(cmd -> {
-            throw new java.net.SocketException("reset");
+        assertFalse(SystemUiBarsController.executeZygoteRestart(cmd -> {
+            throw new java.net.SocketException("Connection reset");
+        }));
+        assertFalse(SystemUiBarsController.executeZygoteRestart(cmd -> {
+            throw new java.net.SocketException("Broken pipe");
         }));
         assertFalse(SystemUiBarsController.executeZygoteRestart(cmd -> {
             throw new java.net.SocketTimeoutException("timed out");
         }));
+        org.junit.Assert.assertThrows(java.net.ConnectException.class,
+                () -> SystemUiBarsController.executeZygoteRestart(cmd -> {
+                    throw new java.net.ConnectException("Connection refused");
+                }));
         java.io.IOException explicit = org.junit.Assert.assertThrows(java.io.IOException.class,
                 () -> SystemUiBarsController.executeZygoteRestart(cmd -> {
                     throw new java.io.IOException("Ошибка команды Telnet (код 1): Permission denied");
