@@ -83,8 +83,85 @@ public class SystemUiBarsControllerTest {
         assertTrue(script.contains("umount -l \"$TAPK\""));
         assertTrue(script.contains("umount -l \"$TOAT\""));
         assertTrue(script.contains(SystemUiBarsController.MARKER_UMOUNT_OK));
+        assertTrue(script.contains(SystemUiBarsController.MARKER_RESTART_UNCONFIRMED));
         assertTrue(script.contains("settings delete global atlas_raised_dock_height_px"));
-        assertTrue(script.contains(SystemUiBarsController.systemUiPidCommand(10015)));
+        assertTrue(script.contains("ps -A -o UID,PID,NAME"));
+        assertTrue(script.contains("kill $PIDS"));
+    }
+
+    @Test
+    public void disableScriptSeparatesUnmountConfirmationFromSystemUiRestart() throws Exception {
+        String stock = "/dev/block/system /system ext4 ro 0 0\n";
+        String script = SystemUiBarsController.buildDisableScript(true, 10015).replace("/proc/mounts", "-");
+        String baseStubs = "nsenter() { shift 4; \"$@\"; }; umount() { :; }; settings() { :; }; ";
+
+        // 1. Normal kill succeeds -> unmount and restart both confirmed.
+        assertDisableRestartOutcome(baseStubs
+                        + "ps() { printf '1000 5414 com.android.systemui\\n10015 4261 com.android.systemui\\n'; }; "
+                        + "kill() { [ \"$1\" = 4261 ]; }; ",
+                script, stock, false);
+
+        // 2. Crash-loop race: PID 4261 exits before kill (rc=1), new PID 4305 spawns -> confirmed.
+        assertDisableRestartOutcomeWithTwoStagePs(baseStubs, script, stock,
+                "printf '10015 4261 com.android.systemui\\n'",
+                "printf '10015 4305 com.android.systemui\\n'",
+                false);
+
+        // 3. EPERM: kill fails and original PID 4261 is still alive -> unmount OK, restart unconfirmed.
+        assertDisableRestartOutcome(baseStubs
+                        + "ps() { printf '10015 4261 com.android.systemui\\n'; }; "
+                        + "kill() { return 1; }; ",
+                script, stock, true);
+
+        // 4. Initial ps fails -> unmount OK, restart unconfirmed.
+        assertDisableRestartOutcome(baseStubs + "ps() { return 1; }; kill() { return 0; }; ",
+                script, stock, true);
+
+        // 5. Initial ps returns empty output -> unmount OK, restart unconfirmed.
+        assertDisableRestartOutcome(baseStubs + "ps() { :; }; kill() { return 0; }; ",
+                script, stock, true);
+
+        // 6. Kill fails and follow-up ps fails -> unmount OK, restart unconfirmed.
+        assertDisableRestartOutcomeWithTwoStagePs(baseStubs, script, stock,
+                "printf '10015 4261 com.android.systemui\\n'",
+                "return 1",
+                true);
+
+        // 7. Only Geely Recents (UID 1000) is present -> untouched, confirmed.
+        assertDisableRestartOutcome(baseStubs
+                        + "ps() { printf '1000 5414 com.android.systemui\\n'; }; "
+                        + "kill() { return 99; }; ",
+                script, stock, false);
+    }
+
+    private static void assertDisableRestartOutcomeWithTwoStagePs(String baseStubs, String script, String mounts,
+                                                                  String firstPs, String secondPs,
+                                                                  boolean expectRestartUnconfirmed) throws Exception {
+        java.io.File marker = java.io.File.createTempFile("atlas_ps_stage", ".flag");
+        assertTrue(marker.delete());
+        try {
+            String path = SystemUiBarsController.shellQuote(marker.getAbsolutePath());
+            String stubs = baseStubs
+                    + "ps() { if [ ! -f " + path + " ]; then : > " + path + "; " + firstPs
+                    + "; else " + secondPs + "; fi; }; kill() { return 1; }; ";
+            assertDisableRestartOutcome(stubs, script, mounts, expectRestartUnconfirmed);
+            assertTrue("Expected two ps calls across kill failure", marker.exists());
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            marker.delete();
+        }
+    }
+
+    private static void assertDisableRestartOutcome(String stubs, String script, String mounts,
+                                                    boolean expectRestartUnconfirmed) throws Exception {
+        Process process = new ProcessBuilder("sh", "-c", stubs + script).start();
+        try (java.io.OutputStream input = process.getOutputStream()) {
+            input.write(mounts.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        assertEquals(0, process.waitFor());
+        String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(output.contains(SystemUiBarsController.MARKER_UMOUNT_OK));
+        assertEquals(expectRestartUnconfirmed, output.contains(SystemUiBarsController.MARKER_RESTART_UNCONFIRMED));
     }
 
     @Test
@@ -113,8 +190,40 @@ public class SystemUiBarsControllerTest {
         String script = SystemUiBarsController.buildDisableScript(false, 10015);
         assertTrue(script.contains("umount -l \"$TAPK\""));
         assertTrue(script.contains(SystemUiBarsController.MARKER_UMOUNT_OK));
-        assertFalse(script.contains(SystemUiBarsController.systemUiPidCommand(10015)));
+        assertFalse(script.contains(SystemUiBarsController.MARKER_RESTART_UNCONFIRMED));
+        assertFalse(script.contains("kill $PIDS"));
         assertFalse(script.contains("killall"));
+    }
+
+    @Test
+    public void zygoteRestartDistinguishesDisconnectTimeoutAndExplicitFailure() throws Exception {
+        assertTrue(SystemUiBarsController.executeZygoteRestart(cmd -> ""));
+        assertTrue(SystemUiBarsController.executeZygoteRestart(cmd -> {
+            throw new java.io.EOFException("closed");
+        }));
+        assertTrue(SystemUiBarsController.executeZygoteRestart(cmd -> {
+            throw new java.net.SocketException("reset");
+        }));
+        assertFalse(SystemUiBarsController.executeZygoteRestart(cmd -> {
+            throw new java.net.SocketTimeoutException("timed out");
+        }));
+        java.io.IOException explicit = org.junit.Assert.assertThrows(java.io.IOException.class,
+                () -> SystemUiBarsController.executeZygoteRestart(cmd -> {
+                    throw new java.io.IOException("Ошибка команды Telnet (код 1): Permission denied");
+                }));
+        assertTrue(explicit.getMessage().contains("Permission denied"));
+    }
+
+    @Test
+    public void rollbackToastReportsCauseResultAndAutoEnableState() {
+        assertEquals("Сбой запуска баров Atlas — выполнен откат на штатные",
+                SystemUiBarsController.formatRollbackToast(true, false));
+        assertEquals("Сбой запуска баров Atlas — подмена снята, перезапуск SystemUI не подтверждён",
+                SystemUiBarsController.formatRollbackToast(false, false));
+        assertEquals("Сбой запуска баров Atlas — выполнен откат на штатные. Автозапуск отключён",
+                SystemUiBarsController.formatRollbackToast(true, true));
+        assertEquals("Сбой запуска баров Atlas — подмена снята, перезапуск SystemUI не подтверждён. Автозапуск отключён",
+                SystemUiBarsController.formatRollbackToast(false, true));
     }
 
     @Test

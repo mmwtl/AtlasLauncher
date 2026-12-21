@@ -247,6 +247,122 @@ public class VhalConnectionTest {
         }
     }
 
+    @Test(timeout = 7000)
+    public void barsTelnetNonZeroExitPreservesDiagnosticsAndReusesSocketForEmergencyRestart() throws Exception {
+        LocalTelnet client = new LocalTelnet();
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            FutureTask<Void> peer = new FutureTask<>(() -> {
+                try (Socket socket = server.accept()) {
+                    socket.setSoTimeout(2000);
+                    BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(),
+                            StandardCharsets.UTF_8));
+                    OutputStream out = socket.getOutputStream();
+                    reply(out, in.readLine(), "");
+                    String failed = in.readLine();
+                    assertTrue(failed.contains("; restore-idmap;"));
+                    replyWithCode(out, failed, "cp: Permission denied\r\nsecond line ignored\r\n", 1);
+                    String aliveProbe = in.readLine();
+                    assertTrue(aliveProbe.contains("; true;"));
+                    reply(out, aliveProbe, "");
+                    String restart = in.readLine();
+                    assertTrue(restart.contains("; restart-ui;"));
+                    reply(out, restart, "");
+                }
+                return null;
+            });
+            new Thread(peer).start();
+            int port = server.getLocalPort();
+            client.connect("127.0.0.1", port, true);
+            IOException primaryError = assertThrows(IOException.class,
+                    () -> SystemUiBarsController.execTelnet(client, "restore-idmap", 1000));
+            assertTrue(primaryError.getMessage().contains("код 1"));
+            assertTrue(primaryError.getMessage().contains("cp: Permission denied"));
+            assertFalse(primaryError.getMessage().contains("second line"));
+            assertTrue(client.hasSession());
+            IOException restartError = SystemUiBarsController.runEmergencyRestart(
+                    client,
+                    SystemUiBarsController.Transport.TELNET,
+                    "127.0.0.1",
+                    port,
+                    SystemUiBarsController.RootMethod.SU_ZERO,
+                    unused -> SystemUiBarsController.execTelnet(client, "restart-ui", 1000),
+                    primaryError);
+            assertNull(restartError);
+            assertEquals(0, primaryError.getSuppressed().length);
+            assertTrue(client.hasSession());
+            peer.get(2, TimeUnit.SECONDS);
+        } finally {
+            client.close();
+        }
+    }
+
+    @Test(timeout = 7000)
+    public void barsEmergencyRestartReconnectsAfterDropAndSuppressesSecondaryError() throws Exception {
+        LocalTelnet client = new LocalTelnet();
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            FutureTask<Void> peer = new FutureTask<>(() -> {
+                for (int attempt = 0; attempt < 3; attempt++) {
+                    try (Socket socket = server.accept()) {
+                        socket.setSoTimeout(2000);
+                        BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(),
+                                StandardCharsets.UTF_8));
+                        OutputStream out = socket.getOutputStream();
+                        reply(out, in.readLine(), "");
+                        String command = in.readLine();
+                        if (attempt == 0) {
+                            assertTrue(command.contains("; restore-idmap;"));
+                            continue; // Drop connection during restoreBarInsets.
+                        }
+                        assertTrue(command.contains("; su 0 /system/bin/sh -c id;"));
+                        if (attempt == 1) {
+                            replyWithCode(out, command, "uid=0(root)\r\n", 0);
+                            String restart = in.readLine();
+                            assertTrue(restart.contains("; restart-ui;"));
+                            reply(out, restart, "");
+                        } else {
+                            replyWithCode(out, command, "uid=2000(shell)\r\n", 1);
+                        }
+                    }
+                }
+                return null;
+            });
+            new Thread(peer).start();
+            int port = server.getLocalPort();
+            client.connect("127.0.0.1", port, true);
+            IOException primaryError = assertThrows(IOException.class,
+                    () -> SystemUiBarsController.execTelnet(client, "restore-idmap", 1000));
+            assertFalse(client.hasSession());
+            IOException ok = SystemUiBarsController.runEmergencyRestart(
+                    client,
+                    SystemUiBarsController.Transport.TELNET,
+                    "127.0.0.1",
+                    port,
+                    SystemUiBarsController.RootMethod.SU_ZERO,
+                    unused -> SystemUiBarsController.execTelnet(client, "restart-ui", 1000),
+                    primaryError);
+            assertNull(ok);
+            assertEquals(0, primaryError.getSuppressed().length);
+
+            // Second failure where root probe fails -> secondary error is attached via addSuppressed.
+            client.close();
+            IOException original = new IOException("restore failed");
+            IOException secondary = SystemUiBarsController.runEmergencyRestart(
+                    client,
+                    SystemUiBarsController.Transport.TELNET,
+                    "127.0.0.1",
+                    port,
+                    SystemUiBarsController.RootMethod.SU_ZERO,
+                    unused -> SystemUiBarsController.execTelnet(client, "restart-ui", 1000),
+                    original);
+            assertNotNull(secondary);
+            assertEquals(1, original.getSuppressed().length);
+            assertSame(secondary, original.getSuppressed()[0]);
+            peer.get(2, TimeUnit.SECONDS);
+        } finally {
+            client.close();
+        }
+    }
+
     private static void reply(OutputStream out, String command, String result) throws IOException {
         replyWithCode(out, command, result + "\r\n", 0);
     }

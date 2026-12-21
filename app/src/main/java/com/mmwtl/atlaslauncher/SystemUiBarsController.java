@@ -46,6 +46,7 @@ final class SystemUiBarsController {
     static final String MARKER_MOUNT_FAIL = "ATLAS_MOUNT_FAIL";
     static final String MARKER_UMOUNT_OK = "ATLAS_UMOUNT_OK";
     static final String MARKER_UMOUNT_FAIL = "ATLAS_UMOUNT_FAIL";
+    static final String MARKER_RESTART_UNCONFIRMED = "ATLAS_RESTART_UNCONFIRMED";
 
     static final String IDMAP_TARGET_PATH =
             "/data/resource-cache/system@product@overlay@framework-res__auto_generated_rro_product.apk@idmap";
@@ -125,7 +126,7 @@ final class SystemUiBarsController {
         }
     }
 
-    private interface RawExec {
+    interface RawExec {
         String exec(String command) throws IOException;
     }
 
@@ -319,15 +320,16 @@ final class SystemUiBarsController {
                         .remove(SystemUiBarsConfig.AUTO_DISABLED_REASON)
                         .commit();
             } else {
-                rollbackUnstableBars(rootTarget);
-                if (nextStrikes >= MAX_AUTO_STRIKES) {
-                    tripAutoEnableBreaker(prefs, "SystemUI не запустился стабильно (" + MAX_AUTO_STRIKES + " попытки)");
-                }
+                boolean tripBreaker = nextStrikes >= MAX_AUTO_STRIKES;
+                rollbackUnstableBars(rootTarget,
+                        tripBreaker ? prefs : null,
+                        "SystemUI не запустился стабильно (" + MAX_AUTO_STRIKES + " попытки)");
             }
         } catch (IOException error) {
             Log.w(TAG, "Auto-enable failed", error);
             int currentStrikes = prefs.getInt(SystemUiBarsConfig.AUTO_STRIKES, strikes + 1);
-            if (currentStrikes >= MAX_AUTO_STRIKES) {
+            if (currentStrikes >= MAX_AUTO_STRIKES
+                    && prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false)) {
                 tripAutoEnableBreaker(prefs, shortError(error));
             }
             publish(State.ERROR, shortError(error));
@@ -350,7 +352,7 @@ final class SystemUiBarsController {
                     publish(State.BUSY, "Обновление баров…");
                     ShellTarget rootTarget = connect(true);
                     enableOn(rootTarget);
-                    if (!systemUiStarted(rootTarget)) rollbackUnstableBars(rootTarget);
+                    if (!systemUiStarted(rootTarget)) rollbackUnstableBars(rootTarget, null, null);
                 } finally {
                     busy = false;
                 }
@@ -389,21 +391,37 @@ final class SystemUiBarsController {
         return isSystemUiPidStable(first, second);
     }
 
-    private void rollbackUnstableBars(ShellTarget target) throws IOException {
+    private void rollbackUnstableBars(ShellTarget target, SharedPreferences tripPrefs, String tripReason)
+            throws IOException {
         Log.e(TAG, "SystemUI unstable, restoring stock bars");
         try {
             if (target.transport == Transport.TELNET) {
-                telnet.closeIfStale();
-                if (!telnet.hasSession()) {
-                    reconnectTelnetRoot(telnet, target.host, target.port, target.rootMethod);
-                }
+                ensureTelnetRootSession(telnet, target.host, target.port, target.rootMethod);
             }
-            disableOn(target, false);
+            boolean restartConfirmed = unmountPlugin(target, true);
+            boolean autoEnableDisabled = tripPrefs != null;
+            if (autoEnableDisabled) {
+                disableAutoEnable(tripPrefs, tripReason);
+            }
+            publish(State.OFF, "Штатные");
+            showToast(formatRollbackToast(restartConfirmed, autoEnableDisabled));
         } catch (IOException error) {
             String message = "Откат баров не подтверждён: " + shortError(error);
-            showToast(message);
+            if (tripPrefs != null) {
+                disableAutoEnable(tripPrefs, message);
+                showToast(message + ". Автозапуск отключён");
+            } else {
+                showToast(message);
+            }
             throw new IOException(message, error);
         }
+    }
+
+    static String formatRollbackToast(boolean restartConfirmed, boolean autoEnableDisabled) {
+        String base = restartConfirmed
+                ? "Сбой запуска баров Atlas — выполнен откат на штатные"
+                : "Сбой запуска баров Atlas — подмена снята, перезапуск SystemUI не подтверждён";
+        return autoEnableDisabled ? base + ". Автозапуск отключён" : base;
     }
 
     private String readSystemUiPid(ShellTarget target) {
@@ -423,20 +441,33 @@ final class SystemUiBarsController {
         }
     }
 
+    static void ensureTelnetRootSession(LocalTelnet telnet, String host, int port, RootMethod method)
+            throws IOException {
+        telnet.closeIfStale();
+        if (!telnet.hasSession()) {
+            reconnectTelnetRoot(telnet, host, port, method);
+        }
+    }
+
     static void reconnectTelnetRoot(LocalTelnet telnet, String host, int port, RootMethod method) throws IOException {
         telnet.connect(host, port, true);
-        if (!LocalAdbClient.isRootIdOutput(telnet.exec(probeCommand(method), 3_000))) {
+        LocalTelnet.Result probe = telnet.execRaw(probeCommand(method), 3_000);
+        if (probe.exitCode != 0 || !LocalAdbClient.isRootIdOutput(probe.output)) {
             telnet.close();
             throw new IOException("Telnet работает без root-прав");
         }
     }
 
     @SuppressLint("ApplySharedPref")
-    private void tripAutoEnableBreaker(SharedPreferences prefs, String reason) {
+    private static void disableAutoEnable(SharedPreferences prefs, String reason) {
         prefs.edit()
                 .putBoolean(SystemUiBarsConfig.AUTO_ENABLE, false)
                 .putString(SystemUiBarsConfig.AUTO_DISABLED_REASON, reason)
                 .commit();
+    }
+
+    private void tripAutoEnableBreaker(SharedPreferences prefs, String reason) {
+        disableAutoEnable(prefs, reason);
         showToast("Автозапуск баров отключён (" + reason + ")");
     }
 
@@ -517,14 +548,33 @@ final class SystemUiBarsController {
         showToast("Бары Atlas включены, SystemUI перезапускается");
     }
 
-    private void disableOn(ShellTarget target, boolean restoreInsets) throws IOException {
+    private boolean unmountPlugin(ShellTarget target, boolean restartSystemUi) throws IOException {
         String targetApk = resolveTargetApkPath();
-        String script = buildDisableScript(targetApk, oatDirForApk(targetApk), !restoreInsets, systemUiUid());
+        String script = buildDisableScript(targetApk, oatDirForApk(targetApk), restartSystemUi, systemUiUid());
         String output = execRootScript(target, script, 10_000);
         Log.i(TAG, "Disable output: " + output.trim());
         if (!output.contains(MARKER_UMOUNT_OK)) {
             throw new IOException("Не удалось размонтировать плагин: " + firstLine(output));
         }
+        return !restartSystemUi || !output.contains(MARKER_RESTART_UNCONFIRMED);
+    }
+
+    static IOException runEmergencyRestart(LocalTelnet telnet, Transport transport, String host, int port,
+                                           RootMethod rootMethod, RawExec restartAction, IOException primaryError) {
+        try {
+            if (transport == Transport.TELNET) {
+                ensureTelnetRootSession(telnet, host, port, rootMethod);
+            }
+            restartAction.exec("restart");
+            return null;
+        } catch (IOException restartError) {
+            primaryError.addSuppressed(restartError);
+            return restartError;
+        }
+    }
+
+    private void disableOn(ShellTarget target, boolean restoreInsets) throws IOException {
+        boolean restartConfirmed = unmountPlugin(target, !restoreInsets);
         if (restoreInsets) {
             try {
                 restoreBarInsets(target);
@@ -535,13 +585,23 @@ final class SystemUiBarsController {
             } catch (IOException error) {
                 // The plugin is already unmounted. Load stock SystemUI even if restoration failed.
                 publish(State.OFF, "Штатные");
-                execRootScript(target, buildRestartSystemUiSnippet(systemUiUid()), 3_000);
+                IOException restartError = runEmergencyRestart(telnet, target.transport, target.host, target.port,
+                        target.rootMethod,
+                        unused -> execRootScript(target, buildRestartSystemUiSnippet(systemUiUid()), 3_000),
+                        error);
+                if (restartError != null) {
+                    Log.w(TAG, "Emergency SystemUI restart failed after restoreBarInsets error", restartError);
+                }
                 throw error;
             }
             showToast("Бары отключены, отступы восстановлены. Перезапуск Android…");
-            restartZygote(target);
+            if (!restartZygote(target)) {
+                showToast("Бары отключены, отступы восстановлены, перезапуск Android не подтверждён");
+            }
         } else {
-            showToast("Штатные бары OneOS восстановлены, SystemUI перезапускается");
+            showToast(restartConfirmed
+                    ? "Штатные бары OneOS восстановлены, SystemUI перезапускается"
+                    : "Подмена снята, перезапуск SystemUI не подтверждён");
         }
         publish(State.OFF, "Штатные");
     }
@@ -649,7 +709,13 @@ final class SystemUiBarsController {
                         ? "Системные отступы (верх " + safeTop + " px, низ " + safeBottom + " px) записаны, перезапуск Android…"
                         : "Системный отступ " + safeBottom + " px записан, перезапуск Android…";
                 showToast(label);
-                restartZygote(target);
+                if (!restartZygote(target)) {
+                    publish(previous.state == State.BUSY ? State.UNKNOWN : previous.state,
+                            previous.state == State.BUSY ? "Перезапуск не подтверждён" : previous.message);
+                    showToast(safeTop > 0
+                            ? "Отступы записаны, перезапуск Android не подтверждён"
+                            : "Отступ записан, перезапуск Android не подтверждён");
+                }
             } catch (IOException error) {
                 Log.w(TAG, "Enable bar insets failed", error);
                 String reason = shortError(error);
@@ -677,7 +743,11 @@ final class SystemUiBarsController {
                 ShellTarget target = connect(true);
                 restoreBarInsets(target);
                 showToast("Системный отступ убран, перезапуск Android…");
-                restartZygote(target);
+                if (!restartZygote(target)) {
+                    publish(previous.state == State.BUSY ? State.UNKNOWN : previous.state,
+                            previous.state == State.BUSY ? "Перезапуск не подтверждён" : previous.message);
+                    showToast("Отступы восстановлены, перезапуск Android не подтверждён");
+                }
             } catch (IOException error) {
                 Log.w(TAG, "Disable nav inset failed", error);
                 String reason = shortError(error);
@@ -703,11 +773,23 @@ final class SystemUiBarsController {
         }
     }
 
-    private void restartZygote(ShellTarget target) throws IOException {
+    static boolean executeZygoteRestart(RawExec command) throws IOException {
         try {
-            execRootScript(target, "setprop ctl.restart zygote", 3_000);
+            command.exec("setprop ctl.restart zygote");
+            return true;
         } catch (java.io.EOFException | java.net.SocketException ignored) {
             // A restart can tear down the connection before the shell replies.
+            return true;
+        } catch (java.net.SocketTimeoutException timeout) {
+            // The command was already sent; do not retry or report the saved inset change as failed.
+            return false;
+        }
+    }
+
+    private boolean restartZygote(ShellTarget target) throws IOException {
+        String command = stageRootScriptCommand(target, "setprop ctl.restart zygote");
+        try {
+            return executeZygoteRestart(unused -> exec(target, command, 3_000));
         } finally {
             adb.close();
             telnet.close();
@@ -922,17 +1004,37 @@ final class SystemUiBarsController {
         }
     }
 
+    static String execTelnet(LocalTelnet telnet, String command, int timeoutMs) throws IOException {
+        LocalTelnet.Result result = telnet.execRaw(command, timeoutMs);
+        if (result.exitCode != 0) {
+            String detail = firstLine(result.output);
+            throw new IOException(detail.isEmpty()
+                    ? "Ошибка команды Telnet (код " + result.exitCode + ")"
+                    : "Ошибка команды Telnet (код " + result.exitCode + "): " + detail);
+        }
+        return result.output;
+    }
+
     private String exec(ShellTarget target, String command, int timeoutMs) throws IOException {
         if (target.transport == Transport.TELNET) {
-            return telnet.exec(command, timeoutMs);
+            try {
+                return execTelnet(telnet, command, timeoutMs);
+            } catch (IOException error) {
+                Log.w(TAG, "Telnet command failed: " + shortError(error));
+                throw error;
+            }
         }
         return adb.exec(target.host, target.port, command, timeoutMs);
     }
 
-    private String execRootScript(ShellTarget target, String script, int timeoutMs) throws IOException {
+    private String stageRootScriptCommand(ShellTarget target, String script) throws IOException {
         String fullScript = ANDROID_PATH_PREFIX + "\n" + script + "\n";
         File staged = writeStagedFile(SCRIPT_STAGED_NAME, fullScript.getBytes(StandardCharsets.UTF_8));
-        return exec(target, buildRootFileCommand(staged.getAbsolutePath(), target.rootMethod), timeoutMs);
+        return buildRootFileCommand(staged.getAbsolutePath(), target.rootMethod);
+    }
+
+    private String execRootScript(ShellTarget target, String script, int timeoutMs) throws IOException {
+        return exec(target, stageRootScriptCommand(target, script), timeoutMs);
     }
 
     static String buildStatusCommand() {
@@ -1008,7 +1110,9 @@ final class SystemUiBarsController {
     }
 
     static String buildDisableScript(String targetApkPath, String targetOatDir, boolean restartSystemUi, int uid) {
-        String restartCmd = restartSystemUi ? buildRestartSystemUiSnippet(uid) : ":";
+        String restartSnippet = restartSystemUi
+                ? "; " + buildCheckedRestartSystemUiSnippet(uid)
+                : "";
         return "TAPK=" + shellQuote(targetApkPath) + "; "
                 + "TOAT=" + shellQuote(targetOatDir) + "; "
                 + "run_ns() { if command -v nsenter >/dev/null 2>&1; then nsenter -t 1 -m -- \"$@\"; else \"$@\"; fi; }; "
@@ -1017,8 +1121,23 @@ final class SystemUiBarsController {
                 + "if ! run_ns awk -v apk=\"$TAPK\" -v oat=\"$TOAT\" "
                 + "'$2 == apk || $2 == oat { exit 1 } END { if (!NR) exit 1 }' /proc/mounts; then "
                 + "echo " + MARKER_UMOUNT_FAIL + "; exit 1; "
-                + "fi; settings delete global atlas_raised_dock_height_px >/dev/null 2>&1; "
-                + restartCmd + " || exit 1; echo " + MARKER_UMOUNT_OK;
+                + "fi; settings delete global atlas_raised_dock_height_px >/dev/null 2>&1 || true; "
+                + "echo " + MARKER_UMOUNT_OK + restartSnippet;
+    }
+
+    private static String buildCheckedRestartSystemUiSnippet(int uid) {
+        return "PS_OUT=$(ps -A -o UID,PID,NAME 2>/dev/null) || PS_OUT=\"\"; "
+                + "if [ -z \"$PS_OUT\" ]; then echo " + MARKER_RESTART_UNCONFIRMED + "; "
+                + "else PIDS=$(printf '%s\\n' \"$PS_OUT\" | awk '$1 == " + uid
+                + " && $3 == \"com.android.systemui\" { printf \"%s%s\", sep, $2; sep = \" \" }'); "
+                + "if [ $? -ne 0 ]; then echo " + MARKER_RESTART_UNCONFIRMED + "; "
+                + "elif [ -n \"$PIDS\" ] && ! kill $PIDS 2>/dev/null; then "
+                + "PS_AFTER=$(ps -A -o UID,PID,NAME 2>/dev/null) || PS_AFTER=\"\"; "
+                + "if [ -z \"$PS_AFTER\" ]; then echo " + MARKER_RESTART_UNCONFIRMED + "; "
+                + "else ALIVE=$(printf '%s\\n' \"$PS_AFTER\" | awk -v pids=\" $PIDS \" '$1 == " + uid
+                + " && $3 == \"com.android.systemui\" && index(pids, \" \" $2 \" \") > 0 { print $2 }'); "
+                + "if [ $? -ne 0 ] || [ -n \"$ALIVE\" ]; then echo " + MARKER_RESTART_UNCONFIRMED + "; fi; "
+                + "fi; fi; fi";
     }
 
     static String buildReadIdmapBase64Script() {
