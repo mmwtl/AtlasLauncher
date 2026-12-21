@@ -83,11 +83,12 @@ final class AccessoryStatus {
                         if (car == null) return null;
                         functions = Class.forName("com.ecarx.xui.adaptapi.car.ICar")
                                 .getMethod("getICarFunction").invoke(car);
+                        // G636 registers WPC in the global area. Explicit zone 0 is unsupported.
                         read = Class.forName("com.ecarx.xui.adaptapi.car.base.ICarFunction")
-                                .getMethod("getFunctionValue", int.class, int.class);
+                                .getMethod("getFunctionValue", int.class);
                     }
-                    if (functions == null || (int) read.invoke(functions, WORK_MODE, 0) != AUTO) return null;
-                    int state = (int) read.invoke(functions, CHARGE_STATES, 0);
+                    if (functions == null || (int) read.invoke(functions, WORK_MODE) != AUTO) return null;
+                    int state = (int) read.invoke(functions, CHARGE_STATES);
                     return chargeIcon(state);
                 } catch (ClassNotFoundException | NoSuchMethodException | LinkageError e) {
                     unavailable = true;
