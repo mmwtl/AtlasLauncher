@@ -3,6 +3,7 @@ package com.ecarx.systemui.plugin;
 import com.mmwtl.bars.BarAppearance;
 import com.mmwtl.bars.BarOrder;
 
+import android.accessibilityservice.AccessibilityService;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -166,9 +167,14 @@ final class NavBarController {
     };
 
     NavBarController(Context context) {
-        Context host = SystemActions.getHostContext(context);
-        Context displayCtx = createDefaultDisplayContext(host);
-        this.safeContext = displayCtx != null ? displayCtx : host;
+        if (context instanceof AccessibilityService) {
+            // Keep the service's window token for TYPE_ACCESSIBILITY_OVERLAY.
+            this.safeContext = context;
+        } else {
+            Context host = SystemActions.getHostContext(context);
+            Context displayCtx = createDefaultDisplayContext(host);
+            this.safeContext = displayCtx != null ? displayCtx : host;
+        }
         this.windowManager = this.safeContext != null
                 ? (WindowManager) this.safeContext.getSystemService(Context.WINDOW_SERVICE)
                 : null;
@@ -220,7 +226,9 @@ final class NavBarController {
         // [0, 1800]), rendering our bar in OEM type=2059 (geely_dock) fills that exact reserved
         // strip reliably without fighting SystemUI's hidden NavigationBar0 surface.
         attachedInset = NO_INSET;
-        int overlay = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
+        int overlay = safeContext instanceof AccessibilityService
+                ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                : WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
         int attachedType = TYPE_OEM_DOCK;
         View attachedView = null;
         if (!preview) {
@@ -429,7 +437,10 @@ final class NavBarController {
                 PixelFormat.TRANSLUCENT
         );
         lp.gravity = Gravity.BOTTOM;
-        if (windowType == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) {
+        if (windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
+            if (Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);
+            lp.flags |= WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+        } else if (windowType == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) {
             lp.packageName = safeContext.getPackageName();
         } else {
             lp.token = new Binder();
@@ -651,7 +662,11 @@ final class NavBarController {
         int climateIconDp = scaledDp(64);
         // Primary navigation buttons: Back, Home, Recents, All Apps, Car Settings
         View back = addNavButton(context, row, BarIcons.Kind.BACK, "Назад", 0.82f, navIconDp, bindLiveRefs,
-                v -> SystemActions.pressBack(), null);
+                v -> {
+                    if (safeContext instanceof AccessibilityService service) {
+                        service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+                    } else SystemActions.pressBack();
+                }, null);
         View home = addNavButton(context, row, BarIcons.Kind.HOME, "Домой", 0.82f, navIconDp, bindLiveRefs,
                 v -> SystemActions.goHome(safeContext),
                 v -> {
@@ -659,7 +674,11 @@ final class NavBarController {
                     return true;
                 });
         View recents = addNavButton(context, row, BarIcons.Kind.RECENTS, "Недавние", 0.82f, navIconDp, bindLiveRefs,
-                v -> SystemActions.toggleRecents(safeContext, lastWindowState), null);
+                v -> {
+                    if (safeContext instanceof AccessibilityService service) {
+                        service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS);
+                    } else SystemActions.toggleRecents(safeContext, lastWindowState);
+                }, null);
         View allApps = addNavButton(context, row, BarIcons.Kind.ALL_APPS, "Приложения", 0.82f, navIconDp, bindLiveRefs,
                 v -> triggerAllAppsAction(), null);
         View carSettings = addNavButton(context, row, BarIcons.Kind.CAR_SETTINGS, "Настройки авто", 0.82f, navIconDp, bindLiveRefs,

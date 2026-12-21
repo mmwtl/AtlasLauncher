@@ -2,6 +2,7 @@ package com.ecarx.systemui.plugin;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.accessibilityservice.AccessibilityService;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -52,6 +53,11 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Context appCtx = getApplicationContext();
+        if (previewAppCtx instanceof AccessibilityService) {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            finish();
+            return;
+        }
         Intent intent = getIntent();
         boolean launchedFromIcon = intent != null
                 && Intent.ACTION_MAIN.equals(intent.getAction())
@@ -80,7 +86,7 @@ public class MainActivity extends Activity {
         finish();
     }
 
-    private static void startPreviewOverlays(Context appCtx) {
+    static void startPreviewOverlays(Context appCtx) {
         detachPreviewOverlays(appCtx);
         lastConfig = BarConfig.load(appCtx);
         registerConfigListeners(appCtx);
@@ -106,13 +112,18 @@ public class MainActivity extends Activity {
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
                     heightPx,
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    appCtx instanceof AccessibilityService
+                            ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                            : WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                             | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     PixelFormat.TRANSLUCENT
             );
+            if (appCtx instanceof AccessibilityService && Build.VERSION.SDK_INT >= 30) {
+                lp.setFitInsetsTypes(0);
+            }
             lp.gravity = Gravity.TOP;
             lp.setTitle("AtlasStatusBarPreview");
             try {
@@ -126,11 +137,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static void detachPreviewOverlays(Context appCtx) {
+    static void detachPreviewOverlays(Context appCtx) {
         if (navBarController != null) {
             navBarController.detachAll();
             navBarController = null;
         }
+        unregisterConfigListeners();
         StatusBarView oldBar = statusBarView;
         if (oldBar != null) oldBar.dismissPopup();
         View oldTop = previewStatusOverlay;
@@ -193,9 +205,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    @SuppressLint("UnspecifiedRegisterReceiverFlag")
-    private static void registerConfigListeners(Context hostCtx) {
-        if (hostCtx == null) return;
+    private static void unregisterConfigListeners() {
         if (observedHostCtx != null) {
             try {
                 if (configObserver != null) {
@@ -210,6 +220,15 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) {
             }
         }
+        observedHostCtx = null;
+        configObserver = null;
+        configReceiver = null;
+    }
+
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private static void registerConfigListeners(Context hostCtx) {
+        if (hostCtx == null) return;
+        unregisterConfigListeners();
         observedHostCtx = hostCtx;
         configObserver = new ContentObserver(MAIN) {
             @Override

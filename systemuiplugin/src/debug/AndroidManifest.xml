@@ -25,6 +25,16 @@
         </intent>
     </queries>
     <application>
+        <service
+            android:name=".EmulatorBarsService"
+            android:label="Панели Atlas (эмулятор)"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/emulator_bars" />
+        </service>
         <activity
             android:name=".MainActivity"
             android:label="Бары (превью)"
