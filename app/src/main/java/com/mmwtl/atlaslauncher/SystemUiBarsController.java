@@ -47,6 +47,18 @@ final class SystemUiBarsController {
     static final String MARKER_UMOUNT_OK = "ATLAS_UMOUNT_OK";
     static final String MARKER_UMOUNT_FAIL = "ATLAS_UMOUNT_FAIL";
     static final String MARKER_RESTART_UNCONFIRMED = "ATLAS_RESTART_UNCONFIRMED";
+    static final String MARKER_DALVIK_PINNED = "ATLAS_DALVIK_PINNED";
+    static final String MARKER_DEX2OAT_OK = "ATLAS_DEX2OAT_OK";
+    static final String MARKER_PIN_OK = "ATLAS_PIN_OK";
+    static final String MARKER_UNPIN_OK = "ATLAS_UNPIN_OK";
+    static final String MARKER_UNPIN_FAIL = "ATLAS_UNPIN_FAIL";
+    private static final String DALVIK_RAW_ODEX_NAME = "atlas_dalvik_raw.odex";
+    private static final String DALVIK_RAW_VDEX_NAME = "atlas_dalvik_raw.vdex";
+    private static final String DALVIK_PATCHED_ODEX_NAME = "atlas_dalvik_patched.odex";
+    private static final String DALVIK_PATCHED_VDEX_NAME = "atlas_dalvik_patched.vdex";
+    private static final String TMP_DALVIK_STAGE_APK = "/data/local/tmp/" + DalvikCachePluginPatcher.STAGED_DEX2OAT_APK_NAME;
+    private static final String TMP_DALVIK_OUT_ODEX = "/data/local/tmp/atlas_dalvik_out.odex";
+    private static final String TMP_DALVIK_OUT_VDEX = "/data/local/tmp/atlas_dalvik_out.vdex";
 
     static final String IDMAP_TARGET_PATH =
             "/data/resource-cache/system@product@overlay@framework-res__auto_generated_rro_product.apk@idmap";
@@ -74,14 +86,20 @@ final class SystemUiBarsController {
         final State state;
         final String message;
         final boolean customActive;
+        final boolean pinned;
 
         Snapshot(State state, String message) {
-            this(state, message, false);
+            this(state, message, false, false);
         }
 
         Snapshot(State state, String message, boolean previouslyActive) {
-            // Busy and failed status reads provide no new information about the mount.
+            this(state, message, previouslyActive, false);
+        }
+
+        Snapshot(State state, String message, boolean previouslyActive, boolean previouslyPinned) {
+            // Busy and failed status reads provide no new information about active bars or pinning.
             customActive = state == State.ON || (state != State.OFF && previouslyActive);
+            pinned = state != State.OFF && previouslyPinned;
             this.state = state;
             this.message = message == null ? "" : message;
         }
@@ -187,16 +205,24 @@ final class SystemUiBarsController {
         refreshStatus();
     }
 
-    /** Passive read-only check against {@code /proc/mounts}; does not escalate to root or modify anything. */
+    /** Passive read-only check against {@code /proc/mounts} and {@code /data/dalvik-cache/}; does not escalate to root or modify anything. */
     void refreshStatus() {
         if (busy) return;
         worker.execute(() -> {
             if (busy) return;
             try {
                 ShellTarget target = connect(false);
-                String mounts = exec(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(), 3_000);
-                boolean mounted = isMountedFromProcMounts(mounts, resolveTargetApkPath());
-                publish(mounted ? State.ON : State.OFF, mounted ? "Активны" : "Штатные");
+                String targetApk = resolveTargetApkPath();
+                String statusOut = exec(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(targetApk), 3_000);
+                boolean mounted = isMountedFromProcMounts(statusOut, targetApk);
+                boolean pinned = isPinnedFromStatus(statusOut);
+                if (pinned) {
+                    publish(State.ON, "Активны (прибиты)", true);
+                } else if (mounted) {
+                    publish(State.ON, "Активны", false);
+                } else {
+                    publish(State.OFF, "Штатные", false);
+                }
             } catch (IOException error) {
                 Log.w(TAG, "Status check failed: " + error.getMessage());
                 publish(State.ERROR, shortError(error));
@@ -294,15 +320,17 @@ final class SystemUiBarsController {
                 return;
             }
 
-            // Already mounted (e.g., launcher restarted while custom bars are running): stay healthy.
+            // Already active (mounted or pinned): stay healthy.
             String targetApk = resolveTargetApkPath();
-            String mounts = exec(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(), 3_000);
-            if (isMountedFromProcMounts(mounts, targetApk)) {
+            String statusOut = exec(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(targetApk), 3_000);
+            boolean mounted = isMountedFromProcMounts(statusOut, targetApk);
+            boolean pinned = isPinnedFromStatus(statusOut);
+            if (mounted || pinned) {
                 prefs.edit()
                         .putInt(SystemUiBarsConfig.AUTO_STRIKES, 0)
                         .remove(SystemUiBarsConfig.AUTO_DISABLED_REASON)
                         .commit();
-                publish(State.ON, "Активны");
+                publish(State.ON, pinned ? "Активны (прибиты)" : "Активны", pinned);
                 return;
             }
 
@@ -343,16 +371,28 @@ final class SystemUiBarsController {
             try {
                 ShellTarget target = connect(false);
                 String targetApk = resolveTargetApkPath();
-                String mounts = exec(target,
-                        ANDROID_PATH_PREFIX + "; cat /proc/1/mountinfo 2>/dev/null || cat /proc/self/mountinfo 2>/dev/null",
+                String statusOut = exec(target,
+                        ANDROID_PATH_PREFIX + "; (cat /proc/1/mountinfo 2>/dev/null || cat /proc/self/mountinfo 2>/dev/null); "
+                                + buildPinnedCheckSnippet(targetApk),
                         3_000);
-                if (!hasAtlasBars(mounts, targetApk) || busy) return;
+                boolean pinned = isPinnedFromStatus(statusOut);
+                boolean mounted = hasAtlasBars(statusOut, targetApk);
+                if ((!pinned && !mounted) || busy) return;
                 busy = true;
                 try {
-                    publish(State.BUSY, "Обновление баров…");
+                    publish(State.BUSY, pinned ? "Обновление прибитых баров…" : "Обновление баров…");
                     ShellTarget rootTarget = connect(true);
-                    enableOn(rootTarget);
-                    if (!systemUiStarted(rootTarget)) rollbackUnstableBars(rootTarget, null, null);
+                    if (pinned) {
+                        pinOn(rootTarget);
+                        if (!systemUiStarted(rootTarget)) {
+                            rollbackUnstablePinnedBars(rootTarget);
+                        } else {
+                            publish(State.ON, "Активны (прибиты)", true);
+                        }
+                    } else {
+                        enableOn(rootTarget);
+                        if (!systemUiStarted(rootTarget)) rollbackUnstableBars(rootTarget, null, null);
+                    }
                 } finally {
                     busy = false;
                 }
@@ -510,16 +550,18 @@ final class SystemUiBarsController {
             try {
                 ShellTarget target = connect(true);
                 String targetApk = resolveTargetApkPath();
-                String mounts = exec(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(), 3_000);
-                boolean currentlyMounted = isMountedFromProcMounts(mounts, targetApk);
-                if (currentlyMounted && action == ToggleAction.TOGGLE && fixedBottomDp(appContext) > 0) {
-                    publish(State.ON, "Активны");
+                String statusOut = exec(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(targetApk), 3_000);
+                boolean currentlyMounted = isMountedFromProcMounts(statusOut, targetApk);
+                boolean currentlyPinned = isPinnedFromStatus(statusOut);
+                boolean currentlyActive = currentlyMounted || currentlyPinned;
+                if (currentlyActive && action == ToggleAction.TOGGLE && fixedBottomDp(appContext) > 0) {
+                    publish(State.ON, currentlyPinned ? "Активны (прибиты)" : "Активны", currentlyPinned);
                     main.post(() -> showDisableDialog(activity));
-                } else if (currentlyMounted) {
-                    disableOn(target, action == ToggleAction.RESTORE_INSETS);
+                } else if (currentlyActive) {
+                    disableOn(target, currentlyPinned, action == ToggleAction.RESTORE_INSETS);
                 } else if (action != ToggleAction.TOGGLE) {
-                    // Another operation may have removed the mount while the dialog was open.
-                    publish(State.OFF, "Штатные");
+                    // Another operation may have removed the mount/pin while the dialog was open.
+                    publish(State.OFF, "Штатные", false);
                 } else {
                     enableOn(target);
                     resetAutoEnableHealth(appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE));
@@ -533,6 +575,135 @@ final class SystemUiBarsController {
                 busy = false;
             }
         });
+    }
+
+    /**
+     * Experimental boot-time persistence: compiles the bundled plugin APK on-device with
+     * {@code dex2oat64}, patches the generated {@code .vdex}/{@code .odex} CRC32 checksums to match
+     * the untouched stock OEM APK, installs them into RW {@code /data/dalvik-cache/arm64/}, and
+     * verifies {@code com.android.systemui} stability with automatic rollback on failure.
+     */
+    @SuppressLint("ApplySharedPref")
+    void pinBars(Runnable onCompleteUi, Runnable onErrorUi) {
+        if (busy) return;
+        busy = true;
+        Snapshot previous = snapshot;
+        publish(State.BUSY, "Прибитие баров…");
+        worker.execute(() -> {
+            try {
+                ShellTarget target = connect(true);
+                pinOn(target);
+                if (systemUiStarted(target)) {
+                    SharedPreferences prefs = appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+                    prefs.edit()
+                            .putBoolean(SystemUiBarsConfig.AUTO_ENABLE, false)
+                            .putInt(SystemUiBarsConfig.AUTO_STRIKES, 0)
+                            .remove(SystemUiBarsConfig.AUTO_DISABLED_REASON)
+                            .commit();
+                    publish(State.ON, "Активны (прибиты)", true);
+                    showToast("Бары прибиты со старта (dalvik-cache)");
+                    if (onCompleteUi != null) main.post(onCompleteUi);
+                } else {
+                    rollbackUnstablePinnedBars(target);
+                    if (onErrorUi != null) main.post(onErrorUi);
+                }
+            } catch (IOException error) {
+                Log.w(TAG, "Pin bars failed", error);
+                String reason = shortError(error);
+                publish(previous.state == State.BUSY ? State.ERROR : previous.state,
+                        previous.state == State.BUSY ? reason : previous.message,
+                        previous.pinned);
+                showToast("Ошибка прибития баров: " + reason);
+                if (onErrorUi != null) main.post(onErrorUi);
+            } finally {
+                busy = false;
+            }
+        });
+    }
+
+    private void pinOn(ShellTarget target) throws IOException {
+        String targetApk = resolveTargetApkPath();
+        // Ensure we read the real stock APK on /system, not a previously bind-mounted Atlas APK.
+        unmountPlugin(target, false);
+
+        int[] stockCrcs = DalvikCachePluginPatcher.readDexCrcs(new File(targetApk));
+        File extractedPlugin = extractPluginApk();
+        File stagedApk = new File(appContext.getNoBackupFilesDir(), DalvikCachePluginPatcher.STAGED_DEX2OAT_APK_NAME);
+        File rawOdex = new File(appContext.getNoBackupFilesDir(), DALVIK_RAW_ODEX_NAME);
+        File rawVdex = new File(appContext.getNoBackupFilesDir(), DALVIK_RAW_VDEX_NAME);
+        File patchedOdexFile = null;
+        File patchedVdexFile = null;
+        try {
+            int[] stagedCrcs = DalvikCachePluginPatcher.buildStagedMultiDexApk(
+                    extractedPlugin, stockCrcs.length, stagedApk);
+            String dex2oatScript = buildDex2OatScript(
+                    stagedApk.getAbsolutePath(),
+                    targetApk,
+                    rawOdex.getAbsolutePath(),
+                    rawVdex.getAbsolutePath(),
+                    System.getenv("BOOTCLASSPATH"),
+                    android.os.Process.myUid());
+            String dex2oatOut = execRootScript(target, dex2oatScript, 30_000);
+            Log.i(TAG, "dex2oat output: " + dex2oatOut.trim());
+            if (!dex2oatOut.contains(MARKER_DEX2OAT_OK)) {
+                throw new IOException("dex2oat не завершился: " + firstLine(dex2oatOut));
+            }
+
+            byte[] rawVdexBytes = readFileBytes(rawVdex);
+            byte[] rawOdexBytes = readFileBytes(rawOdex);
+            byte[] patchedVdex = DalvikCachePluginPatcher.patchVdex(rawVdexBytes, stagedCrcs, stockCrcs);
+            byte[] patchedOdex = DalvikCachePluginPatcher.patchOdex(rawOdexBytes, stagedCrcs, stockCrcs);
+
+            patchedOdexFile = writeStagedFile(DALVIK_PATCHED_ODEX_NAME, patchedOdex);
+            patchedVdexFile = writeStagedFile(DALVIK_PATCHED_VDEX_NAME, patchedVdex);
+
+            String installScript = buildInstallDalvikCacheScript(
+                    patchedOdexFile.getAbsolutePath(),
+                    patchedVdexFile.getAbsolutePath(),
+                    targetApk,
+                    systemUiUid());
+            String installOut = execRootScript(target, installScript, 10_000);
+            Log.i(TAG, "Install dalvik-cache output: " + installOut.trim());
+            if (!installOut.contains(MARKER_PIN_OK)) {
+                throw new IOException("Не удалось записать dalvik-cache: " + firstLine(installOut));
+            }
+            publish(State.BUSY, "Проверка SystemUI…");
+        } finally {
+            deleteQuietly(stagedApk);
+            deleteQuietly(rawOdex);
+            deleteQuietly(rawVdex);
+            deleteQuietly(patchedOdexFile);
+            deleteQuietly(patchedVdexFile);
+        }
+    }
+
+    private boolean unpinCache(ShellTarget target, boolean restartSystemUi) throws IOException {
+        String targetApk = resolveTargetApkPath();
+        String script = buildUnpinScript(targetApk, restartSystemUi, systemUiUid());
+        String output = execRootScript(target, script, 10_000);
+        Log.i(TAG, "Unpin output: " + output.trim());
+        if (!output.contains(MARKER_UNPIN_OK)) {
+            throw new IOException("Не удалось очистить dalvik-cache: " + firstLine(output));
+        }
+        return !restartSystemUi || !output.contains(MARKER_RESTART_UNCONFIRMED);
+    }
+
+    private void rollbackUnstablePinnedBars(ShellTarget target) throws IOException {
+        Log.e(TAG, "SystemUI unstable after dalvik-cache pin, restoring stock bars");
+        try {
+            if (target.transport == Transport.TELNET) {
+                ensureTelnetRootSession(telnet, target.host, target.port, target.rootMethod);
+            }
+            boolean restartConfirmed = unpinCache(target, true);
+            publish(State.OFF, "Штатные", false);
+            showToast(restartConfirmed
+                    ? "Сбой запуска прибитых баров — выполнен откат на штатные"
+                    : "Сбой запуска прибитых баров — кэш очищен, перезапуск SystemUI не подтверждён");
+        } catch (IOException error) {
+            String message = "Откат прибитых баров не подтверждён: " + shortError(error);
+            showToast(message);
+            throw new IOException(message, error);
+        }
     }
 
     private void enableOn(ShellTarget target) throws IOException {
@@ -573,7 +744,10 @@ final class SystemUiBarsController {
         }
     }
 
-    private void disableOn(ShellTarget target, boolean restoreInsets) throws IOException {
+    private void disableOn(ShellTarget target, boolean currentlyPinned, boolean restoreInsets) throws IOException {
+        if (currentlyPinned) {
+            unpinCache(target, false);
+        }
         boolean restartConfirmed = unmountPlugin(target, !restoreInsets);
         if (restoreInsets) {
             try {
@@ -583,8 +757,8 @@ final class SystemUiBarsController {
                     throw new IOException("Не удалось отключить автозапуск баров");
                 }
             } catch (IOException error) {
-                // The plugin is already unmounted. Load stock SystemUI even if restoration failed.
-                publish(State.OFF, "Штатные");
+                // The plugin is already unmounted/unpinned. Load stock SystemUI even if restoration failed.
+                publish(State.OFF, "Штатные", false);
                 IOException restartError = runEmergencyRestart(telnet, target.transport, target.host, target.port,
                         target.rootMethod,
                         unused -> execRootScript(target, buildRestartSystemUiSnippet(systemUiUid()), 3_000),
@@ -603,7 +777,7 @@ final class SystemUiBarsController {
                     ? "Штатные бары OneOS восстановлены, SystemUI перезапускается"
                     : "Подмена снята, перезапуск SystemUI не подтверждён");
         }
-        publish(State.OFF, "Штатные");
+        publish(State.OFF, "Штатные", false);
     }
 
     /** Returns the current system {@code navigation_bar_height} in physical pixels (0 when stock on OneOS). */
@@ -792,6 +966,28 @@ final class SystemUiBarsController {
         } finally {
             adb.close();
             telnet.close();
+        }
+    }
+
+    private static byte[] readFileBytes(File file) throws IOException {
+        if (file == null || !file.isFile()) {
+            throw new IOException("Не найден файл " + (file == null ? "" : file.getName()));
+        }
+        try (InputStream in = new java.io.FileInputStream(file);
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream((int) Math.min(file.length(), 4 * 1024 * 1024))) {
+            byte[] buf = new byte[16 * 1024];
+            int read;
+            while ((read = in.read(buf)) >= 0) {
+                out.write(buf, 0, read);
+            }
+            return out.toByteArray();
+        }
+    }
+
+    private static void deleteQuietly(File file) {
+        if (file != null && file.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
         }
     }
 
@@ -1037,7 +1233,126 @@ final class SystemUiBarsController {
     }
 
     static String buildStatusCommand() {
-        return "cat /proc/1/mounts 2>/dev/null || cat /proc/mounts 2>/dev/null || mount";
+        return buildStatusCommand(TARGET_APK_PATH);
+    }
+
+    static String buildStatusCommand(String targetApkPath) {
+        return "(cat /proc/1/mounts 2>/dev/null || cat /proc/mounts 2>/dev/null || mount); "
+                + buildPinnedCheckSnippet(targetApkPath);
+    }
+
+    static String buildPinnedCheckSnippet(String targetApkPath) {
+        String dex = shellQuote(DalvikCachePluginPatcher.dalvikCacheDexPath(targetApkPath));
+        String vdex = shellQuote(DalvikCachePluginPatcher.dalvikCacheVdexPath(targetApkPath));
+        String marker = shellQuote(DalvikCachePluginPatcher.STAGED_DEX2OAT_APK_NAME);
+        return "DEX=" + dex + "; VDEX=" + vdex + "; "
+                + "if [ -f \"$DEX\" ] && [ -f \"$VDEX\" ] && head -c 16384 \"$DEX\" 2>/dev/null "
+                + "| tr -cd 'a-zA-Z0-9_./-\\n' | grep -F " + marker + " >/dev/null 2>&1; "
+                + "then echo " + MARKER_DALVIK_PINNED + "; fi";
+    }
+
+    static boolean isPinnedFromStatus(String statusOutput) {
+        if (statusOutput == null || statusOutput.isEmpty()) return false;
+        for (String line : statusOutput.split("\\r?\\n")) {
+            if (MARKER_DALVIK_PINNED.equals(line.trim())) return true;
+        }
+        return false;
+    }
+
+    static String buildDex2OatScript(String stagedApkPath, String targetApkPath,
+                                     String rawOdexOutPath, String rawVdexOutPath,
+                                     String bootClassPath, int appUid) {
+        String targetDir = targetApkPath.substring(0, Math.max(1, targetApkPath.lastIndexOf('/')));
+        String bcpInit = bootClassPath != null && !bootClassPath.isEmpty()
+                ? "BCP=" + shellQuote(bootClassPath) + "; "
+                : "BCP=$(awk '$1 == \"export\" && $2 == \"BOOTCLASSPATH\" { print $3; exit }' /init.environ.rc 2>/dev/null); ";
+        return "set -e; "
+                + "SRC=" + shellQuote(stagedApkPath) + "; "
+                + "STAGE=" + shellQuote(TMP_DALVIK_STAGE_APK) + "; "
+                + "OUT_ODEX=" + shellQuote(TMP_DALVIK_OUT_ODEX) + "; "
+                + "OUT_VDEX=" + shellQuote(TMP_DALVIK_OUT_VDEX) + "; "
+                + "RAW_ODEX=" + shellQuote(rawOdexOutPath) + "; "
+                + "RAW_VDEX=" + shellQuote(rawVdexOutPath) + "; "
+                + "TAPK=" + shellQuote(targetApkPath) + "; "
+                + "TDIR=" + shellQuote(targetDir) + "; "
+                + "cleanup() { rm -f \"$STAGE\" \"$OUT_ODEX\" \"$OUT_VDEX\" 2>/dev/null || true; }; "
+                + "trap cleanup EXIT; "
+                + "DEX2OAT=\"\"; "
+                + "for cand in /apex/com.android.art/bin/dex2oat64 /apex/com.android.art/bin/dex2oat32 "
+                + "/system/bin/dex2oat64 /system/bin/dex2oat32 /system/bin/dex2oat; do "
+                + "if [ -x \"$cand\" ]; then DEX2OAT=\"$cand\"; break; fi; done; "
+                + "[ -n \"$DEX2OAT\" ] || { echo 'dex2oat not found'; exit 1; }; "
+                + bcpInit
+                + "[ -n \"$BCP\" ] || { echo 'BOOTCLASSPATH unavailable'; exit 1; }; "
+                + "cp \"$SRC\" \"$STAGE\"; chmod 644 \"$STAGE\"; "
+                + "rm -f \"$OUT_ODEX\" \"$OUT_VDEX\"; "
+                + "UPDATABLE_ARG=\"\"; "
+                + "if [ -f /system/etc/updatable-bcp-packages.txt ]; then "
+                + "UPDATABLE_ARG=\"--updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt\"; fi; "
+                + "\"$DEX2OAT\" "
+                + "--dex-file=\"$STAGE\" "
+                + "--dex-location=\"$TAPK\" "
+                + "--oat-file=\"$OUT_ODEX\" "
+                + "--output-vdex=\"$OUT_VDEX\" "
+                + "--copy-dex-files=always "
+                + "--instruction-set=arm64 "
+                + "--instruction-set-variant=generic "
+                + "--instruction-set-features=default "
+                + "--runtime-arg \"-Xbootclasspath:$BCP\" "
+                + "--runtime-arg -Xms64m --runtime-arg -Xmx512m "
+                + "$UPDATABLE_ARG "
+                + "--resolve-startup-const-strings=true "
+                + "--max-image-block-size=524288 "
+                + "--compiler-filter=speed "
+                + "-j4 "
+                + "--classpath-dir=\"$TDIR\" "
+                + "--class-loader-context='PCL[]{}' "
+                + "--generate-mini-debug-info "
+                + "--runtime-arg -Xtarget-sdk-version:30 "
+                + "--compilation-reason=shared; "
+                + "cp \"$OUT_ODEX\" \"$RAW_ODEX\"; cp \"$OUT_VDEX\" \"$RAW_VDEX\"; "
+                + "chown " + appUid + ":" + appUid + " \"$RAW_ODEX\" \"$RAW_VDEX\" 2>/dev/null || true; "
+                + "chmod 600 \"$RAW_ODEX\" \"$RAW_VDEX\"; "
+                + "echo " + MARKER_DEX2OAT_OK;
+    }
+
+    static String buildInstallDalvikCacheScript(String patchedOdexPath, String patchedVdexPath,
+                                                String targetApkPath, int sysUiUid) {
+        String dexDst = shellQuote(DalvikCachePluginPatcher.dalvikCacheDexPath(targetApkPath));
+        String vdexDst = shellQuote(DalvikCachePluginPatcher.dalvikCacheVdexPath(targetApkPath));
+        String restartCmd = buildRestartSystemUiSnippet(sysUiUid);
+        return "set -e; "
+                + "SRC_ODEX=" + shellQuote(patchedOdexPath) + "; "
+                + "SRC_VDEX=" + shellQuote(patchedVdexPath) + "; "
+                + "DEX_DST=" + dexDst + "; "
+                + "VDEX_DST=" + vdexDst + "; "
+                + "DEX_TMP=\"${DEX_DST}.atlas_tmp\"; "
+                + "VDEX_TMP=\"${VDEX_DST}.atlas_tmp\"; "
+                + "cp \"$SRC_ODEX\" \"$DEX_TMP\"; cp \"$SRC_VDEX\" \"$VDEX_TMP\"; "
+                + "chmod 644 \"$DEX_TMP\" \"$VDEX_TMP\"; "
+                + "chown 1000:" + sysUiUid + " \"$DEX_TMP\" \"$VDEX_TMP\" 2>/dev/null || "
+                + "chown 0:0 \"$DEX_TMP\" \"$VDEX_TMP\" 2>/dev/null || true; "
+                + "restorecon \"$DEX_TMP\" \"$VDEX_TMP\" 2>/dev/null || "
+                + "chcon u:object_r:dalvikcache_data_file:s0 \"$DEX_TMP\" \"$VDEX_TMP\" 2>/dev/null || true; "
+                + "mv -f \"$DEX_TMP\" \"$DEX_DST\"; "
+                + "mv -f \"$VDEX_TMP\" \"$VDEX_DST\"; "
+                + "sync; "
+                + "echo " + MARKER_PIN_OK + "; "
+                + restartCmd;
+    }
+
+    static String buildUnpinScript(String targetApkPath, boolean restartSystemUi, int sysUiUid) {
+        String dexDst = shellQuote(DalvikCachePluginPatcher.dalvikCacheDexPath(targetApkPath));
+        String vdexDst = shellQuote(DalvikCachePluginPatcher.dalvikCacheVdexPath(targetApkPath));
+        String restartSnippet = restartSystemUi
+                ? "; " + buildCheckedRestartSystemUiSnippet(sysUiUid)
+                : "";
+        return "DEX_DST=" + dexDst + "; "
+                + "VDEX_DST=" + vdexDst + "; "
+                + "rm -f \"$DEX_DST\" \"$VDEX_DST\" \"${DEX_DST}.atlas_tmp\" \"${VDEX_DST}.atlas_tmp\" 2>/dev/null || true; "
+                + "if [ -e \"$DEX_DST\" ] || [ -e \"$VDEX_DST\" ]; then echo " + MARKER_UNPIN_FAIL + "; exit 1; fi; "
+                + "settings delete global atlas_raised_dock_height_px >/dev/null 2>&1 || true; "
+                + "sync; echo " + MARKER_UNPIN_OK + restartSnippet;
     }
 
     /**
@@ -1204,7 +1519,11 @@ final class SystemUiBarsController {
     }
 
     private void publish(State state, String message) {
-        Snapshot next = new Snapshot(state, message, snapshot.customActive);
+        publish(state, message, snapshot.pinned);
+    }
+
+    private void publish(State state, String message, boolean pinned) {
+        Snapshot next = new Snapshot(state, message, snapshot.customActive, pinned);
         snapshot = next;
         main.post(() -> {
             for (Listener listener : listeners) {

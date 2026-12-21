@@ -475,4 +475,92 @@ public class SystemUiBarsControllerTest {
         assertTrue(topOrder.contains("carplay"));
         assertTrue(topOrder.contains("android_auto"));
     }
+
+    @Test
+    public void snapshotTracksPinnedStateAcrossBusyAndError() {
+        SystemUiBarsController.Snapshot pinned = new SystemUiBarsController.Snapshot(
+                SystemUiBarsController.State.ON, "Активны (прибиты)", false, true);
+        assertTrue(pinned.customActive);
+        assertTrue(pinned.pinned);
+
+        SystemUiBarsController.Snapshot busy = new SystemUiBarsController.Snapshot(
+                SystemUiBarsController.State.BUSY, "Проверка…", pinned.customActive, pinned.pinned);
+        assertTrue(busy.customActive);
+        assertTrue(busy.pinned);
+
+        SystemUiBarsController.Snapshot error = new SystemUiBarsController.Snapshot(
+                SystemUiBarsController.State.ERROR, "Ошибка", busy.customActive, busy.pinned);
+        assertTrue(error.customActive);
+        assertTrue(error.pinned);
+
+        SystemUiBarsController.Snapshot off = new SystemUiBarsController.Snapshot(
+                SystemUiBarsController.State.OFF, "Штатные", error.customActive, error.pinned);
+        assertFalse(off.customActive);
+        assertFalse(off.pinned);
+    }
+
+    @Test
+    public void parsesPinnedStatusAndBuildsPinScripts() throws Exception {
+        assertTrue(SystemUiBarsController.isPinnedFromStatus(
+                "/dev/block/dm-0 / ext4 ro 0 0\n" + SystemUiBarsController.MARKER_DALVIK_PINNED + "\n"));
+        assertFalse(SystemUiBarsController.isPinnedFromStatus("/dev/block/dm-0 / ext4 ro 0 0\n"));
+        assertFalse(SystemUiBarsController.isPinnedFromStatus(""));
+        assertFalse(SystemUiBarsController.isPinnedFromStatus(null));
+
+        String dex2oat = SystemUiBarsController.buildDex2OatScript(
+                "/data/user/0/pkg/no_backup/atlas_dalvik_stage.apk",
+                SystemUiBarsController.TARGET_APK_PATH,
+                "/data/user/0/pkg/no_backup/atlas_dalvik_raw.odex",
+                "/data/user/0/pkg/no_backup/atlas_dalvik_raw.vdex",
+                "/apex/com.android.art/javalib/core-oj.jar:/system/framework/framework.jar",
+                10070);
+        assertTrue(dex2oat.contains("--copy-dex-files=always"));
+        assertTrue(dex2oat.contains("--compiler-filter=speed"));
+        assertTrue(dex2oat.contains("--class-loader-context='PCL[]{}'"));
+        assertTrue(dex2oat.contains("chown 10070:10070"));
+        assertTrue(dex2oat.contains(SystemUiBarsController.MARKER_DEX2OAT_OK));
+
+        String install = SystemUiBarsController.buildInstallDalvikCacheScript(
+                "/data/user/0/pkg/no_backup/atlas_dalvik_patched.odex",
+                "/data/user/0/pkg/no_backup/atlas_dalvik_patched.vdex",
+                SystemUiBarsController.TARGET_APK_PATH,
+                10015);
+        assertTrue(install.contains("/data/dalvik-cache/arm64/system@priv-app@oneOS_SystemUIPlugin@oneOS_SystemUIPlugin.apk@classes.dex"));
+        assertTrue(install.contains("/data/dalvik-cache/arm64/system@priv-app@oneOS_SystemUIPlugin@oneOS_SystemUIPlugin.apk@classes.vdex"));
+        assertTrue(install.contains("chown 1000:10015"));
+        assertTrue(install.contains(SystemUiBarsController.MARKER_PIN_OK));
+        assertTrue(install.contains(SystemUiBarsController.systemUiPidCommand(10015)));
+
+        // Verify pinned check snippet and unpin script against temporary files in POSIX sh.
+        java.io.File tempDir = java.nio.file.Files.createTempDirectory("atlas_dalvik_test").toFile();
+        try {
+            java.io.File fakeDex = new java.io.File(tempDir, "fake.dex");
+            java.io.File fakeVdex = new java.io.File(tempDir, "fake.vdex");
+            java.nio.file.Files.write(fakeDex.toPath(),
+                    "\0\0oat\n183\0--dex-file=/data/local/tmp/atlas_dalvik_stage.apk\0".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            java.nio.file.Files.write(fakeVdex.toPath(), new byte[]{1, 2, 3, 4});
+
+            String checkScript = SystemUiBarsController.buildPinnedCheckSnippet(SystemUiBarsController.TARGET_APK_PATH)
+                    .replace(DalvikCachePluginPatcher.dalvikCacheDexPath(SystemUiBarsController.TARGET_APK_PATH), fakeDex.getAbsolutePath())
+                    .replace(DalvikCachePluginPatcher.dalvikCacheVdexPath(SystemUiBarsController.TARGET_APK_PATH), fakeVdex.getAbsolutePath());
+            Process checkProc = new ProcessBuilder("sh", "-c", checkScript).start();
+            assertEquals(0, checkProc.waitFor());
+            String checkOut = new String(checkProc.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(SystemUiBarsController.isPinnedFromStatus(checkOut));
+
+            String unpinScript = "settings() { :; }; sync() { :; }; "
+                    + SystemUiBarsController.buildUnpinScript(SystemUiBarsController.TARGET_APK_PATH, false, 10015)
+                    .replace(DalvikCachePluginPatcher.dalvikCacheDexPath(SystemUiBarsController.TARGET_APK_PATH), fakeDex.getAbsolutePath())
+                    .replace(DalvikCachePluginPatcher.dalvikCacheVdexPath(SystemUiBarsController.TARGET_APK_PATH), fakeVdex.getAbsolutePath());
+            Process unpinProc = new ProcessBuilder("sh", "-c", unpinScript).start();
+            assertEquals(0, unpinProc.waitFor());
+            String unpinOut = new String(unpinProc.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(unpinOut.contains(SystemUiBarsController.MARKER_UNPIN_OK));
+            assertFalse(fakeDex.exists());
+            assertFalse(fakeVdex.exists());
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            tempDir.delete();
+        }
+    }
 }
