@@ -193,7 +193,7 @@ final class SystemUiBarsController {
             if (busy) return;
             try {
                 ShellTarget target = connect(false);
-                String mounts = execRaw(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(), 3_000);
+                String mounts = exec(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(), 3_000);
                 boolean mounted = isMountedFromProcMounts(mounts, resolveTargetApkPath());
                 publish(mounted ? State.ON : State.OFF, mounted ? "Активны" : "Штатные");
             } catch (IOException error) {
@@ -295,7 +295,7 @@ final class SystemUiBarsController {
 
             // Already mounted (e.g., launcher restarted while custom bars are running): stay healthy.
             String targetApk = resolveTargetApkPath();
-            String mounts = execRaw(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(), 3_000);
+            String mounts = exec(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(), 3_000);
             if (isMountedFromProcMounts(mounts, targetApk)) {
                 prefs.edit()
                         .putInt(SystemUiBarsConfig.AUTO_STRIKES, 0)
@@ -322,8 +322,6 @@ final class SystemUiBarsController {
                 rollbackUnstableBars(rootTarget);
                 if (nextStrikes >= MAX_AUTO_STRIKES) {
                     tripAutoEnableBreaker(prefs, "SystemUI не запустился стабильно (" + MAX_AUTO_STRIKES + " попытки)");
-                } else {
-                    showToast("Сбой запуска кастомных баров — выполнен откат на штатные");
                 }
             }
         } catch (IOException error) {
@@ -343,7 +341,7 @@ final class SystemUiBarsController {
             try {
                 ShellTarget target = connect(false);
                 String targetApk = resolveTargetApkPath();
-                String mounts = execRaw(target,
+                String mounts = exec(target,
                         ANDROID_PATH_PREFIX + "; cat /proc/1/mountinfo 2>/dev/null || cat /proc/self/mountinfo 2>/dev/null",
                         3_000);
                 if (!hasAtlasBars(mounts, targetApk) || busy) return;
@@ -391,20 +389,45 @@ final class SystemUiBarsController {
         return isSystemUiPidStable(first, second);
     }
 
-    private void rollbackUnstableBars(ShellTarget target) {
+    private void rollbackUnstableBars(ShellTarget target) throws IOException {
         Log.e(TAG, "SystemUI unstable, restoring stock bars");
         try {
+            if (target.transport == Transport.TELNET) {
+                telnet.closeIfStale();
+                if (!telnet.hasSession()) {
+                    reconnectTelnetRoot(telnet, target.host, target.port, target.rootMethod);
+                }
+            }
             disableOn(target, false);
         } catch (IOException error) {
-            Log.e(TAG, "Bars rollback failed", error);
+            String message = "Откат баров не подтверждён: " + shortError(error);
+            showToast(message);
+            throw new IOException(message, error);
         }
     }
 
     private String readSystemUiPid(ShellTarget target) {
         try {
-            return execRootScript(target, systemUiPidCommand(systemUiUid()), 3_000);
-        } catch (IOException ignored) {
+            String command = systemUiPidCommand(systemUiUid());
+            try {
+                return execRootScript(target, command, 3_000);
+            } catch (IOException error) {
+                // Only repeat the read. A lost reply to a mount or restart is ambiguous.
+                if (target.transport != Transport.TELNET || telnet.hasSession()) throw error;
+                reconnectTelnetRoot(telnet, target.host, target.port, target.rootMethod);
+                return execRootScript(target, command, 3_000);
+            }
+        } catch (IOException error) {
+            Log.w(TAG, "Cannot check SystemUI PID", error);
             return "";
+        }
+    }
+
+    static void reconnectTelnetRoot(LocalTelnet telnet, String host, int port, RootMethod method) throws IOException {
+        telnet.connect(host, port, true);
+        if (!LocalAdbClient.isRootIdOutput(telnet.exec(probeCommand(method), 3_000))) {
+            telnet.close();
+            throw new IOException("Telnet работает без root-прав");
         }
     }
 
@@ -414,7 +437,7 @@ final class SystemUiBarsController {
                 .putBoolean(SystemUiBarsConfig.AUTO_ENABLE, false)
                 .putString(SystemUiBarsConfig.AUTO_DISABLED_REASON, reason)
                 .commit();
-        showToast("Автозапуск баров отключён (" + reason + "), работают штатные бары OneOS");
+        showToast("Автозапуск баров отключён (" + reason + ")");
     }
 
     private static void sleepQuietly(long ms) {
@@ -456,7 +479,7 @@ final class SystemUiBarsController {
             try {
                 ShellTarget target = connect(true);
                 String targetApk = resolveTargetApkPath();
-                String mounts = execRaw(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(), 3_000);
+                String mounts = exec(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(), 3_000);
                 boolean currentlyMounted = isMountedFromProcMounts(mounts, targetApk);
                 if (currentlyMounted && action == ToggleAction.TOGGLE && fixedBottomDp(appContext) > 0) {
                     publish(State.ON, "Активны");
@@ -680,11 +703,11 @@ final class SystemUiBarsController {
         }
     }
 
-    private void restartZygote(ShellTarget target) {
+    private void restartZygote(ShellTarget target) throws IOException {
         try {
             execRootScript(target, "setprop ctl.restart zygote", 3_000);
-        } catch (IOException ignored) {
-            // Expected: zygote restart tears down adbd and telnetd immediately.
+        } catch (java.io.EOFException | java.net.SocketException ignored) {
+            // A restart can tear down the connection before the shell replies.
         } finally {
             adb.close();
             telnet.close();
@@ -763,6 +786,7 @@ final class SystemUiBarsController {
             int candidate = cachedOnly ? VhalConnection.TELNET : attempt;
             if (candidate == VhalConnection.TELNET) {
                 adb.close();
+                telnet.closeIfStale();
                 try {
                     telnet.connect(savedHost, savedPort, cachedOnly);
                 } catch (IOException error) {
@@ -832,11 +856,12 @@ final class SystemUiBarsController {
     }
 
     private RootMethod resolveTelnetRoot(String host, int port) throws IOException {
-        String id = telnet.execRaw("id", 3_000).output;
+        String id = telnet.exec("id", 3_000);
         if (LocalAdbClient.isRootIdOutput(id)) return RootMethod.DIRECT;
         for (RootMethod method : SU_METHODS) {
             try {
-                if (LocalAdbClient.isRootIdOutput(telnet.execRaw(probeCommand(method), 3_000).output)) {
+                LocalTelnet.Result probe = telnet.execRaw(probeCommand(method), 3_000);
+                if (probe.exitCode == 0 && LocalAdbClient.isRootIdOutput(probe.output)) {
                     return method;
                 }
             } catch (IOException ignored) {
@@ -897,9 +922,9 @@ final class SystemUiBarsController {
         }
     }
 
-    private String execRaw(ShellTarget target, String command, int timeoutMs) throws IOException {
+    private String exec(ShellTarget target, String command, int timeoutMs) throws IOException {
         if (target.transport == Transport.TELNET) {
-            return telnet.execRaw(command, timeoutMs).output;
+            return telnet.exec(command, timeoutMs);
         }
         return adb.exec(target.host, target.port, command, timeoutMs);
     }
@@ -907,7 +932,7 @@ final class SystemUiBarsController {
     private String execRootScript(ShellTarget target, String script, int timeoutMs) throws IOException {
         String fullScript = ANDROID_PATH_PREFIX + "\n" + script + "\n";
         File staged = writeStagedFile(SCRIPT_STAGED_NAME, fullScript.getBytes(StandardCharsets.UTF_8));
-        return execRaw(target, buildRootFileCommand(staged.getAbsolutePath(), target.rootMethod), timeoutMs);
+        return exec(target, buildRootFileCommand(staged.getAbsolutePath(), target.rootMethod), timeoutMs);
     }
 
     static String buildStatusCommand() {
@@ -989,10 +1014,11 @@ final class SystemUiBarsController {
                 + "run_ns() { if command -v nsenter >/dev/null 2>&1; then nsenter -t 1 -m -- \"$@\"; else \"$@\"; fi; }; "
                 + "run_ns umount -l \"$TAPK\" 2>/dev/null || true; "
                 + "run_ns umount -l \"$TOAT\" 2>/dev/null || true; "
-                + "if run_ns grep -F \"$TAPK\" /proc/mounts >/dev/null 2>&1; then "
+                + "if ! run_ns awk -v apk=\"$TAPK\" -v oat=\"$TOAT\" "
+                + "'$2 == apk || $2 == oat { exit 1 } END { if (!NR) exit 1 }' /proc/mounts; then "
                 + "echo " + MARKER_UMOUNT_FAIL + "; exit 1; "
-                + "else settings delete global atlas_raised_dock_height_px >/dev/null 2>&1; echo " + MARKER_UMOUNT_OK + "; "
-                + restartCmd + "; fi";
+                + "fi; settings delete global atlas_raised_dock_height_px >/dev/null 2>&1; "
+                + restartCmd + " || exit 1; echo " + MARKER_UMOUNT_OK;
     }
 
     static String buildReadIdmapBase64Script() {

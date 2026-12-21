@@ -88,6 +88,27 @@ public class SystemUiBarsControllerTest {
     }
 
     @Test
+    public void rollbackRequiresReadableMountsAndBothPathsUnmounted() throws Exception {
+        String stock = "/dev/block/system /system ext4 ro 0 0\n";
+        String script = SystemUiBarsController.buildDisableScript(false, 10015);
+        // Stub every device operation. Only the mount table check runs against stdin.
+        String stubs = "nsenter() { shift 4; \"$@\"; }; umount() { :; }; settings() { :; }; ";
+        for (String mounts : new String[]{stock, "", stock + "dev " + SystemUiBarsController.TARGET_APK_PATH
+                + " ext4 rw 0 0\n", stock + "dev " + SystemUiBarsController.TARGET_OAT_DIR + " ext4 rw 0 0\n", null}) {
+            String source = mounts == null ? "/dev/null/missing" : "-";
+            Process process = new ProcessBuilder("sh", "-c", stubs + script.replace("/proc/mounts", source)).start();
+            try (java.io.OutputStream input = process.getOutputStream()) {
+                if (mounts != null) input.write(mounts.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            boolean restored = stock.equals(mounts);
+            assertEquals(restored ? 0 : 1, process.waitFor());
+            String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertEquals(restored ? SystemUiBarsController.MARKER_UMOUNT_OK
+                    : SystemUiBarsController.MARKER_UMOUNT_FAIL, output.trim());
+        }
+    }
+
+    @Test
     public void combinedDisableDefersRestartUntilInsetsAreRestored() {
         String script = SystemUiBarsController.buildDisableScript(false, 10015);
         assertTrue(script.contains("umount -l \"$TAPK\""));

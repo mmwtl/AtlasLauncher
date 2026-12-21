@@ -53,6 +53,20 @@ final class LocalTelnet {
         return endpoint.getAddress().getHostAddress();
     }
 
+    boolean hasSession() {
+        return socket != null;
+    }
+
+    // A peer may have closed an idle session. Only probe before a new series of bars commands.
+    void closeIfStale() {
+        if (socket == null) return;
+        try {
+            exec("true", 2_500);
+        } catch (IOException stale) {
+            close();
+        }
+    }
+
     void close() {
         if (socket != null) {
             try {
@@ -192,10 +206,8 @@ final class LocalTelnet {
                 }
                 if (b == IAC) negotiate(bannerDeadline);
             }
-            // BusyBox can stay silent until the first command. Require both the probe and exit marker.
-            String probe = "atlas_" + UUID.randomUUID();
-            Result probeResult = exchange("echo " + probe, Math.min(deadline, System.nanoTime() + 5_000_000_000L));
-            if (probeResult.exitCode == 0 && probeResult.output.trim().endsWith(probe)) {
+            // BusyBox can stay silent until the first command. Require both shell markers.
+            if (exchange("true", Math.min(deadline, System.nanoTime() + 5_000_000_000L)).exitCode == 0) {
                 endpoint = candidate;
                 return true;
             }
@@ -210,7 +222,7 @@ final class LocalTelnet {
         Result result = execRaw(command, timeoutMs);
         if (result.exitCode != 0) {
             close();
-            throw new IOException("Ошибка команды Telnet");
+            throw new IOException("Ошибка команды Telnet (код " + result.exitCode + ")");
         }
         return result.output;
     }
@@ -241,21 +253,25 @@ final class LocalTelnet {
 
     private Result exchange(String command, long deadline) throws IOException {
         String marker = "atlas_" + UUID.randomUUID();
+        String start = marker + "_begin";
         String trimmed = trimEnd(command);
         String separator = trimmed.endsWith(";") ? " echo " : "; echo ";
-        output.write((trimmed + separator + marker + "$?\n").getBytes(StandardCharsets.UTF_8));
+        output.write(("echo " + start + "; " + trimmed + separator + marker + "$?\n")
+                .getBytes(StandardCharsets.UTF_8));
         output.flush();
         ByteArrayOutputStream line = new ByteArrayOutputStream();
         StringBuilder result = new StringBuilder();
-        while (result.length() + line.size() < 262144) {
+        boolean started = false;
+        for (int bytes = 0; bytes < 262144; bytes++) {
             int b = read(deadline);
             if (b == IAC) {
                 if (negotiate(deadline)) line.write(IAC);
             } else if (b == '\n') {
                 String text = line.toString("UTF-8");
                 line.reset();
-                if (text.contains(marker + "$?")) {
-                    result.setLength(0); // Discard prompt and echoed command.
+                if (!started) {
+                    // A no-echo shell can prepend the previous prompt to the first line.
+                    started = text.endsWith(start);
                 } else {
                     int markerIdx = text.indexOf(marker);
                     if (markerIdx >= 0) {
