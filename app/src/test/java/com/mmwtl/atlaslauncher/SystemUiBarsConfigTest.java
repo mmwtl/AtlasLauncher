@@ -22,6 +22,7 @@ public class SystemUiBarsConfigTest {
     public void mediaPillDefaultsToOneLineAndScalesIndependently() {
         assertFalse(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_COVER));
         assertFalse(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_TWO_LINES));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_CENTER));
         values.put(SystemUiBarsConfig.TOP_SCALE_PCT, 125);
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.MEDIA_TEXT_PCT));
         values.put(SystemUiBarsConfig.MEDIA_TEXT_PCT, 10);

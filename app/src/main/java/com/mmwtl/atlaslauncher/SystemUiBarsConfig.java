@@ -36,6 +36,7 @@ final class SystemUiBarsConfig {
     static final String TOP_APP_CHIP = "sysui_bar_top_app_chip";
     static final String MEDIA_COVER = "sysui_bar_media_cover";
     static final String MEDIA_TWO_LINES = "sysui_bar_media_two_lines";
+    static final String MEDIA_CENTER = "sysui_bar_media_center";
     static final String MEDIA_TEXT_PCT = "sysui_bar_media_text_pct";
     static final String TOP_MEDIA = "sysui_bar_top_media";
     static final String TOP_CARPLAY = "sysui_bar_top_carplay";
@@ -142,7 +143,7 @@ final class SystemUiBarsConfig {
             TOP_HIDE_MEDIA_ON_HOME,
             TOP_KEEP_SPACE,
             TOP_APP_CHIP,
-            TOP_MEDIA, MEDIA_COVER, MEDIA_TWO_LINES,
+            TOP_MEDIA, MEDIA_COVER, MEDIA_TWO_LINES, MEDIA_CENTER,
             TOP_CARPLAY,
             TOP_ANDROID_AUTO,
             TOP_VOLUME,
@@ -222,7 +223,7 @@ final class SystemUiBarsConfig {
     }
 
     static boolean defaultBool(String key) {
-        return !(MEDIA_COVER.equals(key) || MEDIA_TWO_LINES.equals(key)
+        return !(MEDIA_COVER.equals(key) || MEDIA_TWO_LINES.equals(key) || MEDIA_CENTER.equals(key)
                 || TOP_HIDE_CLOCK_ON_HOME.equals(key)
                 || TOP_HIDE_APP_ON_HOME.equals(key)
                 || TOP_HIDE_MEDIA_ON_HOME.equals(key)

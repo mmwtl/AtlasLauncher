@@ -88,6 +88,7 @@ final class StatusBarView extends FrameLayout {
     private final GradientDrawable mediaPillBg;
     private final ImageView mediaNoteView;
     private final BarIcons.IconDrawable mediaNoteIcon;
+    private final LinearLayout mediaCaptions;
     private final TextView mediaTitleView;
     private final TextView mediaArtistView;
     private final MediaCover mediaCover;
@@ -359,15 +360,15 @@ final class StatusBarView extends FrameLayout {
         LinearLayout.LayoutParams mediaTxtLp = wrapParams();
         mediaTxtLp.leftMargin = dp(10);
         mediaTxtLp.rightMargin = dp(12);
-        LinearLayout captions = new LinearLayout(context);
-        captions.setOrientation(LinearLayout.VERTICAL);
-        captions.addView(mediaTitleView, wrapParams());
+        mediaCaptions = new LinearLayout(context);
+        mediaCaptions.setOrientation(LinearLayout.VERTICAL);
+        mediaCaptions.addView(mediaTitleView, wrapParams());
         mediaArtistView = new TextView(context);
         mediaArtistView.setIncludeFontPadding(false);
         mediaArtistView.setSingleLine(true);
         mediaArtistView.setEllipsize(TextUtils.TruncateAt.END);
-        captions.addView(mediaArtistView, wrapParams());
-        mediaPill.addView(captions, mediaTxtLp);
+        mediaCaptions.addView(mediaArtistView, wrapParams());
+        mediaPill.addView(mediaCaptions, mediaTxtLp);
 
         barRow.addView(mediaPill, wrapParams());
 
@@ -592,6 +593,8 @@ final class StatusBarView extends FrameLayout {
         int available = dp(heightDp) - 2 * (padV + pillPadV);
         int iconDp = config.mediaCover ? 60 : 40;
         resizeSquare(mediaNoteView, Math.min(available, dp(Math.max(30, Math.round(iconDp * scale)))));
+        mediaCaptions.setHorizontalGravity(config.mediaTwoLines && config.mediaCenter
+                ? Gravity.CENTER_HORIZONTAL : Gravity.START);
         float textSp = Math.max(20f, 25f * scale) * config.mediaTextPct / 100f;
         mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
         mediaArtistView.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp * 0.8f);

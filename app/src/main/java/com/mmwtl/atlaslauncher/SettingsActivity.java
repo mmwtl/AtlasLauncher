@@ -2374,7 +2374,16 @@ public final class SettingsActivity extends ScaledActivity {
         addBarSlider(media, "Размер текста", SystemUiBarsConfig.MEDIA_TEXT_PCT,
                 SystemUiBarsConfig.MIN_SCALE_PCT, SystemUiBarsConfig.MAX_SCALE_PCT, notify);
         toggle(media, "Обложка вместо ноты", SystemUiBarsConfig.MEDIA_COVER, false, notify);
-        toggle(media, "Две строки — трек и исполнитель", SystemUiBarsConfig.MEDIA_TWO_LINES, false, notify);
+        LinearLayout alignment = column();
+        Switch twoLines = toggle(media, "Две строки — трек и исполнитель",
+                SystemUiBarsConfig.MEDIA_TWO_LINES, false, () -> {
+                    alignment.setVisibility(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_TWO_LINES)
+                            ? View.VISIBLE : View.GONE);
+                    notify.run();
+                });
+        toggle(alignment, "По центру", SystemUiBarsConfig.MEDIA_CENTER, false, notify);
+        alignment.setVisibility(twoLines.isChecked() ? View.VISIBLE : View.GONE);
+        media.addView(alignment);
         media.addView(hint("Если текст не помещается по высоте, размер уменьшится автоматически."));
         addZoneWidths(topCard, BarOrder.TOP_WIDTHS, notify);
         topCard.addView(hint("Тяните плитку за значок или название. Нажатие открывает выбор зоны. «+» добавляет разделитель."));
