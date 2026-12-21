@@ -60,6 +60,9 @@ final class BarIcons {
         WIFI,
         HOTSPOT,
         WPC,
+        WPC_FAST,
+        WPC_FULL,
+        WPC_ERROR,
         USB,
         GPS,
         BLUETOOTH,
@@ -735,31 +738,37 @@ final class BarIcons {
                     break;
 
                 case WPC:
-                    strokePaint.setStrokeWidth(1.7f * u);
-                    for (int radius = 7; radius <= 10; radius += 3) {
-                        rect.set((12 - radius) * u, (12 - radius) * u, (12 + radius) * u, (12 + radius) * u);
-                        canvas.drawArc(rect, -42f, 84f, false, strokePaint);
-                        canvas.drawArc(rect, 138f, 84f, false, strokePaint);
-                    }
-                    path.reset();
-                    path.moveTo(14 * u, 4 * u);
-                    path.lineTo(8 * u, 13 * u);
-                    path.lineTo(12 * u, 13 * u);
-                    path.lineTo(10 * u, 20 * u);
-                    path.lineTo(16 * u, 11 * u);
-                    path.lineTo(12 * u, 11 * u);
-                    path.close();
-                    canvas.drawPath(path, fillPaint);
+                case WPC_FAST:
+                case WPC_FULL:
+                case WPC_ERROR:
+                    canvas.scale(u / 2, u / 2);
+                    drawCharging(canvas);
                     break;
 
                 case USB:
-                    strokePaint.setStrokeWidth(1.7f * u);
-                    canvas.drawRect(8 * u, 2 * u, 16 * u, 8 * u, strokePaint);
-                    canvas.drawPoint(10.5f * u, 5 * u, strokePaint);
-                    canvas.drawPoint(13.5f * u, 5 * u, strokePaint);
-                    rect.set(6 * u, 8 * u, 18 * u, 22 * u);
-                    canvas.drawRoundRect(rect, 2 * u, 2 * u, strokePaint);
-                    canvas.drawLine(11 * u, 18 * u, 13 * u, 18 * u, strokePaint);
+                    // OneOS ic_usb_connected, 48x48 viewport.
+                    canvas.scale(u / 2, u / 2);
+                    strokePaint.setStrokeWidth(2);
+                    path.reset();
+                    path.moveTo(15, 23);
+                    path.lineTo(33, 23);
+                    path.cubicTo(34.657f, 23, 36, 24.343f, 36, 26);
+                    path.lineTo(36, 35);
+                    path.quadTo(36, 36, 35, 36);
+                    path.lineTo(13, 36);
+                    path.quadTo(12, 36, 12, 35);
+                    path.lineTo(12, 26);
+                    path.cubicTo(12, 24.343f, 13.343f, 23, 15, 23);
+                    path.close();
+                    path.moveTo(16, 23);
+                    path.lineTo(16, 13);
+                    path.quadTo(16, 11, 18, 11);
+                    path.lineTo(30, 11);
+                    path.quadTo(32, 11, 32, 13);
+                    path.lineTo(32, 23);
+                    canvas.drawPath(path, strokePaint);
+                    canvas.drawLine(21, 16, 21, 18, strokePaint);
+                    canvas.drawLine(27, 16, 27, 18, strokePaint);
                     break;
 
                 case GPS:
@@ -916,6 +925,69 @@ final class BarIcons {
             }
 
             canvas.restore();
+        }
+
+        @Override
+        protected boolean onLevelChange(int frame) {
+            if (kind != Kind.WPC && kind != Kind.WPC_FAST) return false;
+            invalidateSelf();
+            return true;
+        }
+
+        private void drawCharging(Canvas canvas) {
+            boolean error = kind == Kind.WPC_ERROR;
+            strokePaint.setStrokeWidth(2);
+            canvas.save();
+            if (error) canvas.translate(1, 0);
+            path.reset();
+            path.moveTo(31, error ? 26 : 20);
+            path.lineTo(31, 13.26f);
+            path.cubicTo(31, 11.46f, 29.39f, 10, 27.4f, 10);
+            path.lineTo(16.6f, 10);
+            path.cubicTo(14.61f, 10, 13, 11.46f, 13, 13.26f);
+            path.lineTo(13, 34.74f);
+            path.cubicTo(13, 36.54f, 14.61f, 38, 16.6f, 38);
+            path.lineTo(error ? 24 : 23.5f, 38);
+            canvas.drawPath(path, strokePaint);
+            canvas.drawLine(18, 14, 26, 14, strokePaint);
+            canvas.restore();
+
+            if (error) {
+                fillPaint.setColor(0xFFFF453A);
+                path.reset();
+                path.setFillType(Path.FillType.EVEN_ODD);
+                path.addCircle(32, 34, 5, Path.Direction.CW);
+                path.addRoundRect(31.25f, 31, 32.75f, 35, .75f, .75f, Path.Direction.CW);
+                path.addCircle(32, 36.35f, .75f, Path.Direction.CW);
+                canvas.drawPath(path, fillPaint);
+                path.setFillType(Path.FillType.WINDING);
+                return;
+            }
+
+            canvas.drawRoundRect(29, 22.5f, 33, 24.5f, 1, 1, fillPaint);
+            if (kind == Kind.WPC_FULL) {
+                canvas.drawRoundRect(26.5f, 25, 35.5f, 39, 2, 2, fillPaint);
+                return;
+            }
+
+            boolean fast = kind == Kind.WPC_FAST;
+            if (fast) {
+                path.reset();
+                path.moveTo(23, 18);
+                path.lineTo(18, 25);
+                path.lineTo(22, 25);
+                path.lineTo(21, 31);
+                path.lineTo(26, 23);
+                path.lineTo(23, 23);
+                path.close();
+                canvas.drawPath(path, fillPaint);
+            }
+            canvas.drawRoundRect(27.5f, 26, 34.5f, 38, 1, 1, strokePaint);
+            // The original sequences hold the empty and filled battery at either end.
+            float progress = fast ? (getLevel() - 17) / 66f : (getLevel() - 15) / 71f;
+            progress = Math.max(0, Math.min(1, progress));
+            fillPaint.setColor(0xFF32D74B);
+            canvas.drawRect(28.5f, 37 - 10 * progress, 33.5f, 37, fillPaint);
         }
 
         private void drawSpeakerBody(Canvas canvas, float u) {

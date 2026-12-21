@@ -1,5 +1,6 @@
 package com.ecarx.systemui.plugin;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.os.Environment;
 import android.os.Handler;
@@ -7,6 +8,8 @@ import android.os.Looper;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 import android.view.View;
+import android.view.animation.LinearInterpolator;
+import android.widget.ImageView;
 
 import java.lang.reflect.Method;
 import java.util.concurrent.Executors;
@@ -16,22 +19,31 @@ import java.util.concurrent.TimeUnit;
 /** Keep storage and car service calls off the SystemUI thread. */
 final class AccessoryStatus {
     // ECarX IWpc
+    private static final int WORK_MODE = 637600000;
+    private static final int AUTO = 637600001;
     private static final int CHARGE_STATES = 637665536;
     private static final int CHARGING = 637665539;
     private static final int FAST_CHARGING = 637665568;
 
     private final Context context;
-    private final View wpc;
+    private final ImageView wpc;
+    private final ValueAnimator animation = ValueAnimator.ofInt(0, 101);
+    private BarIcons.Kind current;
     private final View usb;
     private final Handler main = new Handler(Looper.getMainLooper());
     private ScheduledExecutorService worker;
     private boolean showWpc;
     private boolean showUsb;
 
-    AccessoryStatus(Context context, View wpc, View usb) {
+    AccessoryStatus(Context context, ImageView wpc, View usb) {
         this.context = context;
         this.wpc = wpc;
         this.usb = usb;
+        // OneOS loops 101 frames at 25 fps. The fill is illustrative, not battery telemetry.
+        animation.setDuration(4040);
+        animation.setInterpolator(new LinearInterpolator());
+        animation.setRepeatCount(ValueAnimator.INFINITE);
+        animation.addUpdateListener(a -> wpc.setImageLevel((int) a.getAnimatedValue()));
     }
 
     void update(boolean charge, boolean storage) {
@@ -40,7 +52,7 @@ final class AccessoryStatus {
         showUsb = storage;
         if (worker != null) worker.shutdownNow();
         worker = null;
-        if (!charge) wpc.setVisibility(View.GONE);
+        if (!charge) showCharge(null);
         if (!storage) usb.setVisibility(View.GONE);
         if (!charge && !storage) return;
 
@@ -54,37 +66,73 @@ final class AccessoryStatus {
             @Override
             public void run() {
                 boolean mounted = storage && hasStorage();
-                boolean charging = charge && isCharging();
+                BarIcons.Kind charging = charge ? readCharge() : null;
                 main.post(() -> {
                     if (worker != active) return;
                     usb.setVisibility(mounted ? View.VISIBLE : View.GONE);
-                    wpc.setVisibility(charging ? View.VISIBLE : View.GONE);
+                    showCharge(charging);
                 });
             }
 
-            private boolean isCharging() {
-                if (unavailable) return false;
+            private BarIcons.Kind readCharge() {
+                if (unavailable) return null;
                 try {
                     if (functions == null) {
                         Object car = Class.forName("com.ecarx.xui.adaptapi.car.Car")
                                 .getMethod("create", Context.class).invoke(null, context);
-                        if (car == null) return false;
+                        if (car == null) return null;
                         functions = Class.forName("com.ecarx.xui.adaptapi.car.ICar")
                                 .getMethod("getICarFunction").invoke(car);
                         read = Class.forName("com.ecarx.xui.adaptapi.car.base.ICarFunction")
                                 .getMethod("getFunctionValue", int.class, int.class);
                     }
-                    if (functions == null) return false;
+                    if (functions == null || (int) read.invoke(functions, WORK_MODE, 0) != AUTO) return null;
                     int state = (int) read.invoke(functions, CHARGE_STATES, 0);
-                    return state == CHARGING || state == FAST_CHARGING;
+                    return chargeIcon(state);
                 } catch (ClassNotFoundException | NoSuchMethodException | LinkageError e) {
                     unavailable = true;
                 } catch (ReflectiveOperationException | RuntimeException e) {
                     functions = null;
                 }
-                return false;
+                return null;
             }
         }, 0, 3, TimeUnit.SECONDS);
+    }
+
+    static BarIcons.Kind chargeIcon(int state) {
+        switch (state) {
+            case CHARGING: return BarIcons.Kind.WPC;
+            case FAST_CHARGING: return BarIcons.Kind.WPC_FAST;
+            case 637665540: return BarIcons.Kind.WPC_FULL;
+            case 637665541: // Error
+            case 637665542: // Overheat
+            case 637665543: // Overpower
+            case 637665544: // Foreign object
+            case 637665552: // Overvoltage
+                return BarIcons.Kind.WPC_ERROR;
+            default: return null;
+        }
+    }
+
+    private void showCharge(BarIcons.Kind kind) {
+        if (current == kind) return;
+        current = kind;
+        animation.cancel();
+        if (kind == null) {
+            wpc.setVisibility(View.GONE);
+            return;
+        }
+        ((BarIcons.IconDrawable) wpc.getDrawable()).setKind(kind);
+        String label;
+        switch (kind) {
+            case WPC_FAST: label = "Быстрая беспроводная зарядка"; break;
+            case WPC_FULL: label = "Телефон полностью заряжен"; break;
+            case WPC_ERROR: label = "Ошибка беспроводной зарядки"; break;
+            default: label = "Беспроводная зарядка";
+        }
+        wpc.setContentDescription(label);
+        wpc.setVisibility(View.VISIBLE);
+        if (kind == BarIcons.Kind.WPC || kind == BarIcons.Kind.WPC_FAST) animation.start();
     }
 
     private boolean hasStorage() {
