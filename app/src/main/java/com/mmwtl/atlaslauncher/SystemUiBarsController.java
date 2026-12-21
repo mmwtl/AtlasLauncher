@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.os.Handler;
@@ -17,16 +18,15 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.List;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Manages toggling the custom OneOS SystemUI bars plugin via local ADB root + {@code mount --bind}
- * over {@code /system/priv-app/oneOS_SystemUIPlugin/oneOS_SystemUIPlugin.apk} and restarting
+ * Manages toggling the custom OneOS SystemUI bars plugin via local ADB/Telnet root +
+ * {@code mount --bind} over the stock {@code com.ecarx.systemui.plugin} APK and restarting
  * {@code com.android.systemui}. Supports an opt-in startup auto-enable with a 2-strike circuit
  * breaker and automatic rollback to stock OneOS bars if {@code com.android.systemui} fails to
  * stay stable.
@@ -34,11 +34,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class SystemUiBarsController {
     private static final String TAG = "AtlasSystemUiBars";
 
+    static final String PLUGIN_PACKAGE = "com.ecarx.systemui.plugin";
     static final String PLUGIN_ASSET_NAME = "atlas_systemui_plugin.apk";
     static final String TARGET_APK_PATH = "/system/priv-app/oneOS_SystemUIPlugin/oneOS_SystemUIPlugin.apk";
     static final String TARGET_OAT_DIR = "/system/priv-app/oneOS_SystemUIPlugin/oat";
     static final String STAGED_APK_PATH = "/data/local/tmp/atlas_systemui_plugin.apk";
     static final String EMPTY_OAT_DIR = "/data/local/tmp/atlas_empty_oat";
+    private static final String SCRIPT_STAGED_NAME = "bars_cmd.sh";
+    private static final String ANDROID_PATH_PREFIX = "PATH=\"/system/bin:/system/xbin:/vendor/bin:$PATH\"";
     static final String MARKER_MOUNT_OK = "ATLAS_MOUNT_OK";
     static final String MARKER_MOUNT_FAIL = "ATLAS_MOUNT_FAIL";
     static final String MARKER_UMOUNT_OK = "ATLAS_UMOUNT_OK";
@@ -87,25 +90,50 @@ final class SystemUiBarsController {
         void onStateChanged(Snapshot snapshot);
     }
 
-    static final class Endpoint {
+    enum Transport {
+        ADB,
+        TELNET
+    }
+
+    enum RootMethod {
+        DIRECT,
+        SU_ROOT,
+        SU_ZERO,
+        SU_DASH_C
+    }
+
+    private static final RootMethod[] SU_METHODS = {
+            RootMethod.SU_ROOT, RootMethod.SU_ZERO, RootMethod.SU_DASH_C
+    };
+
+    private static final class ShellTarget {
+        final Transport transport;
         final String host;
         final int port;
+        final RootMethod rootMethod;
 
-        Endpoint(String host, int port) {
+        ShellTarget(Transport transport, String host, int port, RootMethod rootMethod) {
+            this.transport = transport;
             this.host = host;
             this.port = port;
+            this.rootMethod = rootMethod;
         }
 
         @Override
         public String toString() {
-            return host + ":" + port;
+            return transport + " " + host + ":" + port;
         }
+    }
+
+    private interface RawExec {
+        String exec(String command) throws IOException;
     }
 
     private static volatile SystemUiBarsController instance;
 
     private final Context appContext;
     private final LocalAdbClient adb;
+    private final LocalTelnet telnet = new LocalTelnet();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "AtlasSystemUiBars");
@@ -164,9 +192,9 @@ final class SystemUiBarsController {
         worker.execute(() -> {
             if (busy) return;
             try {
-                Endpoint endpoint = findReachableEndpoint();
-                String mounts = adb.exec(endpoint.host, endpoint.port, buildStatusCommand(), 3_000);
-                boolean mounted = isMountedFromProcMounts(mounts);
+                ShellTarget target = connect(false);
+                String mounts = execRaw(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(), 3_000);
+                boolean mounted = isMountedFromProcMounts(mounts, resolveTargetApkPath());
                 publish(mounted ? State.ON : State.OFF, mounted ? "Активны" : "Штатные");
             } catch (IOException error) {
                 Log.w(TAG, "Status check failed: " + error.getMessage());
@@ -241,33 +269,34 @@ final class SystemUiBarsController {
         if (busy) return;
         busy = true;
         try {
-            // Wait briefly and retry once if adbd is still coming up right after boot.
-            Endpoint endpoint = null;
+            // Wait briefly and retry once if adbd/telnetd is still coming up right after boot.
+            ShellTarget target = null;
             IOException lastConnectErr = null;
             for (int attempt = 0; attempt < 2; attempt++) {
                 try {
-                    endpoint = findReachableEndpoint();
+                    target = connect(false);
                     break;
                 } catch (IOException err) {
                     lastConnectErr = err;
                     if (attempt == 0) sleepQuietly(AUTO_START_ADB_RETRY_DELAY_MS);
                 }
             }
-            if (endpoint == null) {
+            if (target == null) {
                 int nextStrikes = strikes + 1;
                 prefs.edit().putInt(SystemUiBarsConfig.AUTO_STRIKES, nextStrikes).commit();
                 String reason = shortError(lastConnectErr);
-                Log.w(TAG, "Auto-enable ADB unavailable (strike " + nextStrikes + "/" + MAX_AUTO_STRIKES + "): " + reason);
+                Log.w(TAG, "Auto-enable shell unavailable (strike " + nextStrikes + "/" + MAX_AUTO_STRIKES + "): " + reason);
                 if (nextStrikes >= MAX_AUTO_STRIKES) {
-                    tripAutoEnableBreaker(prefs, "ADB недоступен (" + MAX_AUTO_STRIKES + " попытки)");
+                    tripAutoEnableBreaker(prefs, "ADB / Telnet недоступен (" + MAX_AUTO_STRIKES + " попытки)");
                 }
                 publish(State.ERROR, reason);
                 return;
             }
 
             // Already mounted (e.g., launcher restarted while custom bars are running): stay healthy.
-            String mounts = adb.exec(endpoint.host, endpoint.port, buildStatusCommand(), 3_000);
-            if (isMountedFromProcMounts(mounts)) {
+            String targetApk = resolveTargetApkPath();
+            String mounts = execRaw(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(), 3_000);
+            if (isMountedFromProcMounts(mounts, targetApk)) {
                 prefs.edit()
                         .putInt(SystemUiBarsConfig.AUTO_STRIKES, 0)
                         .remove(SystemUiBarsConfig.AUTO_DISABLED_REASON)
@@ -281,16 +310,16 @@ final class SystemUiBarsController {
             prefs.edit().putInt(SystemUiBarsConfig.AUTO_STRIKES, nextStrikes).commit();
 
             publish(State.BUSY, "Автозапуск баров…");
-            adb.ensureRoot(endpoint.host, endpoint.port, 8_000);
-            enableOn(endpoint);
+            ShellTarget rootTarget = connect(true);
+            enableOn(rootTarget);
 
-            if (systemUiStarted(endpoint)) {
+            if (systemUiStarted(rootTarget)) {
                 prefs.edit()
                         .putInt(SystemUiBarsConfig.AUTO_STRIKES, 0)
                         .remove(SystemUiBarsConfig.AUTO_DISABLED_REASON)
                         .commit();
             } else {
-                rollbackUnstableBars(endpoint);
+                rollbackUnstableBars(rootTarget);
                 if (nextStrikes >= MAX_AUTO_STRIKES) {
                     tripAutoEnableBreaker(prefs, "SystemUI не запустился стабильно (" + MAX_AUTO_STRIKES + " попытки)");
                 } else {
@@ -312,15 +341,18 @@ final class SystemUiBarsController {
     void refreshAfterUpdate(Runnable finished) {
         worker.execute(() -> {
             try {
-                Endpoint endpoint = findReachableEndpoint();
-                String mounts = adb.exec(endpoint.host, endpoint.port, "cat /proc/1/mountinfo", 3_000);
-                if (!hasAtlasBars(mounts) || busy) return;
+                ShellTarget target = connect(false);
+                String targetApk = resolveTargetApkPath();
+                String mounts = execRaw(target,
+                        ANDROID_PATH_PREFIX + "; cat /proc/1/mountinfo 2>/dev/null || cat /proc/self/mountinfo 2>/dev/null",
+                        3_000);
+                if (!hasAtlasBars(mounts, targetApk) || busy) return;
                 busy = true;
                 try {
                     publish(State.BUSY, "Обновление баров…");
-                    adb.ensureRoot(endpoint.host, endpoint.port, 8_000);
-                    enableOn(endpoint);
-                    if (!systemUiStarted(endpoint)) rollbackUnstableBars(endpoint);
+                    ShellTarget rootTarget = connect(true);
+                    enableOn(rootTarget);
+                    if (!systemUiStarted(rootTarget)) rollbackUnstableBars(rootTarget);
                 } finally {
                     busy = false;
                 }
@@ -334,10 +366,15 @@ final class SystemUiBarsController {
     }
 
     static boolean hasAtlasBars(String mountInfo) {
+        return hasAtlasBars(mountInfo, TARGET_APK_PATH);
+    }
+
+    static boolean hasAtlasBars(String mountInfo, String targetApkPath) {
+        if (mountInfo == null || targetApkPath == null || targetApkPath.isEmpty()) return false;
         // mountinfo fields 4 and 5 are the filesystem root and the mount point.
         for (String line : mountInfo.split("\n")) {
             String[] fields = line.split(" ", 6);
-            if (fields.length == 6 && TARGET_APK_PATH.equals(fields[4])
+            if (fields.length == 6 && targetApkPath.equals(fields[4])
                     && fields[3].startsWith("/local/tmp/atlas_") && fields[3].endsWith(".apk")) {
                 return true;
             }
@@ -345,27 +382,27 @@ final class SystemUiBarsController {
         return false;
     }
 
-    private boolean systemUiStarted(Endpoint endpoint) {
+    private boolean systemUiStarted(ShellTarget target) {
         sleepQuietly(HEALTH_CHECK_FIRST_WAIT_MS);
-        String first = readSystemUiPid(endpoint);
+        String first = readSystemUiPid(target);
         sleepQuietly(HEALTH_CHECK_STABILITY_WAIT_MS);
-        String second = readSystemUiPid(endpoint);
+        String second = readSystemUiPid(target);
         Log.i(TAG, "SystemUI health check: " + first.trim() + " -> " + second.trim());
         return isSystemUiPidStable(first, second);
     }
 
-    private void rollbackUnstableBars(Endpoint endpoint) {
+    private void rollbackUnstableBars(ShellTarget target) {
         Log.e(TAG, "SystemUI unstable, restoring stock bars");
         try {
-            disableOn(endpoint, false);
+            disableOn(target, false);
         } catch (IOException error) {
             Log.e(TAG, "Bars rollback failed", error);
         }
     }
 
-    private String readSystemUiPid(Endpoint endpoint) {
+    private String readSystemUiPid(ShellTarget target) {
         try {
-            return adb.exec(endpoint.host, endpoint.port, systemUiPidCommand(systemUiUid()), 3_000);
+            return execRootScript(target, systemUiPidCommand(systemUiUid()), 3_000);
         } catch (IOException ignored) {
             return "";
         }
@@ -417,20 +454,20 @@ final class SystemUiBarsController {
         publish(State.BUSY, "Переключение…");
         worker.execute(() -> {
             try {
-                Endpoint endpoint = findReachableEndpoint();
-                adb.ensureRoot(endpoint.host, endpoint.port, 8_000);
-                String mounts = adb.exec(endpoint.host, endpoint.port, buildStatusCommand(), 3_000);
-                boolean currentlyMounted = isMountedFromProcMounts(mounts);
+                ShellTarget target = connect(true);
+                String targetApk = resolveTargetApkPath();
+                String mounts = execRaw(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(), 3_000);
+                boolean currentlyMounted = isMountedFromProcMounts(mounts, targetApk);
                 if (currentlyMounted && action == ToggleAction.TOGGLE && fixedBottomDp(appContext) > 0) {
                     publish(State.ON, "Активны");
                     main.post(() -> showDisableDialog(activity));
                 } else if (currentlyMounted) {
-                    disableOn(endpoint, action == ToggleAction.RESTORE_INSETS);
+                    disableOn(target, action == ToggleAction.RESTORE_INSETS);
                 } else if (action != ToggleAction.TOGGLE) {
                     // Another operation may have removed the mount while the dialog was open.
                     publish(State.OFF, "Штатные");
                 } else {
-                    enableOn(endpoint);
+                    enableOn(target);
                     resetAutoEnableHealth(appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE));
                 }
             } catch (IOException error) {
@@ -444,10 +481,11 @@ final class SystemUiBarsController {
         });
     }
 
-    private void enableOn(Endpoint endpoint) throws IOException {
+    private void enableOn(ShellTarget target) throws IOException {
         File extracted = extractPluginApk();
-        String script = buildEnableScript(extracted.getAbsolutePath(), systemUiUid());
-        String output = adb.exec(endpoint.host, endpoint.port, script, 10_000);
+        String targetApk = resolveTargetApkPath();
+        String script = buildEnableScript(extracted.getAbsolutePath(), targetApk, oatDirForApk(targetApk), systemUiUid());
+        String output = execRootScript(target, script, 10_000);
         Log.i(TAG, "Enable output: " + output.trim());
         if (!output.contains(MARKER_MOUNT_OK)) {
             throw new IOException("mount --bind не подтверждён: " + firstLine(output));
@@ -456,16 +494,17 @@ final class SystemUiBarsController {
         showToast("Бары Atlas включены, SystemUI перезапускается");
     }
 
-    private void disableOn(Endpoint endpoint, boolean restoreInsets) throws IOException {
-        String script = buildDisableScript(!restoreInsets, systemUiUid());
-        String output = adb.exec(endpoint.host, endpoint.port, script, 10_000);
+    private void disableOn(ShellTarget target, boolean restoreInsets) throws IOException {
+        String targetApk = resolveTargetApkPath();
+        String script = buildDisableScript(targetApk, oatDirForApk(targetApk), !restoreInsets, systemUiUid());
+        String output = execRootScript(target, script, 10_000);
         Log.i(TAG, "Disable output: " + output.trim());
         if (!output.contains(MARKER_UMOUNT_OK)) {
             throw new IOException("Не удалось размонтировать плагин: " + firstLine(output));
         }
         if (restoreInsets) {
             try {
-                restoreBarInsets(endpoint);
+                restoreBarInsets(target);
                 if (!appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE).edit()
                         .putBoolean(SystemUiBarsConfig.AUTO_ENABLE, false).commit()) {
                     throw new IOException("Не удалось отключить автозапуск баров");
@@ -473,11 +512,11 @@ final class SystemUiBarsController {
             } catch (IOException error) {
                 // The plugin is already unmounted. Load stock SystemUI even if restoration failed.
                 publish(State.OFF, "Штатные");
-                adb.exec(endpoint.host, endpoint.port, buildRestartSystemUiSnippet(systemUiUid()), 3_000);
+                execRootScript(target, buildRestartSystemUiSnippet(systemUiUid()), 3_000);
                 throw error;
             }
             showToast("Бары отключены, отступы восстановлены. Перезапуск Android…");
-            restartZygote(endpoint);
+            restartZygote(target);
         } else {
             showToast("Штатные бары OneOS восстановлены, SystemUI перезапускается");
         }
@@ -530,9 +569,8 @@ final class SystemUiBarsController {
         publish(State.BUSY, "Применение отступов…");
         worker.execute(() -> {
             try {
-                Endpoint endpoint = findReachableEndpoint();
-                adb.ensureRoot(endpoint.host, endpoint.port, 8_000);
-                String b64Output = adb.exec(endpoint.host, endpoint.port, buildReadIdmapBase64Script(), 8_000);
+                ShellTarget target = connect(true);
+                String b64Output = execRootScript(target, buildReadIdmapBase64Script(), 8_000);
                 if (b64Output.contains(MARKER_IDMAP_MISSING)) {
                     throw new IOException("Файл @idmap не найден в /data/resource-cache/");
                 }
@@ -573,7 +611,7 @@ final class SystemUiBarsController {
                 }
 
                 File staged = writeStagedFile(IDMAP_STAGED_NAME, patched);
-                String installOutput = adb.exec(endpoint.host, endpoint.port,
+                String installOutput = execRootScript(target,
                         buildInstallIdmapScript(staged.getAbsolutePath(), !alreadyPatched), 10_000);
                 Log.i(TAG, "Enable bar insets output: " + installOutput.trim());
                 if (!installOutput.contains(MARKER_IDMAP_OK)) {
@@ -588,7 +626,7 @@ final class SystemUiBarsController {
                         ? "Системные отступы (верх " + safeTop + " px, низ " + safeBottom + " px) записаны, перезапуск Android…"
                         : "Системный отступ " + safeBottom + " px записан, перезапуск Android…";
                 showToast(label);
-                restartZygote(endpoint);
+                restartZygote(target);
             } catch (IOException error) {
                 Log.w(TAG, "Enable bar insets failed", error);
                 String reason = shortError(error);
@@ -613,11 +651,10 @@ final class SystemUiBarsController {
         publish(State.BUSY, "Откат отступа…");
         worker.execute(() -> {
             try {
-                Endpoint endpoint = findReachableEndpoint();
-                adb.ensureRoot(endpoint.host, endpoint.port, 8_000);
-                restoreBarInsets(endpoint);
+                ShellTarget target = connect(true);
+                restoreBarInsets(target);
                 showToast("Системный отступ убран, перезапуск Android…");
-                restartZygote(endpoint);
+                restartZygote(target);
             } catch (IOException error) {
                 Log.w(TAG, "Disable nav inset failed", error);
                 String reason = shortError(error);
@@ -631,8 +668,8 @@ final class SystemUiBarsController {
         });
     }
 
-    private void restoreBarInsets(Endpoint endpoint) throws IOException {
-        String output = adb.exec(endpoint.host, endpoint.port, buildRestoreIdmapScript(), 10_000);
+    private void restoreBarInsets(ShellTarget target) throws IOException {
+        String output = execRootScript(target, buildRestoreIdmapScript(), 10_000);
         Log.i(TAG, "Disable nav inset output: " + output.trim());
         if (!output.contains(MARKER_IDMAP_RESTORED)) {
             throw new IOException("Не удалось восстановить @idmap: " + firstLine(output));
@@ -643,13 +680,14 @@ final class SystemUiBarsController {
         }
     }
 
-    private void restartZygote(Endpoint endpoint) {
+    private void restartZygote(ShellTarget target) {
         try {
-            adb.exec(endpoint.host, endpoint.port, "setprop ctl.restart zygote", 3_000);
+            execRootScript(target, "setprop ctl.restart zygote", 3_000);
         } catch (IOException ignored) {
-            // Expected: zygote restart tears down adbd immediately.
+            // Expected: zygote restart tears down adbd and telnetd immediately.
         } finally {
             adb.close();
+            telnet.close();
         }
     }
 
@@ -692,51 +730,184 @@ final class SystemUiBarsController {
         return outFile;
     }
 
-    private Endpoint findReachableEndpoint() throws IOException {
-        SharedPreferences prefs = appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
-        SharedPreferences vhalCache = appContext.getSharedPreferences("vhal_connection", Context.MODE_PRIVATE);
-        List<Endpoint> candidates = resolveAdbEndpoints(prefs, vhalCache);
-        IOException lastError = null;
-        for (Endpoint endpoint : candidates) {
-            try {
-                adb.exec(endpoint.host, endpoint.port, "true", 2_500);
-                return endpoint;
-            } catch (IOException error) {
-                lastError = error;
-                adb.close();
+    private String resolveTargetApkPath() {
+        try {
+            ApplicationInfo info = appContext.getPackageManager().getApplicationInfo(PLUGIN_PACKAGE, 0);
+            if (info != null && info.sourceDir != null && info.sourceDir.endsWith(".apk")) {
+                return info.sourceDir;
             }
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
         }
-        throw lastError != null ? lastError : new IOException("ADB недоступен");
+        return TARGET_APK_PATH;
     }
 
-    /** Resolves ADB endpoints using the same connection preferences as {@link VhalConnection}. */
-    static List<Endpoint> resolveAdbEndpoints(SharedPreferences prefs, SharedPreferences vhalCache) {
-        List<Endpoint> list = new ArrayList<>();
+    static String oatDirForApk(String targetApkPath) {
+        if (targetApkPath == null || targetApkPath.isEmpty()) return TARGET_OAT_DIR;
+        int slash = targetApkPath.lastIndexOf('/');
+        if (slash <= 0) return TARGET_OAT_DIR;
+        return targetApkPath.substring(0, slash) + "/oat";
+    }
+
+    private ShellTarget connect(boolean requireRoot) throws IOException {
+        SharedPreferences prefs = appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+        SharedPreferences vhalCache = appContext.getSharedPreferences("vhal_connection", Context.MODE_PRIVATE);
         int mode = VhalConnection.mode(prefs);
-        if (mode == VhalConnection.CUSTOM) {
-            String host = prefs.getString(TelemetryHub.KEY_ADB_HOST, LocalAdbClient.DEFAULT_HOST);
-            int port = prefs.getInt(TelemetryHub.KEY_ADB_PORT, LocalAdbClient.DEFAULT_PORT);
-            list.add(new Endpoint(host, port));
-            return list;
+        int last = vhalCache.getInt("last_mode", VhalConnection.AUTO);
+        int savedPort = vhalCache.getInt("last_telnet", 0);
+        String savedHost = vhalCache.getString("last_telnet_host", LocalAdbClient.DEFAULT_HOST);
+        IOException rootError = null;
+        IOException lastError = null;
+
+        for (int attempt : VhalConnection.order(mode, last)) {
+            boolean cachedOnly = attempt == VhalConnection.CACHED_TELNET;
+            int candidate = cachedOnly ? VhalConnection.TELNET : attempt;
+            if (candidate == VhalConnection.TELNET) {
+                adb.close();
+                try {
+                    telnet.connect(savedHost, savedPort, cachedOnly);
+                } catch (IOException error) {
+                    telnet.close();
+                    if (cachedOnly) {
+                        savedPort = 0;
+                    } else {
+                        lastError = error;
+                    }
+                    continue;
+                }
+                String host = telnet.host();
+                int port = telnet.port();
+                RootMethod rootMethod = RootMethod.DIRECT;
+                if (requireRoot) {
+                    try {
+                        rootMethod = resolveTelnetRoot(host, port);
+                    } catch (IOException error) {
+                        telnet.close();
+                        if (cachedOnly) savedPort = 0;
+                        rootError = error;
+                        continue;
+                    }
+                }
+                if (last != candidate || port != savedPort || !host.equals(savedHost)) {
+                    vhalCache.edit()
+                            .putInt("last_mode", candidate)
+                            .putInt("last_telnet", port)
+                            .putString("last_telnet_host", host)
+                            .apply();
+                }
+                return new ShellTarget(Transport.TELNET, host, port, rootMethod);
+            } else {
+                telnet.close();
+                String host = LocalAdbClient.DEFAULT_HOST;
+                int port = candidate == VhalConnection.PREFACE
+                        ? LocalAdbClient.PREFACE_PORT : LocalAdbClient.DEFAULT_PORT;
+                if (candidate == VhalConnection.CUSTOM) {
+                    host = prefs.getString(TelemetryHub.KEY_ADB_HOST, host);
+                    port = prefs.getInt(TelemetryHub.KEY_ADB_PORT, port);
+                }
+                try {
+                    adb.exec(host, port, "true", 2_500);
+                } catch (IOException error) {
+                    adb.close();
+                    lastError = error;
+                    continue;
+                }
+                RootMethod rootMethod = RootMethod.DIRECT;
+                if (requireRoot) {
+                    try {
+                        rootMethod = resolveAdbRoot(host, port);
+                    } catch (IOException error) {
+                        adb.close();
+                        rootError = error;
+                        continue;
+                    }
+                }
+                if (candidate != VhalConnection.CUSTOM && last != candidate) {
+                    vhalCache.edit().putInt("last_mode", candidate).apply();
+                }
+                return new ShellTarget(Transport.ADB, host, port, rootMethod);
+            }
         }
-        if (mode == VhalConnection.ATLAS) {
-            list.add(new Endpoint(LocalAdbClient.DEFAULT_HOST, LocalAdbClient.DEFAULT_PORT));
-            return list;
+        if (rootError != null) throw rootError;
+        throw lastError != null ? lastError : new IOException("ADB / Telnet недоступен");
+    }
+
+    private RootMethod resolveTelnetRoot(String host, int port) throws IOException {
+        String id = telnet.execRaw("id", 3_000).output;
+        if (LocalAdbClient.isRootIdOutput(id)) return RootMethod.DIRECT;
+        for (RootMethod method : SU_METHODS) {
+            try {
+                if (LocalAdbClient.isRootIdOutput(telnet.execRaw(probeCommand(method), 3_000).output)) {
+                    return method;
+                }
+            } catch (IOException ignored) {
+                try {
+                    telnet.connect(host, port, true);
+                } catch (IOException reconnectFailed) {
+                    break;
+                }
+            }
         }
-        if (mode == VhalConnection.PREFACE) {
-            list.add(new Endpoint(LocalAdbClient.DEFAULT_HOST, LocalAdbClient.PREFACE_PORT));
-            return list;
+        throw new IOException("Telnet работает без root-прав");
+    }
+
+    private RootMethod resolveAdbRoot(String host, int port) throws IOException {
+        String id = adb.exec(host, port, "id", 2_500);
+        if (LocalAdbClient.isRootIdOutput(id)) return RootMethod.DIRECT;
+        try {
+            adb.ensureRoot(host, port, 8_000);
+            return RootMethod.DIRECT;
+        } catch (IOException rootError) {
+            RootMethod su = trySuMethods(cmd -> adb.exec(host, port, cmd, 3_000));
+            if (su != null) return su;
+            throw rootError;
         }
-        // AUTO or TELNET: prefer last working ADB port if cached, then fallback to the other standard port.
-        int last = vhalCache != null ? vhalCache.getInt("last_mode", VhalConnection.AUTO) : VhalConnection.AUTO;
-        if (last == VhalConnection.PREFACE) {
-            list.add(new Endpoint(LocalAdbClient.DEFAULT_HOST, LocalAdbClient.PREFACE_PORT));
-            list.add(new Endpoint(LocalAdbClient.DEFAULT_HOST, LocalAdbClient.DEFAULT_PORT));
-        } else {
-            list.add(new Endpoint(LocalAdbClient.DEFAULT_HOST, LocalAdbClient.DEFAULT_PORT));
-            list.add(new Endpoint(LocalAdbClient.DEFAULT_HOST, LocalAdbClient.PREFACE_PORT));
+    }
+
+    private static RootMethod trySuMethods(RawExec exec) {
+        for (RootMethod method : SU_METHODS) {
+            try {
+                if (LocalAdbClient.isRootIdOutput(exec.exec(probeCommand(method)))) {
+                    return method;
+                }
+            } catch (IOException ignored) {
+                // Missing or failing su variant; try the next one.
+            }
         }
-        return list;
+        return null;
+    }
+
+    private static String probeCommand(RootMethod method) {
+        switch (method) {
+            case SU_ROOT: return "su root /system/bin/sh -c id";
+            case SU_ZERO: return "su 0 /system/bin/sh -c id";
+            case SU_DASH_C: return "su -c id";
+            case DIRECT:
+            default: return "id";
+        }
+    }
+
+    static String buildRootFileCommand(String scriptPath, RootMethod rootMethod) {
+        String quoted = shellQuote(scriptPath);
+        switch (rootMethod) {
+            case SU_ROOT: return "su root /system/bin/sh " + quoted;
+            case SU_ZERO: return "su 0 /system/bin/sh " + quoted;
+            case SU_DASH_C: return "su -c " + shellQuote("/system/bin/sh " + quoted);
+            case DIRECT:
+            default: return "/system/bin/sh " + quoted;
+        }
+    }
+
+    private String execRaw(ShellTarget target, String command, int timeoutMs) throws IOException {
+        if (target.transport == Transport.TELNET) {
+            return telnet.execRaw(command, timeoutMs).output;
+        }
+        return adb.exec(target.host, target.port, command, timeoutMs);
+    }
+
+    private String execRootScript(ShellTarget target, String script, int timeoutMs) throws IOException {
+        String fullScript = ANDROID_PATH_PREFIX + "\n" + script + "\n";
+        File staged = writeStagedFile(SCRIPT_STAGED_NAME, fullScript.getBytes(StandardCharsets.UTF_8));
+        return execRaw(target, buildRootFileCommand(staged.getAbsolutePath(), target.rootMethod), timeoutMs);
     }
 
     static String buildStatusCommand() {
@@ -748,18 +919,27 @@ final class SystemUiBarsController {
      * {@link #TARGET_APK_PATH} is currently bind-mounted.
      */
     static boolean isMountedFromProcMounts(String mountsOutput) {
-        if (mountsOutput == null || mountsOutput.isEmpty()) return false;
+        return isMountedFromProcMounts(mountsOutput, TARGET_APK_PATH);
+    }
+
+    /**
+     * Parses output of {@code /proc/mounts} or {@code mount} and returns true if
+     * {@code targetApkPath} is currently bind-mounted.
+     */
+    static boolean isMountedFromProcMounts(String mountsOutput, String targetApkPath) {
+        if (mountsOutput == null || mountsOutput.isEmpty()
+                || targetApkPath == null || targetApkPath.isEmpty()) return false;
         String[] lines = mountsOutput.split("\\r?\\n");
         for (String raw : lines) {
             String line = raw.trim();
-            if (line.isEmpty() || !line.contains(TARGET_APK_PATH)) continue;
+            if (line.isEmpty() || !line.contains(targetApkPath)) continue;
             // /proc/mounts format: <device> <mountpoint> <fstype> <options> ...
             String[] parts = line.split("\\s+");
-            if (parts.length >= 2 && TARGET_APK_PATH.equals(parts[1])) {
+            if (parts.length >= 2 && targetApkPath.equals(parts[1])) {
                 return true;
             }
             // `mount` command format: <device> on <mountpoint> type <fstype> (...)
-            if (parts.length >= 3 && "on".equals(parts[1]) && TARGET_APK_PATH.equals(parts[2])) {
+            if (parts.length >= 3 && "on".equals(parts[1]) && targetApkPath.equals(parts[2])) {
                 return true;
             }
         }
@@ -767,14 +947,18 @@ final class SystemUiBarsController {
     }
 
     static String buildEnableScript(String sourceApkPath, int uid) {
+        return buildEnableScript(sourceApkPath, TARGET_APK_PATH, TARGET_OAT_DIR, uid);
+    }
+
+    static String buildEnableScript(String sourceApkPath, String targetApkPath, String targetOatDir, int uid) {
         String quotedSource = shellQuote(sourceApkPath);
         String restartCmd = buildRestartSystemUiSnippet(uid);
         return "set -e; "
                 + "SRC=" + quotedSource + "; "
                 + "DST=" + shellQuote(STAGED_APK_PATH) + "; "
                 + "OAT=" + shellQuote(EMPTY_OAT_DIR) + "; "
-                + "TAPK=" + shellQuote(TARGET_APK_PATH) + "; "
-                + "TOAT=" + shellQuote(TARGET_OAT_DIR) + "; "
+                + "TAPK=" + shellQuote(targetApkPath) + "; "
+                + "TOAT=" + shellQuote(targetOatDir) + "; "
                 // Never truncate the APK still mapped by the running SystemUI process.
                 + "cp \"$SRC\" \"$DST.new\"; mv -f \"$DST.new\" \"$DST\"; "
                 + "chmod 644 \"$DST\"; "
@@ -795,9 +979,13 @@ final class SystemUiBarsController {
     }
 
     static String buildDisableScript(boolean restartSystemUi, int uid) {
+        return buildDisableScript(TARGET_APK_PATH, TARGET_OAT_DIR, restartSystemUi, uid);
+    }
+
+    static String buildDisableScript(String targetApkPath, String targetOatDir, boolean restartSystemUi, int uid) {
         String restartCmd = restartSystemUi ? buildRestartSystemUiSnippet(uid) : ":";
-        return "TAPK=" + shellQuote(TARGET_APK_PATH) + "; "
-                + "TOAT=" + shellQuote(TARGET_OAT_DIR) + "; "
+        return "TAPK=" + shellQuote(targetApkPath) + "; "
+                + "TOAT=" + shellQuote(targetOatDir) + "; "
                 + "run_ns() { if command -v nsenter >/dev/null 2>&1; then nsenter -t 1 -m -- \"$@\"; else \"$@\"; fi; }; "
                 + "run_ns umount -l \"$TAPK\" 2>/dev/null || true; "
                 + "run_ns umount -l \"$TOAT\" 2>/dev/null || true; "
@@ -810,7 +998,7 @@ final class SystemUiBarsController {
     static String buildReadIdmapBase64Script() {
         return "T=" + shellQuote(IDMAP_TARGET_PATH) + "; "
                 + "if [ ! -f \"$T\" ]; then echo " + MARKER_IDMAP_MISSING + "; exit 0; fi; "
-                + "base64 \"$T\" | tr -d '\\r\\n'";
+                + "base64 \"$T\"";
     }
 
     static String buildInstallIdmapScript(String stagedIdmapPath, boolean createBackupIfMissing) {
@@ -890,10 +1078,12 @@ final class SystemUiBarsController {
             return "ADB недоступен (проверьте локальный ADB)";
         }
         if (error instanceof java.net.SocketTimeoutException) {
+            String msg = error.getMessage();
+            if (msg != null && msg.contains("Telnet")) return firstLine(msg);
             return "Таймаут подключения к ADB";
         }
         String msg = error == null ? null : error.getMessage();
-        if (msg == null || msg.trim().isEmpty()) return "Ошибка ADB";
+        if (msg == null || msg.trim().isEmpty()) return "Ошибка связи";
         if (msg.contains("ECONNREFUSED") || msg.contains("Connection refused")) {
             return "ADB недоступен (проверьте локальный ADB)";
         }

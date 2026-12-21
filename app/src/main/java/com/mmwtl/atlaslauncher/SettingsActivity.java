@@ -2179,7 +2179,7 @@ public final class SettingsActivity extends ScaledActivity {
         Runnable notify = () -> SystemUiBarsConfig.notifyChanged(this);
 
         LinearLayout controlCard = card(content, "Бары OneOS",
-                "Подменяет штатный плагин SystemUI через локальный ADB (mount --bind) и перезапускает SystemUI. "
+                "Подменяет штатный плагин SystemUI через локальный ADB или Telnet (mount --bind) и перезапускает SystemUI. "
                         + "Фиксация нижнего бара требует перезапуска Android.");
         TextView statusView = hint("Статус: проверка…");
         controlCard.addView(statusView);

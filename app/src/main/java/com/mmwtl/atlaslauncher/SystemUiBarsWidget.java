@@ -165,7 +165,7 @@ final class SystemUiBarsWidget {
             case ON: return "Вкл";
             case OFF: return "Выкл";
             case BUSY: return "Переключение…";
-            case ERROR: return "Ошибка ADB";
+            case ERROR: return "Ошибка связи";
             case UNKNOWN:
             default: return "Проверка…";
         }

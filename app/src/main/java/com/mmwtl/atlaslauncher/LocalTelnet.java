@@ -25,6 +25,16 @@ import java.util.UUID;
 
 /** Local VHAL transport. Only use addresses assigned to this head unit. */
 final class LocalTelnet {
+    static final class Result {
+        final String output;
+        final int exitCode;
+
+        Result(String output, int exitCode) {
+            this.output = output;
+            this.exitCode = exitCode;
+        }
+    }
+
     private static final String ANY_IPV6 = "00000000000000000000000000000000";
     private static final int IAC = 255;
     private static final int WILL = 251, WONT = 252, DO = 253, DONT = 254, SB = 250, SE = 240;
@@ -184,8 +194,8 @@ final class LocalTelnet {
             }
             // BusyBox can stay silent until the first command. Require both the probe and exit marker.
             String probe = "atlas_" + UUID.randomUUID();
-            if (exchange("echo " + probe, Math.min(deadline, System.nanoTime() + 5_000_000_000L))
-                    .trim().endsWith(probe)) {
+            Result probeResult = exchange("echo " + probe, Math.min(deadline, System.nanoTime() + 5_000_000_000L));
+            if (probeResult.exitCode == 0 && probeResult.output.trim().endsWith(probe)) {
                 endpoint = candidate;
                 return true;
             }
@@ -197,6 +207,17 @@ final class LocalTelnet {
     }
 
     String exec(String command, int timeoutMs) throws IOException {
+        Result result = execRaw(command, timeoutMs);
+        if (result.exitCode != 0) {
+            close();
+            throw new IOException("Ошибка команды Telnet");
+        }
+        return result.output;
+    }
+
+    /** Executes a command and returns stdout with exit code without closing on non-zero exit. */
+    Result execRaw(String command, int timeoutMs) throws IOException {
+        if (socket == null) throw new IOException("Telnet отключён");
         try {
             return exchange(command, System.nanoTime() + timeoutMs * 1_000_000L);
         } catch (IOException error) {
@@ -218,9 +239,11 @@ final class LocalTelnet {
         return op == IAC;
     }
 
-    private String exchange(String command, long deadline) throws IOException {
+    private Result exchange(String command, long deadline) throws IOException {
         String marker = "atlas_" + UUID.randomUUID();
-        output.write((command + "; echo " + marker + "$?\n").getBytes(StandardCharsets.UTF_8));
+        String trimmed = trimEnd(command);
+        String separator = trimmed.endsWith(";") ? " echo " : "; echo ";
+        output.write((trimmed + separator + marker + "$?\n").getBytes(StandardCharsets.UTF_8));
         output.flush();
         ByteArrayOutputStream line = new ByteArrayOutputStream();
         StringBuilder result = new StringBuilder();
@@ -233,10 +256,15 @@ final class LocalTelnet {
                 line.reset();
                 if (text.contains(marker + "$?")) {
                     result.setLength(0); // Discard prompt and echoed command.
-                } else if (text.startsWith(marker)) {
-                    if (!text.equals(marker + "0")) throw new IOException("Ошибка команды Telnet");
-                    return result.toString();
                 } else {
+                    int markerIdx = text.indexOf(marker);
+                    if (markerIdx >= 0) {
+                        int code = parseExitCode(text.substring(markerIdx + marker.length()));
+                        if (code >= 0) {
+                            if (markerIdx > 0) result.append(text, 0, markerIdx);
+                            return new Result(result.toString(), code);
+                        }
+                    }
                     result.append(text).append('\n');
                 }
             } else if (b != '\r') {
@@ -244,6 +272,26 @@ final class LocalTelnet {
             }
         }
         throw new IOException("Слишком длинный ответ Telnet");
+    }
+
+    private static String trimEnd(String value) {
+        int end = value.length();
+        while (end > 0 && Character.isWhitespace(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(0, end);
+    }
+
+    private static int parseExitCode(String tail) {
+        String trimmed = tail.trim();
+        if (trimmed.isEmpty() || trimmed.length() > 5) return -1;
+        int value = 0;
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c < '0' || c > '9') return -1;
+            value = value * 10 + (c - '0');
+        }
+        return value;
     }
 
     private int read(long deadline) throws IOException {

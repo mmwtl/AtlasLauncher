@@ -130,9 +130,57 @@ public class VhalConnectionTest {
         }
     }
 
+    @Test(timeout = 5000)
+    public void telnetExecRawPreservesOutputAndSessionOnNonZeroExit() throws Exception {
+        LocalTelnet client = new LocalTelnet();
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            FutureTask<Void> peer = new FutureTask<>(() -> {
+                try (Socket socket = server.accept()) {
+                    socket.setSoTimeout(2000);
+                    OutputStream out = socket.getOutputStream();
+                    BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(),
+                            StandardCharsets.UTF_8));
+                    String probe = in.readLine();
+                    reply(out, probe, probe.substring(5, probe.indexOf(';')));
+                    String first = in.readLine();
+                    replyWithCode(out, first, "partial output\r\n", 127);
+                    String second = in.readLine();
+                    assertTrue(second.contains("; echo "));
+                    replyMidLine(out, second, "no-newline", 0);
+                    String third = in.readLine();
+                    assertTrue(third.endsWith("$?") && !third.contains(";;"));
+                    replyWithCode(out, third, "boom\r\n", 1);
+                }
+                return null;
+            });
+            new Thread(peer).start();
+            client.connect("127.0.0.1", server.getLocalPort(), true);
+            LocalTelnet.Result failed = client.execRaw("missing-cmd", 1000);
+            assertEquals(127, failed.exitCode);
+            assertEquals("partial output\n", failed.output);
+            LocalTelnet.Result inline = client.execRaw("inline-cmd", 1000);
+            assertEquals(0, inline.exitCode);
+            assertEquals("no-newline", inline.output);
+            assertThrows(IOException.class, () -> client.exec("failing-cmd;", 1000));
+            peer.get(2, TimeUnit.SECONDS);
+        } finally {
+            client.close();
+        }
+    }
+
     private static void reply(OutputStream out, String command, String result) throws IOException {
+        replyWithCode(out, command, result + "\r\n", 0);
+    }
+
+    private static void replyWithCode(OutputStream out, String command, String result, int code) throws IOException {
         String marker = command.substring(command.lastIndexOf("echo ") + 5, command.length() - 2);
-        out.write(("# " + command + "\r\n" + result + "\r\n" + marker + "0\r\n")
+        out.write(("# " + command + "\r\n" + result + marker + code + "\r\n")
+                .getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void replyMidLine(OutputStream out, String command, String result, int code) throws IOException {
+        String marker = command.substring(command.lastIndexOf("echo ") + 5, command.length() - 2);
+        out.write(("# " + command + "\r\n" + result + marker + code + "\r\n")
                 .getBytes(StandardCharsets.UTF_8));
     }
 }

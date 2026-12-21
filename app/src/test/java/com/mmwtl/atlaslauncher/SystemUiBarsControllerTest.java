@@ -108,8 +108,58 @@ public class SystemUiBarsControllerTest {
                 SystemUiBarsController.shortError(new java.net.ConnectException("ECONNREFUSED")));
         assertEquals("Таймаут подключения к ADB",
                 SystemUiBarsController.shortError(new java.net.SocketTimeoutException("timed out")));
+        assertEquals("Истекло время ожидания Telnet",
+                SystemUiBarsController.shortError(new java.net.SocketTimeoutException("Истекло время ожидания Telnet")));
         assertEquals("adbd не поддерживает root",
                 SystemUiBarsController.shortError(new java.io.IOException("adbd не поддерживает root\ndetails")));
+        assertEquals("Ошибка связи",
+                SystemUiBarsController.shortError(new java.io.IOException("")));
+    }
+
+    @Test
+    public void buildsRootFileCommandsForAllRootMethods() {
+        assertEquals("/system/bin/sh '/data/local/tmp/bars_cmd.sh'",
+                SystemUiBarsController.buildRootFileCommand(
+                        "/data/local/tmp/bars_cmd.sh", SystemUiBarsController.RootMethod.DIRECT));
+        assertEquals("su root /system/bin/sh '/data/local/tmp/bars_cmd.sh'",
+                SystemUiBarsController.buildRootFileCommand(
+                        "/data/local/tmp/bars_cmd.sh", SystemUiBarsController.RootMethod.SU_ROOT));
+        assertEquals("su 0 /system/bin/sh '/data/local/tmp/bars_cmd.sh'",
+                SystemUiBarsController.buildRootFileCommand(
+                        "/data/local/tmp/bars_cmd.sh", SystemUiBarsController.RootMethod.SU_ZERO));
+        assertEquals("su -c '/system/bin/sh '\"'\"'/data/local/tmp/bars_cmd.sh'\"'\"''",
+                SystemUiBarsController.buildRootFileCommand(
+                        "/data/local/tmp/bars_cmd.sh", SystemUiBarsController.RootMethod.SU_DASH_C));
+    }
+
+    @Test
+    public void supportsDynamicPluginApkAndOatPaths() {
+        String customApk = "/system/priv-app/OneOS-SystemUIPlugin/OneOS-SystemUIPlugin.apk";
+        String customOat = "/system/priv-app/OneOS-SystemUIPlugin/oat";
+        assertEquals(customOat, SystemUiBarsController.oatDirForApk(customApk));
+        assertEquals(SystemUiBarsController.TARGET_OAT_DIR, SystemUiBarsController.oatDirForApk(""));
+        assertEquals(SystemUiBarsController.TARGET_OAT_DIR, SystemUiBarsController.oatDirForApk("relative.apk"));
+
+        String mounts = "/dev/block/by-name/userdata " + customApk + " ext4 rw,seclabel 0 0\n";
+        assertTrue(SystemUiBarsController.isMountedFromProcMounts(mounts, customApk));
+        assertFalse(SystemUiBarsController.isMountedFromProcMounts(mounts, SystemUiBarsController.TARGET_APK_PATH));
+
+        String mountInfo = "521 26 254:16 /local/tmp/atlas_systemui_plugin.apk "
+                + customApk + " rw - ext4 /dev/block/userdata rw";
+        assertTrue(SystemUiBarsController.hasAtlasBars(mountInfo, customApk));
+        assertFalse(SystemUiBarsController.hasAtlasBars(mountInfo, SystemUiBarsController.TARGET_APK_PATH));
+
+        String enable = SystemUiBarsController.buildEnableScript(
+                "/data/user/0/com.geely.atlaslauncher/no_backup/atlas_systemui_plugin.apk",
+                customApk, customOat, 10015);
+        assertTrue(enable.contains(customApk));
+        assertTrue(enable.contains(customOat));
+        assertFalse(enable.contains(SystemUiBarsController.TARGET_APK_PATH));
+
+        String disable = SystemUiBarsController.buildDisableScript(customApk, customOat, true, 10015);
+        assertTrue(disable.contains(customApk));
+        assertTrue(disable.contains(customOat));
+        assertFalse(disable.contains(SystemUiBarsController.TARGET_APK_PATH));
     }
 
     @Test
@@ -136,6 +186,7 @@ public class SystemUiBarsControllerTest {
         assertTrue(readScript.contains(SystemUiBarsController.IDMAP_TARGET_PATH));
         assertTrue(readScript.contains(SystemUiBarsController.MARKER_IDMAP_MISSING));
         assertTrue(readScript.contains("base64"));
+        assertFalse("Must preserve newlines for Telnet marker detection", readScript.contains("tr -d"));
 
         String installWithBackup = SystemUiBarsController.buildInstallIdmapScript("/data/local/tmp/staged.idmap", true);
         assertTrue(installWithBackup.contains(SystemUiBarsController.IDMAP_TARGET_PATH));
