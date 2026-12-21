@@ -15,6 +15,7 @@ final class MediaCover {
     private final BarIcons.IconDrawable note;
     private final int padding;
     private Uri coverUri;
+    private MediaSessionTracker.Snapshot track;
 
     MediaCover(ImageView cover, BarIcons.IconDrawable note, int padding) {
         this.cover = cover;
@@ -23,35 +24,55 @@ final class MediaCover {
     }
 
     void update(MediaSessionTracker.Snapshot next) {
+        boolean sameTrack = track != null && next != null
+                && TextUtils.equals(track.title, next.title)
+                && TextUtils.equals(track.artist, next.artist)
+                && TextUtils.equals(track.source, next.source)
+                && TextUtils.equals(track.packageName, next.packageName);
+        track = next;
         if (next != null && next.artwork != null) {
             coverUri = null;
-            cover.setPadding(0, 0, 0, 0);
-            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            cover.setImageBitmap(next.artwork);
+            showBitmap(next.artwork);
             return;
         }
         Uri uri = next == null || TextUtils.isEmpty(next.artworkUri) ? null : Uri.parse(next.artworkUri);
-        if (uri != null && uri.equals(coverUri)) return;
-        coverUri = null;
+        if (uri == null || !"content".equals(uri.getScheme())
+                || !MediaSessionTracker.AUTHORITY.equals(uri.getAuthority())) {
+            coverUri = null;
+            showNote();
+            return;
+        }
+        if (uri.equals(coverUri)) return;
+        if (!sameTrack) showNote();
+        coverUri = uri;
+        ForkJoinPool.commonPool().execute(() -> {
+            Bitmap decoded = null;
+            try (InputStream stream = cover.getContext().getContentResolver().openInputStream(uri)) {
+                decoded = BitmapFactory.decodeStream(stream);
+            } catch (IOException | RuntimeException ignored) {
+                // A newer revision may have replaced this URI.
+            }
+            Bitmap bitmap = decoded;
+            cover.post(() -> {
+                if (uri != coverUri) return;
+                if (bitmap == null) {
+                    coverUri = null; // Retry on the next state update.
+                    return;
+                }
+                showBitmap(bitmap);
+            });
+        });
+    }
+
+    private void showBitmap(Bitmap bitmap) {
+        cover.setPadding(0, 0, 0, 0);
+        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        cover.setImageBitmap(bitmap);
+    }
+
+    private void showNote() {
         cover.setPadding(padding, padding, padding, padding);
         cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
         cover.setImageDrawable(note);
-        if (uri == null || !"content".equals(uri.getScheme())
-                || !MediaSessionTracker.AUTHORITY.equals(uri.getAuthority())) return;
-        coverUri = uri;
-        ForkJoinPool.commonPool().execute(() -> {
-            try (InputStream stream = cover.getContext().getContentResolver().openInputStream(uri)) {
-                Bitmap bitmap = BitmapFactory.decodeStream(stream);
-                cover.post(() -> {
-                    if (uri.equals(coverUri) && bitmap != null) {
-                        cover.setPadding(0, 0, 0, 0);
-                        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                        cover.setImageBitmap(bitmap);
-                    }
-                });
-            } catch (IOException | RuntimeException ignored) {
-                // Source changed or the widget no longer has a cover.
-            }
-        });
     }
 }
