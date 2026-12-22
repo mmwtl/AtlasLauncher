@@ -547,7 +547,8 @@ final class NavBarController {
             boolean autoHide = !forceVisible && shouldAutoHide && !revealedBySwipe;
             if (hiddenBySwipe || autoHide) showRestoreHandle();
             else removeRestoreHandle();
-            boolean shouldHide = restoreHandle != null || autoHide;
+            // Keep navigation available if WindowManager rejected the restore handle.
+            boolean shouldHide = restoreHandle != null;
             boolean samplingEnabled = config.bottomTransparency > 0 && !shouldHide;
             if (!samplingEnabled) {
                 sampling.stop();

@@ -1234,6 +1234,8 @@ final class StatusBarView extends FrameLayout {
     }
 
     private void applyOverlayVolume(boolean carSource, int sourceId, SystemActions.VolumeState vol) {
+        // Keep the entire gesture on the source selected at ACTION_DOWN.
+        if (touchingVolume && (overlayCarSource != carSource || overlaySourceId != sourceId)) return;
         overlayCarSource = carSource;
         overlaySourceId = sourceId;
         BarIcons.Kind baseKind = carSource
