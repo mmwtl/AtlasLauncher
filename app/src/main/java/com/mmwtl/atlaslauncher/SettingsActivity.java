@@ -2892,7 +2892,7 @@ public final class SettingsActivity extends ScaledActivity {
         items.sort((a, b) -> collator.compare(a.getValue(), b.getValue()));
 
         LinearLayout root = column();
-        root.setPadding(dp(20), dp(8), dp(20), dp(4));
+        root.setPadding(dp(14), dp(8), dp(14), dp(4));
 
         boolean[] syncing = {false};
         Switch allSwitch = new Switch(this);
@@ -2900,14 +2900,15 @@ public final class SettingsActivity extends ScaledActivity {
         allSwitch.setTextColor(Ui.TEXT);
         allSwitch.setTextSize(15);
         allSwitch.setChecked(allApps[0]);
-        allSwitch.setPadding(0, dp(8), 0, dp(4));
+        allSwitch.setPadding(dp(10), dp(8), dp(10), dp(4));
         root.addView(allSwitch, new LinearLayout.LayoutParams(-1, -2));
 
         TextView statusView = hint("");
+        statusView.setPadding(dp(10), 0, dp(10), 0);
         root.addView(statusView);
 
         View divider = new View(this);
-        divider.setBackgroundColor(Ui.SURFACE_RAISED);
+        divider.setBackgroundColor(0x22FFFFFF);
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
         divLp.topMargin = dp(10);
         divLp.bottomMargin = dp(6);
@@ -2944,13 +2945,17 @@ public final class SettingsActivity extends ScaledActivity {
             list.addView(hint("Приложения не найдены"));
         } else {
             int iconSize = dp(28);
-            for (Map.Entry<String, String> item : items) {
+            for (int i = 0; i < items.size(); i++) {
+                Map.Entry<String, String> item = items.get(i);
                 String pkg = item.getKey();
                 HomeActivity.AppEntry entry = entriesByPkg.get(pkg);
                 LinearLayout row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(0, dp(4), 0, dp(4));
+                row.setPadding(dp(10), dp(4), dp(10), dp(4));
+                if (i % 2 == 0) {
+                    row.setBackground(Ui.rounded(0x12FFFFFF, dp(8)));
+                }
 
                 if (entry != null && entry.icon != null) {
                     ImageView icon = new ImageView(this);
