@@ -50,8 +50,25 @@ final class SystemActions {
     static final String SHORTCUT_PREFIX = "shortcut:";
     private static final Uri HVAC_QUERY_URI = Uri.parse("content://com.geely.hvac/hvac/query");
     private static final String ACTION_GESTURE_HVAC = "com.geely.screengestureservice.GESTURE_HVAC";
-    static final String CAR_MEDIA_VOLUME_KEY = "android.car.VOLUME_GROUP/0";
-    static final String CAR_MEDIA_MUTE_KEY = "android.car.VOLUME_GROUP_MUTE/0";
+    static final String CAR_VOLUME_GROUP_PREFIX = "android.car.VOLUME_GROUP/";
+    static final String CAR_VOLUME_MUTE_PREFIX = "android.car.VOLUME_GROUP_MUTE/";
+    static final String CAR_MEDIA_VOLUME_KEY = CAR_VOLUME_GROUP_PREFIX + "0";
+    static final String CAR_MEDIA_MUTE_KEY = CAR_VOLUME_MUTE_PREFIX + "0";
+    static final int CAR_GROUP_MEDIA = 0;
+    static final int CAR_GROUP_NAVI = 1;
+    static final int CAR_GROUP_VOICE = 2;
+    static final int CAR_GROUP_CALL = 3;
+    static final int CAR_GROUP_NOTIFICATION = 4;
+    static final int CAR_GROUP_PSD_HEADSET = 8;
+    static final int CAR_GROUP_RING = 10;
+    static final int[] OBSERVED_CAR_VOLUME_GROUPS = {
+            CAR_GROUP_MEDIA,
+            CAR_GROUP_NAVI,
+            CAR_GROUP_VOICE,
+            CAR_GROUP_CALL,
+            CAR_GROUP_NOTIFICATION,
+            CAR_GROUP_RING
+    };
     static final int CAR_VOLUME_MAX = 39;
     private static final String EXTRA_OPEN_ALL_APPS = "open_all_apps";
 
@@ -436,29 +453,118 @@ final class SystemActions {
      * when present, falling back to Android {@link AudioManager#STREAM_MUSIC} off the car.
      */
     static VolumeState readVolume(Context context) {
-        if (context == null) return new VolumeState(0, 100, true, false);
+        VolumeState car = readCarGroupVolume(context, CAR_GROUP_MEDIA);
+        if (car != null) return car;
+        return readStreamVolume(context, AudioManager.STREAM_MUSIC);
+    }
+
+    static boolean hasCarVolumeSettings(Context context) {
+        if (context == null) return false;
         try {
-            int carVol = Settings.System.getInt(context.getContentResolver(), CAR_MEDIA_VOLUME_KEY, -1);
+            return Settings.System.getInt(context.getContentResolver(), CAR_MEDIA_VOLUME_KEY, -1) >= 0;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static VolumeState readCarGroupVolume(Context context, int groupId) {
+        if (context == null || groupId < 0) return null;
+        try {
+            int carVol = Settings.System.getInt(
+                    context.getContentResolver(), CAR_VOLUME_GROUP_PREFIX + groupId, -1);
             if (carVol >= 0) {
-                int carMute = Settings.System.getInt(context.getContentResolver(), CAR_MEDIA_MUTE_KEY, 0);
+                int carMute = Settings.System.getInt(
+                        context.getContentResolver(), CAR_VOLUME_MUTE_PREFIX + groupId, 0);
                 boolean muted = carMute != 0 || carVol == 0;
                 return new VolumeState(Math.min(carVol, CAR_VOLUME_MAX), CAR_VOLUME_MAX, muted, true);
             }
         } catch (Throwable t) {
-            Log.w(TAG, "Reading CarAudio volume setting failed", t);
+            Log.w(TAG, "Reading CarAudio volume setting failed for group " + groupId, t);
         }
+        return null;
+    }
+
+    static VolumeState readStreamVolume(Context context, int streamType) {
+        if (context == null) return new VolumeState(0, 100, true, false);
         try {
             AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
             if (audio != null) {
-                int max = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
-                int cur = Math.max(0, audio.getStreamVolume(AudioManager.STREAM_MUSIC));
-                boolean muted = cur == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC);
+                int max = Math.max(1, audio.getStreamMaxVolume(streamType));
+                int cur = Math.max(0, audio.getStreamVolume(streamType));
+                boolean muted = cur == 0 || audio.isStreamMute(streamType);
                 return new VolumeState(cur, max, muted, false);
             }
         } catch (Throwable t) {
-            Log.w(TAG, "Reading AudioManager volume failed", t);
+            Log.w(TAG, "Reading AudioManager volume failed for stream " + streamType, t);
         }
         return new VolumeState(0, 100, true, false);
+    }
+
+    static int parseCarVolumeGroup(Uri uri) {
+        if (uri == null) return -1;
+        String path = uri.getPath();
+        if (path == null) return -1;
+        int groupIdx = path.indexOf(CAR_VOLUME_GROUP_PREFIX);
+        String tail = null;
+        if (groupIdx >= 0) {
+            tail = path.substring(groupIdx + CAR_VOLUME_GROUP_PREFIX.length());
+        } else {
+            int muteIdx = path.indexOf(CAR_VOLUME_MUTE_PREFIX);
+            if (muteIdx >= 0) {
+                tail = path.substring(muteIdx + CAR_VOLUME_MUTE_PREFIX.length());
+            }
+        }
+        if (tail == null || tail.isEmpty()) return -1;
+        try {
+            return Integer.parseInt(tail);
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
+
+    static BarIcons.Kind carGroupIcon(int groupId) {
+        switch (groupId) {
+            case CAR_GROUP_NAVI: return BarIcons.Kind.NAV;
+            case CAR_GROUP_VOICE: return BarIcons.Kind.MIC;
+            case CAR_GROUP_CALL: return BarIcons.Kind.PHONE;
+            case CAR_GROUP_NOTIFICATION:
+            case CAR_GROUP_RING: return BarIcons.Kind.BELL;
+            default: return BarIcons.Kind.VOLUME;
+        }
+    }
+
+    static String carGroupDescription(int groupId) {
+        switch (groupId) {
+            case CAR_GROUP_NAVI: return "Громкость навигации";
+            case CAR_GROUP_VOICE: return "Громкость голосового помощника";
+            case CAR_GROUP_CALL: return "Громкость вызова";
+            case CAR_GROUP_NOTIFICATION: return "Громкость уведомлений";
+            case CAR_GROUP_RING: return "Громкость звонка";
+            default: return "Громкость мультимедиа";
+        }
+    }
+
+    static BarIcons.Kind streamIcon(int streamType) {
+        switch (streamType) {
+            case AudioManager.STREAM_VOICE_CALL: return BarIcons.Kind.PHONE;
+            case AudioManager.STREAM_RING:
+            case AudioManager.STREAM_NOTIFICATION:
+            case AudioManager.STREAM_ALARM:
+            case AudioManager.STREAM_SYSTEM: return BarIcons.Kind.BELL;
+            case AudioManager.STREAM_ACCESSIBILITY: return BarIcons.Kind.MIC;
+            default: return BarIcons.Kind.VOLUME;
+        }
+    }
+
+    static String streamDescription(int streamType) {
+        switch (streamType) {
+            case AudioManager.STREAM_VOICE_CALL: return "Громкость вызова";
+            case AudioManager.STREAM_RING: return "Громкость звонка";
+            case AudioManager.STREAM_NOTIFICATION: return "Громкость уведомлений";
+            case AudioManager.STREAM_ALARM: return "Громкость будильника";
+            case AudioManager.STREAM_ACCESSIBILITY: return "Громкость голосового помощника";
+            default: return "Громкость мультимедиа";
+        }
     }
 
     static int getNavigationBarHeightPx(Context context) {

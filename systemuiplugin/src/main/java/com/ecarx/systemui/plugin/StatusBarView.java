@@ -28,6 +28,7 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -38,6 +39,8 @@ import android.provider.Settings;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.util.Log;
+import android.util.SparseBooleanArray;
+import android.util.SparseIntArray;
 import android.util.TypedValue;
 import android.view.GestureDetector;
 import android.view.Gravity;
@@ -67,6 +70,15 @@ import java.util.Objects;
 final class StatusBarView extends FrameLayout {
     private static final String ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION";
     private static final String ACTION_STREAM_MUTE_CHANGED = "android.media.STREAM_MUTE_CHANGED_ACTION";
+    private static final String EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE";
+    private static final int[] OBSERVED_ANDROID_STREAMS = {
+            AudioManager.STREAM_MUSIC,
+            AudioManager.STREAM_VOICE_CALL,
+            AudioManager.STREAM_RING,
+            AudioManager.STREAM_ALARM,
+            AudioManager.STREAM_NOTIFICATION,
+            AudioManager.STREAM_ACCESSIBILITY
+    };
     private static final long TICK_INTERVAL_MS = 15_000L;
     private static final long VOLUME_BAR_HOLD_MS = 2_600L;
     private static final long CAR_VOLUME_SETTLE_MS = 1_500L;
@@ -106,8 +118,8 @@ final class StatusBarView extends FrameLayout {
     private final VolumePillLayout volumeOverlay;
     private final ImageView overlayVolIconView;
     private final BarIcons.IconDrawable overlayVolIcon;
-    private final BarIcons.IconDrawable overlayVolMuteIcon;
     private final TextView overlayVolTextView;
+    private final CarVolumeBridge carVolume;
 
     private final BarIcons.IconDrawable wpcIcon;
     private final BarIcons.IconDrawable usbIcon;
@@ -151,9 +163,12 @@ final class StatusBarView extends FrameLayout {
     private boolean internetProbeInFlight;
     private boolean launcherHomeVisible;
     private WindowState lastWindowState = new WindowState(0, 0, "", "", 0);
-    private boolean hasLastVolume;
-    private int lastVolumeLevel = -1;
-    private boolean lastVolumeMuted;
+    private final SparseIntArray lastCarLevels = new SparseIntArray();
+    private final SparseBooleanArray lastCarMutes = new SparseBooleanArray();
+    private final SparseIntArray lastStreamLevels = new SparseIntArray();
+    private final SparseBooleanArray lastStreamMutes = new SparseBooleanArray();
+    private boolean overlayCarSource;
+    private int overlaySourceId = AudioManager.STREAM_MUSIC;
     private boolean volumeBarExpanded;
     private boolean touchingVolume;
     private int volumeTarget;
@@ -230,7 +245,13 @@ final class StatusBarView extends FrameLayout {
     private final ContentObserver volumeObserver = new ContentObserver(handler) {
         @Override
         public void onChange(boolean selfChange) {
-            refreshVolume(true);
+            onChange(selfChange, null);
+        }
+
+        @Override
+        public void onChange(boolean selfChange, Uri uri) {
+            int groupId = SystemActions.parseCarVolumeGroup(uri);
+            onCarSettingChanged(groupId >= 0 ? groupId : SystemActions.CAR_GROUP_MEDIA);
         }
     };
 
@@ -258,7 +279,14 @@ final class StatusBarView extends FrameLayout {
                     return;
                 }
                 if (ACTION_VOLUME_CHANGED.equals(action) || ACTION_STREAM_MUTE_CHANGED.equals(action)) {
-                    refreshVolume(true);
+                    if (carVolume.isConnected() || SystemActions.hasCarVolumeSettings(safeContext)) {
+                        refreshVolume();
+                    } else {
+                        int stream = intent != null
+                                ? intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, AudioManager.STREAM_MUSIC)
+                                : AudioManager.STREAM_MUSIC;
+                        onAndroidStreamChanged(stream, ACTION_STREAM_MUTE_CHANGED.equals(action));
+                    }
                     return;
                 }
                 refreshAll();
@@ -275,6 +303,7 @@ final class StatusBarView extends FrameLayout {
         this.onDiagnosticsRequest = onDiagnosticsRequest;
         this.projectionController = new ProjectionController(this.safeContext, this::onProjectionStateChanged);
         this.mediaTracker = new MediaSessionTracker(this.safeContext, this::applyMediaSnapshot);
+        this.carVolume = new CarVolumeBridge(this.safeContext, handler, this::onCarVolumeEvent);
         this.popupController = new StatusPopupController(
                 this.safeContext,
                 this.projectionController, mediaTracker,
@@ -385,11 +414,8 @@ final class StatusBarView extends FrameLayout {
         volumePill.setGravity(Gravity.CENTER_VERTICAL);
         volumePill.setPadding(dp(16), dp(7), dp(18), dp(7));
         volumePill.setBackground(volumePillBg);
-        volumePill.setOnClickListener(v -> {
-            showVolumeOverlay();
-            refreshVolume();
-        });
-        volumePill.setOnLongClickListener(v -> toggleVolumeMute());
+        volumePill.setOnClickListener(v -> openMediaVolumeOverlay());
+        volumePill.setOnLongClickListener(v -> toggleMediaVolumeMute());
 
         volumeIcon = BarIcons.of(BarIcons.Kind.VOLUME, Color.WHITE);
         volumeMuteIcon = BarIcons.of(BarIcons.Kind.VOLUME_MUTE, Color.WHITE);
@@ -495,10 +521,9 @@ final class StatusBarView extends FrameLayout {
         volumeOverlay.setVisibility(View.GONE);
         volumeOverlay.setAlpha(0f);
         volumeOverlay.setContentDescription("Громкость мультимедиа");
-        volumeOverlay.setOnLongClickListener(v -> toggleVolumeMute());
+        volumeOverlay.setOnLongClickListener(v -> toggleOverlayVolumeMute());
 
         overlayVolIcon = BarIcons.of(BarIcons.Kind.VOLUME, Color.WHITE);
-        overlayVolMuteIcon = BarIcons.of(BarIcons.Kind.VOLUME_MUTE, Color.WHITE);
         overlayVolIconView = new ImageView(context);
         overlayVolIconView.setImageDrawable(overlayVolIcon);
         volumeOverlay.addView(overlayVolIconView, new LinearLayout.LayoutParams(dp(38), dp(38)));
@@ -784,7 +809,6 @@ final class StatusBarView extends FrameLayout {
         volumeOverlay.setThemeColors(pillFill, primary, surface);
         overlayVolTextView.setTextColor(primary);
         overlayVolIcon.setIconColor(primary);
-        overlayVolMuteIcon.setIconColor(primary);
 
         wpcIcon.setIconColor(primary);
         usbIcon.setIconColor(primary);
@@ -815,6 +839,7 @@ final class StatusBarView extends FrameLayout {
         attachedToWindow = true;
         sampling.update(this, config.topTransparency > 0);
         registerReceivers();
+        carVolume.start();
         mediaTracker.start();
         projectionController.start();
         syncLocationTracking();
@@ -840,6 +865,7 @@ final class StatusBarView extends FrameLayout {
             volumeBarAnimator = null;
         }
         popupController.dismiss();
+        carVolume.stop();
         mediaTracker.stop();
         mediaCover.update(null);
         projectionController.stop();
@@ -900,15 +926,20 @@ final class StatusBarView extends FrameLayout {
         }
         if (!volumeObserverRegistered) {
             try {
-                safeContext.getContentResolver().registerContentObserver(
-                        Settings.System.getUriFor(SystemActions.CAR_MEDIA_VOLUME_KEY), false, volumeObserver);
-                safeContext.getContentResolver().registerContentObserver(
-                        Settings.System.getUriFor(SystemActions.CAR_MEDIA_MUTE_KEY), false, volumeObserver);
+                for (int groupId : SystemActions.OBSERVED_CAR_VOLUME_GROUPS) {
+                    safeContext.getContentResolver().registerContentObserver(
+                            Settings.System.getUriFor(SystemActions.CAR_VOLUME_GROUP_PREFIX + groupId),
+                            false, volumeObserver);
+                    safeContext.getContentResolver().registerContentObserver(
+                            Settings.System.getUriFor(SystemActions.CAR_VOLUME_MUTE_PREFIX + groupId),
+                            false, volumeObserver);
+                }
                 volumeObserverRegistered = true;
             } catch (Throwable t) {
                 Log.w(SystemActions.TAG, "Failed to register StatusBar volume observer", t);
             }
         }
+        seedVolumeBaselines();
         if (!wifiCallbackRegistered) {
             try {
                 ConnectivityManager cm = (ConnectivityManager) safeContext.getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -1106,45 +1137,206 @@ final class StatusBarView extends FrameLayout {
     }
 
     void refreshVolume() {
-        refreshVolume(false);
-    }
-
-    void refreshVolume(boolean interactive) {
         try {
-            SystemActions.VolumeState vol = SystemActions.readVolume(safeContext);
-            if (vol.muted) {
-                volumeIconView.setImageDrawable(volumeMuteIcon);
-                overlayVolIconView.setImageDrawable(overlayVolMuteIcon);
+            SystemActions.VolumeState vol = readMediaVolume();
+            applyMediaPillVolume(vol);
+            if (vol.carScale) {
+                recordCarVolume(SystemActions.CAR_GROUP_MEDIA, vol);
             } else {
-                int lvl = vol.isLoud() ? 2 : 1;
-                volumeIcon.setSignalState(true, lvl, false, 0);
-                volumeIconView.setImageDrawable(volumeIcon);
-                overlayVolIcon.setSignalState(true, lvl, false, 0);
-                overlayVolIconView.setImageDrawable(overlayVolIcon);
+                recordStreamVolume(AudioManager.STREAM_MUSIC, vol);
             }
-            String label = vol.label();
-            volumeTextView.setText(label);
-            overlayVolTextView.setText(label);
-            float fraction = vol.muted ? 0f : Math.max(0f, Math.min(1f, vol.level / (float) Math.max(1, vol.max)));
-            volumeOverlay.setFraction(fraction);
-
-            boolean changed = hasLastVolume && (vol.level != lastVolumeLevel || vol.muted != lastVolumeMuted);
-            lastVolumeLevel = vol.level;
-            lastVolumeMuted = vol.muted;
-            hasLastVolume = true;
-            if (interactive && changed) {
-                showVolumeOverlay();
+            if (volumeBarExpanded && !touchingVolume && isMediaOverlay()) {
+                applyOverlayVolume(vol.carScale,
+                        vol.carScale ? SystemActions.CAR_GROUP_MEDIA : AudioManager.STREAM_MUSIC, vol);
             }
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "refreshVolume failed", t);
         }
     }
 
-    private boolean toggleVolumeMute() {
+    private void seedVolumeBaselines() {
+        for (int groupId : SystemActions.OBSERVED_CAR_VOLUME_GROUPS) {
+            SystemActions.VolumeState state = readCarGroupState(groupId);
+            if (state != null) recordCarVolume(groupId, state);
+        }
+        for (int stream : OBSERVED_ANDROID_STREAMS) {
+            recordStreamVolume(stream, SystemActions.readStreamVolume(safeContext, stream));
+        }
+    }
+
+    private SystemActions.VolumeState readMediaVolume() {
+        SystemActions.VolumeState car = carVolume.readGroup(SystemActions.CAR_GROUP_MEDIA);
+        if (car != null) return car;
+        return SystemActions.readVolume(safeContext);
+    }
+
+    private SystemActions.VolumeState readCarGroupState(int groupId) {
+        SystemActions.VolumeState car = carVolume.readGroup(groupId);
+        if (car != null) return car;
+        return SystemActions.readCarGroupVolume(safeContext, groupId);
+    }
+
+    private boolean isMediaOverlay() {
+        return overlayCarSource
+                ? overlaySourceId == SystemActions.CAR_GROUP_MEDIA
+                : overlaySourceId == AudioManager.STREAM_MUSIC;
+    }
+
+    private void recordCarVolume(int groupId, SystemActions.VolumeState vol) {
+        lastCarLevels.put(groupId, vol.level);
+        lastCarMutes.put(groupId, vol.muted);
+    }
+
+    private void recordStreamVolume(int streamType, SystemActions.VolumeState vol) {
+        lastStreamLevels.put(streamType, vol.level);
+        lastStreamMutes.put(streamType, vol.muted);
+    }
+
+    private void applyMediaPillVolume(SystemActions.VolumeState vol) {
+        if (vol.muted) {
+            volumeIconView.setImageDrawable(volumeMuteIcon);
+        } else {
+            volumeIcon.setSignalState(true, vol.isLoud() ? 2 : 1, false, 0);
+            volumeIconView.setImageDrawable(volumeIcon);
+        }
+        volumeTextView.setText(vol.label());
+    }
+
+    private void applyOverlayVolume(boolean carSource, int sourceId, SystemActions.VolumeState vol) {
+        overlayCarSource = carSource;
+        overlaySourceId = sourceId;
+        BarIcons.Kind baseKind = carSource
+                ? SystemActions.carGroupIcon(sourceId)
+                : SystemActions.streamIcon(sourceId);
+        if (baseKind == BarIcons.Kind.VOLUME) {
+            if (vol.muted) {
+                overlayVolIcon.setKind(BarIcons.Kind.VOLUME_MUTE);
+                overlayVolIcon.setSlashed(false);
+            } else {
+                overlayVolIcon.setKind(BarIcons.Kind.VOLUME);
+                overlayVolIcon.setSlashed(false);
+                overlayVolIcon.setSignalState(true, vol.isLoud() ? 2 : 1, false, 0);
+            }
+        } else {
+            overlayVolIcon.setKind(baseKind);
+            overlayVolIcon.setSlashed(vol.muted);
+            overlayVolIcon.setSignalState(true, 1, false, 0);
+        }
+        overlayVolTextView.setText(vol.label());
+        volumeOverlay.setContentDescription(carSource
+                ? SystemActions.carGroupDescription(sourceId)
+                : SystemActions.streamDescription(sourceId));
+        float fraction = vol.muted ? 0f : Math.max(0f, Math.min(1f, vol.level / (float) Math.max(1, vol.max)));
+        volumeOverlay.setFraction(fraction);
+    }
+
+    private void onCarVolumeEvent(int groupId, int level, int max, boolean muted, boolean showUi) {
+        try {
+            SystemActions.VolumeState vol = new SystemActions.VolumeState(level, max, muted || level == 0, true);
+            recordCarVolume(groupId, vol);
+            if (groupId == SystemActions.CAR_GROUP_MEDIA) {
+                applyMediaPillVolume(vol);
+            }
+            if (showUi || (volumeBarExpanded && overlayCarSource && overlaySourceId == groupId && !touchingVolume)) {
+                applyOverlayVolume(true, groupId, vol);
+                if (showUi) showVolumeOverlay();
+            }
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "onCarVolumeEvent failed", t);
+        }
+    }
+
+    private void onCarSettingChanged(int groupId) {
+        try {
+            SystemActions.VolumeState vol = readCarGroupState(groupId);
+            if (vol == null) return;
+            boolean hadBaseline = lastCarLevels.indexOfKey(groupId) >= 0;
+            boolean changed = hadBaseline
+                    && (vol.level != lastCarLevels.get(groupId) || vol.muted != lastCarMutes.get(groupId));
+            recordCarVolume(groupId, vol);
+            if (groupId == SystemActions.CAR_GROUP_MEDIA) {
+                applyMediaPillVolume(vol);
+            }
+            if (!carVolume.isConnected()) {
+                if (changed || (!hadBaseline && groupId != SystemActions.CAR_GROUP_MEDIA)) {
+                    applyOverlayVolume(true, groupId, vol);
+                    showVolumeOverlay();
+                }
+            } else if (volumeBarExpanded && overlayCarSource && overlaySourceId == groupId && !touchingVolume) {
+                applyOverlayVolume(true, groupId, vol);
+            }
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "onCarSettingChanged failed", t);
+        }
+    }
+
+    private void onAndroidStreamChanged(int streamType, boolean muteEvent) {
+        try {
+            SystemActions.VolumeState vol = SystemActions.readStreamVolume(safeContext, streamType);
+            boolean hadBaseline = lastStreamLevels.indexOfKey(streamType) >= 0;
+            boolean changed = hadBaseline
+                    && (vol.level != lastStreamLevels.get(streamType) || vol.muted != lastStreamMutes.get(streamType));
+            recordStreamVolume(streamType, vol);
+            if (streamType == AudioManager.STREAM_MUSIC) {
+                applyMediaPillVolume(vol);
+            }
+            if (changed || muteEvent || !hadBaseline
+                    || (volumeBarExpanded && !overlayCarSource && overlaySourceId == streamType)) {
+                applyOverlayVolume(false, streamType, vol);
+                showVolumeOverlay();
+            }
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "onAndroidStreamChanged failed", t);
+        }
+    }
+
+    private void openMediaVolumeOverlay() {
+        SystemActions.VolumeState vol = readMediaVolume();
+        applyMediaPillVolume(vol);
+        applyOverlayVolume(vol.carScale,
+                vol.carScale ? SystemActions.CAR_GROUP_MEDIA : AudioManager.STREAM_MUSIC, vol);
+        showVolumeOverlay();
+    }
+
+    private boolean toggleMediaVolumeMute() {
+        openMediaVolumeOverlay();
+        return toggleOverlayVolumeMute();
+    }
+
+    private boolean toggleOverlayVolumeMute() {
         showVolumeOverlay();
         cancelCarVolumeSteps();
-        SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_TOGGLE_MUTE, 0);
-        handler.postDelayed(() -> refreshVolume(true), 150);
+        if (overlayCarSource) {
+            int groupId = overlaySourceId;
+            if (carVolume.toggleGroupMute(groupId)) {
+                handler.postDelayed(() -> {
+                    SystemActions.VolumeState vol = readCarGroupState(groupId);
+                    if (vol != null) {
+                        recordCarVolume(groupId, vol);
+                        if (groupId == SystemActions.CAR_GROUP_MEDIA) applyMediaPillVolume(vol);
+                        if (overlayCarSource && overlaySourceId == groupId) {
+                            applyOverlayVolume(true, groupId, vol);
+                        }
+                    }
+                }, 120);
+                return true;
+            }
+            if (groupId == SystemActions.CAR_GROUP_MEDIA) {
+                SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_TOGGLE_MUTE, 0);
+                handler.postDelayed(() -> onCarSettingChanged(SystemActions.CAR_GROUP_MEDIA), 150);
+            }
+            return true;
+        }
+        int stream = overlaySourceId;
+        try {
+            AudioManager audio = safeContext.getSystemService(AudioManager.class);
+            if (audio != null) {
+                audio.adjustStreamVolume(stream, AudioManager.ADJUST_TOGGLE_MUTE, 0);
+                handler.postDelayed(() -> onAndroidStreamChanged(stream, true), 150);
+            }
+        } catch (RuntimeException e) {
+            Log.w(SystemActions.TAG, "Cannot toggle mute for stream " + stream, e);
+        }
         return true;
     }
 
@@ -1152,20 +1344,39 @@ final class StatusBarView extends FrameLayout {
         float span = volumeOverlay.trackEnd() - volumeOverlay.trackStart();
         if (span <= 0f) return;
         float fraction = Math.max(0f, Math.min(1f, (x - volumeOverlay.trackStart()) / span));
-        SystemActions.VolumeState state = SystemActions.readVolume(safeContext);
-        int target = Math.round(fraction * state.max);
-        if (!state.carScale) {
+        if (!overlayCarSource) {
+            int stream = overlaySourceId;
+            SystemActions.VolumeState state = SystemActions.readStreamVolume(safeContext, stream);
+            int target = Math.round(fraction * state.max);
             if (state.level != target || (state.muted && target > 0)) {
                 try {
                     AudioManager audio = safeContext.getSystemService(AudioManager.class);
-                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
-                    refreshVolume();
+                    if (audio != null) {
+                        audio.setStreamVolume(stream, target, 0);
+                        SystemActions.VolumeState updated = SystemActions.readStreamVolume(safeContext, stream);
+                        recordStreamVolume(stream, updated);
+                        if (stream == AudioManager.STREAM_MUSIC) applyMediaPillVolume(updated);
+                        applyOverlayVolume(false, stream, updated);
+                    }
                 } catch (RuntimeException e) {
-                    Log.w(SystemActions.TAG, "Cannot set media volume", e);
+                    Log.w(SystemActions.TAG, "Cannot set volume for stream " + stream, e);
                 }
             }
             return;
         }
+
+        int groupId = overlaySourceId;
+        SystemActions.VolumeState state = readCarGroupState(groupId);
+        if (state == null) return;
+        int target = Math.round(fraction * state.max);
+        if (carVolume.setGroupVolume(groupId, target)) {
+            SystemActions.VolumeState updated = new SystemActions.VolumeState(target, state.max, target == 0, true);
+            recordCarVolume(groupId, updated);
+            if (groupId == SystemActions.CAR_GROUP_MEDIA) applyMediaPillVolume(updated);
+            applyOverlayVolume(true, groupId, updated);
+            return;
+        }
+        if (groupId != SystemActions.CAR_GROUP_MEDIA) return;
 
         // OneOS routes relative adjustments to CarAudioService. Its settings lag behind the steps.
         handler.removeCallbacks(carVolumeStep);

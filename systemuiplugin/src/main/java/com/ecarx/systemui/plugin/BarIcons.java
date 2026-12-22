@@ -57,6 +57,7 @@ final class BarIcons {
         VOL_UP,
         VOLUME,
         VOLUME_MUTE,
+        BELL,
         WIFI,
         HOTSPOT,
         WPC,
@@ -131,6 +132,7 @@ final class BarIcons {
         private ConnectivityHelper.InternetState internetState;
         private boolean accentBadge = false;
         private int badgeColor = 0xFF38BDF8;
+        private boolean slashed = false;
 
         IconDrawable(Kind kind, int color) {
             this.kind = kind;
@@ -151,6 +153,13 @@ final class BarIcons {
         void setKind(Kind newKind) {
             if (newKind != null && this.kind != newKind) {
                 this.kind = newKind;
+                invalidateSelf();
+            }
+        }
+
+        void setSlashed(boolean slashed) {
+            if (this.slashed != slashed) {
+                this.slashed = slashed;
                 invalidateSelf();
             }
         }
@@ -677,6 +686,22 @@ final class BarIcons {
                     canvas.drawLine(20.5f * u, 9f * u, 15.5f * u, 15f * u, strokePaint);
                     break;
 
+                case BELL:
+                    // Ringtone / notification bell
+                    strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));
+                    canvas.drawLine(12f * u, 3.6f * u, 12f * u, 5.2f * u, strokePaint);
+                    path.reset();
+                    path.moveTo(6.5f * u, 16.5f * u);
+                    path.lineTo(6.5f * u, 11f * u);
+                    path.cubicTo(6.5f * u, 7.2f * u, 8.9f * u, 5.2f * u, 12f * u, 5.2f * u);
+                    path.cubicTo(15.1f * u, 5.2f * u, 17.5f * u, 7.2f * u, 17.5f * u, 11f * u);
+                    path.lineTo(17.5f * u, 16.5f * u);
+                    canvas.drawPath(path, strokePaint);
+                    canvas.drawLine(4.5f * u, 16.5f * u, 19.5f * u, 16.5f * u, strokePaint);
+                    rect.set(9.8f * u, 16.5f * u, 14.2f * u, 20.2f * u);
+                    canvas.drawArc(rect, 0f, 180f, false, strokePaint);
+                    break;
+
                 case WIFI:
                     strokePaint.setStrokeWidth(Math.max(1.4f, 2f * u));
                     // Leave a gap between the right ends of the arcs and the shield.
@@ -922,6 +947,12 @@ final class BarIcons {
                     path.close();
                     canvas.drawPath(path, fillPaint);
                     break;
+            }
+
+            if (slashed) {
+                strokePaint.setColor(activeColor);
+                strokePaint.setStrokeWidth(Math.max(1.5f, 2.0f * u));
+                canvas.drawLine(4f * u, 4f * u, 20f * u, 20f * u, strokePaint);
             }
 
             canvas.restore();
