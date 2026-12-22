@@ -734,7 +734,15 @@ final class NavBarController {
         View allApps = addNavButton(context, row, BarIcons.Kind.ALL_APPS, "Приложения", 0.82f, navIconDp, bindLiveRefs,
                 v -> triggerAllAppsAction(), null);
         View carSettings = addNavButton(context, row, BarIcons.Kind.CAR_SETTINGS, "Настройки авто", 0.82f, navIconDp, bindLiveRefs,
-                v -> SystemActions.openCarSettings(safeContext), null);
+                v -> {
+                    if (SystemActions.isCarSettingsVisible(lastWindowState)) {
+                        if (safeContext instanceof AccessibilityService service) {
+                            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+                        } else SystemActions.pressBack();
+                    } else {
+                        SystemActions.openCarSettings(safeContext);
+                    }
+                }, null);
 
         // Customizable app shortcut slots: Navigator, Music, Custom App 1..3
         ImageView[] navImgOut = new ImageView[1];

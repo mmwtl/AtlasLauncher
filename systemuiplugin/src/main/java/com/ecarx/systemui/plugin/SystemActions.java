@@ -71,6 +71,7 @@ final class SystemActions {
     };
     static final int CAR_VOLUME_MAX = 39;
     private static final String EXTRA_OPEN_ALL_APPS = "open_all_apps";
+    private static final String EXTRA_PANEL_HOME = "panel_home";
 
     static final class VolumeState {
         final int level;
@@ -137,6 +138,7 @@ final class SystemActions {
         try {
             Intent atlas = new Intent(Intent.ACTION_MAIN)
                     .setComponent(new ComponentName(ATLAS_PACKAGE, ATLAS_HOME_ACTIVITY))
+                    .putExtra(EXTRA_PANEL_HOME, true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             if (isPackageInstalled(context, ATLAS_PACKAGE)) {
                 context.startActivity(atlas, options);
@@ -298,6 +300,27 @@ final class SystemActions {
             Log.w(TAG, "Failed to open HVAC", t);
             toast(context, "Не удалось открыть климат");
         }
+    }
+
+    static boolean isCarSettingsVisible(WindowState lastWindowState) {
+        if (lastWindowState != null && isCarSettingsPackage(lastWindowState.packageName)) {
+            return true;
+        }
+        try {
+            Class<?> glySystem = Class.forName("com.geely.os.system.GlySystem");
+            Object top = glySystem.getMethod("getTopActivityByDisplayId", int.class).invoke(null, Display.DEFAULT_DISPLAY);
+            if (top instanceof ComponentName) {
+                ComponentName cn = (ComponentName) top;
+                return isCarSettingsPackage(cn.getPackageName())
+                        || CAR_SETTINGS_ACTIVITY.equals(cn.getClassName());
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static boolean isCarSettingsPackage(String pkg) {
+        return CAR_SETTINGS_PACKAGE.equals(pkg) || "com.android.car.settings".equals(pkg);
     }
 
     static void openCarSettings(Context context) {
