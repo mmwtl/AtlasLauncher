@@ -2290,7 +2290,9 @@ public final class SettingsActivity extends ScaledActivity {
                 + "Системные отступы сейчас: верх " + currentStatusInsetPx + " px, низ " + currentNavInsetPx + " px."));
         Switch includeTop = toggle(autostart, "Также изменить верхний отступ", false, on -> {});
         Button applyInsetBtn = action(autostart, "", null);
-        Button rollbackInsetBtn = action(autostart, "Вернуть штатные отступы OneOS", null);
+        boolean checkInset = fixedBottom == 0 && currentNavInsetPx > 0;
+        Button rollbackInsetBtn = action(autostart, checkInset
+                ? "Проверить и очистить отступы OneOS" : "Вернуть штатные отступы OneOS", null);
         Runnable refreshInsetControls = () -> {
             int chosenBottom = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP);
             int chosenTop = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP);
@@ -2331,7 +2333,17 @@ public final class SettingsActivity extends ScaledActivity {
                         ? SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_HEIGHT_DP) : 0,
                 SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP),
                 applyInsetBtn, rollbackInsetBtn));
-        rollbackInsetBtn.setOnClickListener(v -> confirmBarInsetsDisable(controller, applyInsetBtn, rollbackInsetBtn));
+        rollbackInsetBtn.setOnClickListener(v -> {
+            if (checkInset) {
+                controller.checkExternalInset(dp -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        confirmBarInsetsDisable(controller, applyInsetBtn, rollbackInsetBtn, dp);
+                    }
+                });
+            } else {
+                confirmBarInsetsDisable(controller, applyInsetBtn, rollbackInsetBtn, 0);
+            }
+        });
         refreshInsetControls.run();
 
         if (barsListener != null) {
@@ -3014,9 +3026,10 @@ public final class SettingsActivity extends ScaledActivity {
                 }));
     }
 
-    private void confirmBarInsetsDisable(SystemUiBarsController controller, Button applyBtn, Button rollbackBtn) {
+    private void confirmBarInsetsDisable(SystemUiBarsController controller, Button applyBtn, Button rollbackBtn, int checkedDp) {
         show(new AlertDialog.Builder(this)
-                .setTitle("Вернуть штатные отступы OneOS?")
+                .setTitle(checkedDp > 0 ? "В idmap найден отступ " + checkedDp + " dp. Очистить отступы?"
+                        : "Вернуть штатные отступы OneOS?")
                 .setMessage("Будут восстановлены оба системных отступа и прежняя настройка автоматического отступа. "
                         + "Android перезапустится примерно на 15–20 секунд. Выполняйте это на стоянке.")
                 .setNegativeButton("Отмена", null)
@@ -3027,7 +3040,7 @@ public final class SettingsActivity extends ScaledActivity {
                         applyBtn.setEnabled(true);
                         rollbackBtn.setEnabled(true);
                     };
-                    controller.disableNavBarInset(onError);
+                    controller.disableNavBarInset(checkedDp, onError);
                 }));
     }
 

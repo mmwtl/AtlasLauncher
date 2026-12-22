@@ -307,7 +307,7 @@ final class NavBarController {
                 try {
                     int visible = (int) InputMethodManager.class
                             .getMethod("getInputMethodWindowVisibleHeight").invoke(ime);
-                    if (visible == bottom || visible + actualBarHeightPx == bottom) {
+                    if (visible == 0 || visible == bottom || visible + actualBarHeightPx == bottom) {
                         bottom = visible;
                         canReserve = true;
                     }

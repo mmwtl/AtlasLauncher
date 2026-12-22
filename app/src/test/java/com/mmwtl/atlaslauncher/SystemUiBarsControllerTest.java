@@ -9,6 +9,16 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public class SystemUiBarsControllerTest {
+    @Test
+    public void removesOnlyGlobalForcedNavigation() {
+        assertEquals("", SystemUiBarsController.withoutForcedNavigation("immersive.navigation=*"));
+        assertEquals("immersive.status=*:immersive.navigation=app",
+                SystemUiBarsController.withoutForcedNavigation(
+                        "immersive.status=*:immersive.navigation=*:immersive.navigation=app"));
+        String excluded = "immersive.navigation=*,-app:immersive.full=other";
+        assertEquals(excluded, SystemUiBarsController.withoutForcedNavigation(excluded));
+    }
+
 
     @Test
     public void pauseRedirectOnlyWhileCustomBarsAreConfirmed() {

@@ -281,6 +281,17 @@ final class SystemUiBarsController {
         if (!autoStartScheduled.compareAndSet(false, true)) return;
         SharedPreferences prefs = appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
         if (!prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false)) {
+            // Pinned bars start with SystemUI independently of the launcher auto-enable switch.
+            if (snapshot.pinned || fixedBottomDp(appContext) > 0) {
+                worker.execute(() -> {
+                    if (!snapshot.pinned && fixedBottomDp(appContext) == 0) return;
+                    try {
+                        syncNavigationPolicy(connect(false), true);
+                    } catch (IOException error) {
+                        Log.w(TAG, "Navigation policy check unavailable", error);
+                    }
+                });
+            }
             return;
         }
         int strikes = prefs.getInt(SystemUiBarsConfig.AUTO_STRIKES, 0);
@@ -333,6 +344,7 @@ final class SystemUiBarsController {
             boolean mounted = isMountedFromProcMounts(statusOut, targetApk);
             boolean pinned = isPinnedFromStatus(statusOut);
             if (mounted || pinned) {
+                syncNavigationPolicy(target, true);
                 prefs.edit()
                         .putInt(SystemUiBarsConfig.AUTO_STRIKES, 0)
                         .remove(SystemUiBarsConfig.AUTO_DISABLED_REASON)
@@ -446,6 +458,7 @@ final class SystemUiBarsController {
                 ensureTelnetRootSession(telnet, target.host, target.port, target.rootMethod);
             }
             boolean restartConfirmed = unmountPlugin(target, true);
+            if (fixedBottomDp(appContext) == 0) syncNavigationPolicy(target, false);
             boolean autoEnableDisabled = tripPrefs != null;
             if (autoEnableDisabled) {
                 disableAutoEnable(tripPrefs, tripReason);
@@ -674,6 +687,7 @@ final class SystemUiBarsController {
             if (!installOut.contains(MARKER_PIN_OK)) {
                 throw new IOException("Не удалось записать dalvik-cache: " + firstLine(installOut));
             }
+            syncNavigationPolicy(target, true);
             publish(State.BUSY, "Проверка SystemUI…");
         } finally {
             deleteQuietly(stagedApk);
@@ -702,6 +716,7 @@ final class SystemUiBarsController {
                 ensureTelnetRootSession(telnet, target.host, target.port, target.rootMethod);
             }
             boolean restartConfirmed = unpinCache(target, true);
+            if (fixedBottomDp(appContext) == 0) syncNavigationPolicy(target, false);
             publish(State.OFF, "Штатные", false);
             showToast(restartConfirmed
                     ? "Сбой запуска прибитых баров — выполнен откат на штатные"
@@ -710,6 +725,48 @@ final class SystemUiBarsController {
             String message = "Откат прибитых баров не подтверждён: " + shortError(error);
             showToast(message);
             throw new IOException(message, error);
+        }
+    }
+
+    static String withoutForcedNavigation(String policy) {
+        java.util.ArrayList<String> rules = new java.util.ArrayList<>();
+        for (String rule : policy.split(":", -1)) {
+            if (!"immersive.navigation=*".equals(rule.trim())) rules.add(rule);
+        }
+        return String.join(":", rules);
+    }
+
+    // Only undo our own change. A different policy belongs to the user or another app.
+    @SuppressLint("ApplySharedPref")
+    private void syncNavigationPolicy(ShellTarget target, boolean active) {
+        SharedPreferences prefs = appContext.getSharedPreferences("bars_idmap", Context.MODE_PRIVATE);
+        String saved = prefs.getString("original_policy", null);
+        if (!active && saved == null) return;
+        try {
+            String current = android.provider.Settings.Global.getString(appContext.getContentResolver(), "policy_control");
+            if (current == null) current = "";
+            if (saved != null && !current.equals(withoutForcedNavigation(saved))) {
+                prefs.edit().remove("original_policy").apply();
+                saved = null;
+            }
+            String desired = active ? withoutForcedNavigation(current) : saved;
+            if (desired == null || desired.equals(current)) return;
+            if (active && !prefs.edit().putString("original_policy", current).commit()) {
+                throw new IOException("Не удалось сохранить policy_control");
+            }
+            String change = desired.isEmpty() ? "settings delete global policy_control"
+                    : "settings put global policy_control " + shellQuote(desired);
+            String expected = desired.isEmpty() ? "null" : desired;
+            String result = exec(target, ANDROID_PATH_PREFIX
+                    + "; if [ \"$(settings get global policy_control)\" = "
+                    + shellQuote(current.isEmpty() ? "null" : current) + " ]; then "
+                    + change + "; [ \"$(settings get global policy_control)\" = "
+                    + shellQuote(expected) + " ] && echo ATLAS_POLICY_OK; fi", 5_000);
+            if (!result.contains("ATLAS_POLICY_OK")) throw new IOException("policy_control не подтверждён");
+            if (!active) prefs.edit().remove("original_policy").commit();
+        } catch (IOException | SecurityException error) {
+            Log.w(TAG, "Navigation policy update failed", error);
+            showToast("Не удалось изменить системное скрытие навигации");
         }
     }
 
@@ -722,6 +779,7 @@ final class SystemUiBarsController {
         if (!output.contains(MARKER_MOUNT_OK)) {
             throw new IOException("mount --bind не подтверждён: " + firstLine(output));
         }
+        syncNavigationPolicy(target, true);
         publish(State.ON, "Активны");
         showToast("Бары Atlas включены, SystemUI перезапускается");
     }
@@ -756,9 +814,11 @@ final class SystemUiBarsController {
             unpinCache(target, false);
         }
         boolean restartConfirmed = unmountPlugin(target, !restoreInsets);
+        if (!restoreInsets && fixedBottomDp(appContext) == 0) syncNavigationPolicy(target, false);
         if (restoreInsets) {
             try {
                 restoreBarInsets(target);
+                syncNavigationPolicy(target, false);
                 if (!appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE).edit()
                         .putBoolean(SystemUiBarsConfig.AUTO_ENABLE, false).commit()) {
                     throw new IOException("Не удалось отключить автозапуск баров");
@@ -818,6 +878,44 @@ final class SystemUiBarsController {
         }
     }
 
+    private byte[] readIdmap(ShellTarget target) throws IOException {
+        String b64Output = execRootScript(target, buildReadIdmapBase64Script(), 8_000);
+        if (b64Output.contains(MARKER_IDMAP_MISSING)) {
+            throw new IOException("Файл @idmap не найден в /data/resource-cache/");
+        }
+        String cleaned = b64Output.replaceAll("\\s+", "");
+        if (cleaned.isEmpty()) {
+            throw new IOException("Не удалось прочитать @idmap");
+        }
+        try {
+            return Base64.decode(cleaned, Base64.DEFAULT);
+        } catch (IllegalArgumentException badBase64) {
+            throw new IOException("Некорректные данные @idmap: " + firstLine(b64Output), badBase64);
+        }
+    }
+
+    @SuppressLint({"DiscouragedApi", "InternalInsetResource"})
+    private int externalInset(ShellTarget target) throws IOException {
+        int id = Resources.getSystem().getIdentifier("navigation_bar_height", "dimen", "android");
+        int dp = IdmapNavInsetPatcher.readNavBarHeightDp(readIdmap(target), id);
+        float density = appContext.getResources().getDisplayMetrics().density;
+        if (dp <= 0 || Math.round(dp * density) != getSystemNavBarHeightPx(appContext)) {
+            throw new IOException("В idmap нет совпадающего нижнего отступа. Ничего не изменено.");
+        }
+        return dp;
+    }
+
+    void checkExternalInset(java.util.function.IntConsumer onFound) {
+        worker.execute(() -> {
+            try {
+                int dp = externalInset(connect(true));
+                main.post(() -> onFound.accept(dp));
+            } catch (IOException error) {
+                showToast(shortError(error));
+            }
+        });
+    }
+
     /**
      * Patches the cached product RRO {@code @idmap} on RW {@code /data/resource-cache/} so Android
      * reserves {@code bottomHeightDp} at the bottom (and optionally {@code topHeightDp} at the top),
@@ -834,21 +932,7 @@ final class SystemUiBarsController {
         worker.execute(() -> {
             try {
                 ShellTarget target = connect(true);
-                String b64Output = execRootScript(target, buildReadIdmapBase64Script(), 8_000);
-                if (b64Output.contains(MARKER_IDMAP_MISSING)) {
-                    throw new IOException("Файл @idmap не найден в /data/resource-cache/");
-                }
-                String cleaned = b64Output.replaceAll("\\s+", "");
-                if (cleaned.isEmpty()) {
-                    throw new IOException("Не удалось прочитать @idmap");
-                }
-                byte[] original;
-                try {
-                    original = Base64.decode(cleaned, Base64.DEFAULT);
-                } catch (IllegalArgumentException badBase64) {
-                    throw new IOException("Некорректные данные @idmap: " + firstLine(b64Output), badBase64);
-                }
-
+                byte[] original = readIdmap(target);
                 Resources sys = Resources.getSystem();
                 int navHeightId = sys.getIdentifier("navigation_bar_height", "dimen", "android");
                 int navHeightLandId = sys.getIdentifier("navigation_bar_height_landscape", "dimen", "android");
@@ -886,6 +970,7 @@ final class SystemUiBarsController {
                         .putInt("bottom_dp", safeBottom).commit()) {
                     throw new IOException("Отступ записан, но режим не сохранён. Повторите применение.");
                 }
+                syncNavigationPolicy(target, true);
                 String label = safeTop > 0
                         ? "Системные отступы (верх " + safeTop + " px, низ " + safeBottom + " px) записаны, перезапуск Android…"
                         : "Системный отступ " + safeBottom + " px записан, перезапуск Android…";
@@ -914,7 +999,7 @@ final class SystemUiBarsController {
      * Restores the original product RRO {@code @idmap} from backup (or removes the cached file so
      * {@code idmap2d} regenerates it from read-only {@code /system/product/overlay/}) and restarts Android.
      */
-    void disableNavBarInset(Runnable onErrorUi) {
+    void disableNavBarInset(int checkedDp, Runnable onErrorUi) {
         if (busy) return;
         busy = true;
         Snapshot previous = snapshot;
@@ -922,7 +1007,15 @@ final class SystemUiBarsController {
         worker.execute(() -> {
             try {
                 ShellTarget target = connect(true);
+                if (checkedDp > 0 && externalInset(target) != checkedDp) {
+                    throw new IOException("Отступ изменился. Повторите проверку.");
+                }
+                String apk = resolveTargetApkPath();
+                String status = exec(target, ANDROID_PATH_PREFIX + "; " + buildStatusCommand(apk), 3_000);
                 restoreBarInsets(target);
+                if (!isMountedFromProcMounts(status, apk) && !isPinnedFromStatus(status)) {
+                    syncNavigationPolicy(target, false);
+                }
                 showToast("Системный отступ убран, перезапуск Android…");
                 if (!restartZygote(target)) {
                     publish(previous.state == State.BUSY ? State.UNKNOWN : previous.state,
