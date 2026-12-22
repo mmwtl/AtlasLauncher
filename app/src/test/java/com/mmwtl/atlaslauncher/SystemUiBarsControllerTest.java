@@ -10,6 +10,14 @@ import org.junit.Test;
 
 public class SystemUiBarsControllerTest {
     @Test
+    public void removesGlobalFullImmersionButKeepsPackageRules() {
+        assertEquals("", SystemUiBarsController.withoutForcedNavigation("immersive.full=*"));
+        String remaining = "immersive.full=*,-app:immersive.status=other";
+        assertEquals(remaining, SystemUiBarsController.withoutForcedNavigation(
+                "immersive.navigation=*:" + remaining + ":immersive.full=*"));
+    }
+
+    @Test
     public void removesOnlyGlobalForcedNavigation() {
         assertEquals("", SystemUiBarsController.withoutForcedNavigation("immersive.navigation=*"));
         assertEquals("immersive.status=*:immersive.navigation=app",

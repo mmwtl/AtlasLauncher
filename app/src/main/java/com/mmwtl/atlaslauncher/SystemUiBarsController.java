@@ -731,7 +731,9 @@ final class SystemUiBarsController {
     static String withoutForcedNavigation(String policy) {
         java.util.ArrayList<String> rules = new java.util.ArrayList<>();
         for (String rule : policy.split(":", -1)) {
-            if (!"immersive.navigation=*".equals(rule.trim())) rules.add(rule);
+            String trimmed = rule.trim();
+            if ("immersive.navigation=*".equals(trimmed) || "immersive.full=*".equals(trimmed)) continue;
+            rules.add(rule);
         }
         return String.join(":", rules);
     }
