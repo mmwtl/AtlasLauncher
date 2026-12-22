@@ -133,10 +133,10 @@ final class SystemUiBarsConfig {
     static final int HANDLE_HIDDEN = 3;
     static final String BOTTOM_HIDE_MODE = "sysui_bar_bottom_hide_mode";
     static final String BOTTOM_HIDE_APPS = "sysui_bar_bottom_hide_apps";
-    static final int HIDE_AUTO = 0;
-    static final int HIDE_SELECTED = 1;
-    static final int HIDE_ALL_APPS = 2;
-    static final int HIDE_EVERYWHERE = 3;
+    /** Collapse dock only in packages listed in {@link #BOTTOM_HIDE_APPS} (empty = off). */
+    static final int HIDE_SELECTED = 0;
+    /** Collapse dock in all apps (including newly installed ones) except {@link #BOTTOM_HIDE_APPS}. */
+    static final int HIDE_ALL_APPS = 1;
     static final String COL_DAY_SURFACE = "color_day_surface";
     static final String COL_DAY_TEXT = "color_day_text";
     static final String COL_DAY_ACCENT = "color_day_accent";
@@ -312,7 +312,7 @@ final class SystemUiBarsConfig {
     }
 
     static int clampHideMode(int mode) {
-        return mode >= HIDE_AUTO && mode <= HIDE_EVERYWHERE ? mode : HIDE_AUTO;
+        return mode == HIDE_ALL_APPS ? HIDE_ALL_APPS : HIDE_SELECTED;
     }
 
     static Set<String> parsePackageSet(String raw) {

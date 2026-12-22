@@ -116,10 +116,8 @@ final class BarConfig {
     static final int HANDLE_HIDDEN = 3;
     static final String BOTTOM_HIDE_MODE = "sysui_bar_bottom_hide_mode";
     static final String BOTTOM_HIDE_APPS = "sysui_bar_bottom_hide_apps";
-    static final int HIDE_AUTO = 0;
-    static final int HIDE_SELECTED = 1;
-    static final int HIDE_ALL_APPS = 2;
-    static final int HIDE_EVERYWHERE = 3;
+    static final int HIDE_SELECTED = 0;
+    static final int HIDE_ALL_APPS = 1;
     static final String COL_DAY_SURFACE = "color_day_surface";
     static final String COL_DAY_TEXT = "color_day_text";
     static final String COL_DAY_ACCENT = "color_day_accent";
@@ -142,7 +140,7 @@ final class BarConfig {
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP,
             DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true, false,
             false, false, false, DEFAULT_SCALE_PCT,
-            0, 0, 60, 60, HANDLE_LINE, HIDE_AUTO, "", 0, 0, 0,
+            0, 0, 60, 60, HANDLE_LINE, HIDE_SELECTED, "", 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0, BarAppearance.THEME_MODE_AUTO
     );
 
@@ -314,8 +312,7 @@ final class BarConfig {
         this.bottomTransparency = clamp(bottomTransparency, 0, 100);
         this.bottomHandleStyle = bottomHandleStyle >= HANDLE_LINE && bottomHandleStyle <= HANDLE_HIDDEN
                 ? bottomHandleStyle : HANDLE_LINE;
-        this.bottomHideMode = bottomHideMode >= HIDE_AUTO && bottomHideMode <= HIDE_EVERYWHERE
-                ? bottomHideMode : HIDE_AUTO;
+        this.bottomHideMode = bottomHideMode == HIDE_ALL_APPS ? HIDE_ALL_APPS : HIDE_SELECTED;
         this.bottomHideApps = parsePackageSet(bottomHideAppsRaw);
         this.atlasDay = daySurface != 0
                 ? new BarAppearance.Palette(daySurface, dayText, dayMuted, dayAccent)
@@ -401,7 +398,7 @@ final class BarConfig {
                 b.getInt(TOP_THEME), b.getInt(BOTTOM_THEME),
                 b.getInt(TOP_TRANSPARENCY, 60), b.getInt(BOTTOM_TRANSPARENCY, 60),
                 b.getInt(BOTTOM_HANDLE_STYLE, HANDLE_LINE),
-                b.getInt(BOTTOM_HIDE_MODE, HIDE_AUTO),
+                b.getInt(BOTTOM_HIDE_MODE, HIDE_SELECTED),
                 b.getString(BOTTOM_HIDE_APPS, ""),
                 b.getInt("color_surface"), b.getInt("color_text_primary"), b.getInt("color_text_secondary"),
                 b.getInt(COL_DAY_SURFACE), b.getInt(COL_DAY_TEXT), b.getInt(COL_DAY_MUTED), b.getInt(COL_DAY_ACCENT),
@@ -484,7 +481,7 @@ final class BarConfig {
                         colInt(c, TOP_THEME, 0), colInt(c, BOTTOM_THEME, 0),
                         colInt(c, TOP_TRANSPARENCY, 60), colInt(c, BOTTOM_TRANSPARENCY, 60),
                         colInt(c, BOTTOM_HANDLE_STYLE, HANDLE_LINE),
-                        colInt(c, BOTTOM_HIDE_MODE, HIDE_AUTO),
+                        colInt(c, BOTTOM_HIDE_MODE, HIDE_SELECTED),
                         colStr(c, BOTTOM_HIDE_APPS),
                         colInt(c, "color_surface", 0), colInt(c, "color_text_primary", 0),
                         colInt(c, "color_text_secondary", 0),

@@ -515,17 +515,15 @@ final class NavBarController {
     private boolean shouldAutoHideFor(WindowState state) {
         if (state == null) return false;
         if (state.isNavBarHidden()) return true;
-        int mode = config != null ? config.bottomHideMode : BarConfig.HIDE_AUTO;
-        if (mode == BarConfig.HIDE_EVERYWHERE) return true;
-        if (mode == BarConfig.HIDE_ALL_APPS) {
-            return !state.isHomeScreen() && !state.packageName.isEmpty();
+        if (state.isHomeScreen() || state.packageName.isEmpty()
+                || "com.geely.atlaslauncher".equals(state.packageName)) {
+            return false;
         }
-        if (mode == BarConfig.HIDE_SELECTED) {
-            return !state.isHomeScreen()
-                    && !state.packageName.isEmpty()
-                    && config.bottomHideApps.contains(state.packageName);
+        if (config == null) return false;
+        if (config.bottomHideMode == BarConfig.HIDE_ALL_APPS) {
+            return !config.bottomHideApps.contains(state.packageName);
         }
-        return false;
+        return config.bottomHideApps.contains(state.packageName);
     }
 
     void applyWindowState(WindowState state) {
