@@ -9,7 +9,10 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Immutable visibility and target configuration for the custom top status bar and bottom navigation
@@ -111,6 +114,12 @@ final class BarConfig {
     static final int HANDLE_THIN = 1;
     static final int HANDLE_DOT = 2;
     static final int HANDLE_HIDDEN = 3;
+    static final String BOTTOM_HIDE_MODE = "sysui_bar_bottom_hide_mode";
+    static final String BOTTOM_HIDE_APPS = "sysui_bar_bottom_hide_apps";
+    static final int HIDE_AUTO = 0;
+    static final int HIDE_SELECTED = 1;
+    static final int HIDE_ALL_APPS = 2;
+    static final int HIDE_EVERYWHERE = 3;
     static final String COL_DAY_SURFACE = "color_day_surface";
     static final String COL_DAY_TEXT = "color_day_text";
     static final String COL_DAY_ACCENT = "color_day_accent";
@@ -133,7 +142,7 @@ final class BarConfig {
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP,
             DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true, false,
             false, false, false, DEFAULT_SCALE_PCT,
-            0, 0, 60, 60, HANDLE_LINE, 0, 0, 0,
+            0, 0, 60, 60, HANDLE_LINE, HIDE_AUTO, "", 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0, BarAppearance.THEME_MODE_AUTO
     );
 
@@ -205,6 +214,8 @@ final class BarConfig {
     final boolean bottomFixed;
     final int topTheme, bottomTheme, topTransparency, bottomTransparency;
     final int bottomHandleStyle;
+    final int bottomHideMode;
+    final Set<String> bottomHideApps;
     final int atlasThemeMode;
     final BarAppearance.Palette atlasDay;
     final BarAppearance.Palette atlasNight;
@@ -232,7 +243,7 @@ final class BarConfig {
               int topScalePct, int bottomScalePct, boolean autoInset, boolean bottomFixed,
               boolean mediaCover, boolean mediaTwoLines, boolean mediaCenter, int mediaTextPct,
               int topTheme, int bottomTheme, int topTransparency, int bottomTransparency,
-              int bottomHandleStyle,
+              int bottomHandleStyle, int bottomHideMode, String bottomHideAppsRaw,
               int surface, int text, int muted,
               int daySurface, int dayText, int dayMuted, int dayAccent,
               int nightSurface, int nightText, int nightMuted, int nightAccent,
@@ -303,6 +314,9 @@ final class BarConfig {
         this.bottomTransparency = clamp(bottomTransparency, 0, 100);
         this.bottomHandleStyle = bottomHandleStyle >= HANDLE_LINE && bottomHandleStyle <= HANDLE_HIDDEN
                 ? bottomHandleStyle : HANDLE_LINE;
+        this.bottomHideMode = bottomHideMode >= HIDE_AUTO && bottomHideMode <= HIDE_EVERYWHERE
+                ? bottomHideMode : HIDE_AUTO;
+        this.bottomHideApps = parsePackageSet(bottomHideAppsRaw);
         this.atlasDay = daySurface != 0
                 ? new BarAppearance.Palette(daySurface, dayText, dayMuted, dayAccent)
                 : new BarAppearance.Palette(surface, text, muted);
@@ -387,6 +401,8 @@ final class BarConfig {
                 b.getInt(TOP_THEME), b.getInt(BOTTOM_THEME),
                 b.getInt(TOP_TRANSPARENCY, 60), b.getInt(BOTTOM_TRANSPARENCY, 60),
                 b.getInt(BOTTOM_HANDLE_STYLE, HANDLE_LINE),
+                b.getInt(BOTTOM_HIDE_MODE, HIDE_AUTO),
+                b.getString(BOTTOM_HIDE_APPS, ""),
                 b.getInt("color_surface"), b.getInt("color_text_primary"), b.getInt("color_text_secondary"),
                 b.getInt(COL_DAY_SURFACE), b.getInt(COL_DAY_TEXT), b.getInt(COL_DAY_MUTED), b.getInt(COL_DAY_ACCENT),
                 b.getInt(COL_NIGHT_SURFACE), b.getInt(COL_NIGHT_TEXT), b.getInt(COL_NIGHT_MUTED), b.getInt(COL_NIGHT_ACCENT),
@@ -468,6 +484,8 @@ final class BarConfig {
                         colInt(c, TOP_THEME, 0), colInt(c, BOTTOM_THEME, 0),
                         colInt(c, TOP_TRANSPARENCY, 60), colInt(c, BOTTOM_TRANSPARENCY, 60),
                         colInt(c, BOTTOM_HANDLE_STYLE, HANDLE_LINE),
+                        colInt(c, BOTTOM_HIDE_MODE, HIDE_AUTO),
+                        colStr(c, BOTTOM_HIDE_APPS),
                         colInt(c, "color_surface", 0), colInt(c, "color_text_primary", 0),
                         colInt(c, "color_text_secondary", 0),
                         colInt(c, COL_DAY_SURFACE, 0), colInt(c, COL_DAY_TEXT, 0), colInt(c, COL_DAY_MUTED, 0), colInt(c, COL_DAY_ACCENT, 0),
@@ -494,6 +512,16 @@ final class BarConfig {
     private static String colStr(Cursor c, String name) {
         int idx = c.getColumnIndex(name);
         return idx < 0 ? "" : safe(c.getString(idx));
+    }
+
+    private static Set<String> parsePackageSet(String raw) {
+        if (raw == null || raw.isEmpty()) return Collections.emptySet();
+        Set<String> out = new LinkedHashSet<>();
+        for (String token : raw.split(",")) {
+            String trimmed = token.trim();
+            if (!trimmed.isEmpty()) out.add(trimmed);
+        }
+        return out.isEmpty() ? Collections.emptySet() : Collections.unmodifiableSet(out);
     }
 
     private static int clamp(int v, int min, int max) {

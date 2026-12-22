@@ -70,8 +70,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -2410,7 +2414,7 @@ public final class SettingsActivity extends ScaledActivity {
         toggle(topCard, "Сохранять место скрытых элементов", SystemUiBarsConfig.TOP_KEEP_SPACE, true, notify);
 
         LinearLayout bottomCard = barSection(content, "Нижний бар", () -> barSummary(false));
-        addBarAppearance(expandable(bottomCard, "Оформление", () -> "Цвет, прозрачность, масштаб, индикатор"), false, notify);
+        addBarAppearance(expandable(bottomCard, "Оформление", () -> "Цвет, прозрачность, масштаб, сворачивание"), false, notify);
         addZoneWidths(bottomCard, BarOrder.BOTTOM_WIDTHS, notify);
         bottomCard.addView(hint("Тяните плитку за значок или название. Нажатие открывает выбор зоны. «+» добавляет разделитель."));
         LinearLayout bottomList = column();
@@ -2817,6 +2821,48 @@ public final class SettingsActivity extends ScaledActivity {
                 top ? SystemUiBarsConfig.TOP_SCALE_PCT : SystemUiBarsConfig.BOTTOM_SCALE_PCT,
                 SystemUiBarsConfig.MIN_SCALE_PCT, SystemUiBarsConfig.MAX_SCALE_PCT, notify);
         if (!top) {
+            parent.addView(Ui.text(this, "Автоматически сворачивать", 17, Ui.TEXT), margin(16, -2));
+            int[] hideMode = {SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HIDE_MODE)};
+            Button pickAppsBtn = Ui.button(this, "");
+            TextView hideHint = hint("");
+            Runnable refreshHideUi = () -> {
+                int mode = hideMode[0];
+                Set<String> selected = SystemUiBarsConfig.parsePackageSet(
+                        SystemUiBarsConfig.getTarget(prefs, SystemUiBarsConfig.BOTTOM_HIDE_APPS));
+                pickAppsBtn.setVisibility(mode == SystemUiBarsConfig.HIDE_SELECTED ? View.VISIBLE : View.GONE);
+                pickAppsBtn.setText(selected.isEmpty()
+                        ? "Выбрать приложения…"
+                        : "Выбрать приложения · " + selected.size());
+                if (mode == SystemUiBarsConfig.HIDE_SELECTED) {
+                    hideHint.setText("Панель автоматически сворачивается в отмеченных приложениях "
+                            + "и в полноэкранных режимах.");
+                } else if (mode == SystemUiBarsConfig.HIDE_ALL_APPS) {
+                    hideHint.setText("Панель автоматически сворачивается во всех приложениях. "
+                            + "На главном экране видимость задаётся в «Система → Панель климата».");
+                } else if (mode == SystemUiBarsConfig.HIDE_EVERYWHERE) {
+                    hideHint.setText("Панель автоматически сворачивается везде — и на главном экране, "
+                            + "и во всех приложениях.");
+                } else {
+                    hideHint.setText("Панель сворачивается только в полноэкранных приложениях "
+                            + "и на главном экране (если включено в «Система → Панель климата»).");
+                }
+            };
+            choice(parent, new String[]{"Авто", "Выбранные", "В приложениях", "Везде"},
+                    hideMode[0],
+                    index -> {
+                        hideMode[0] = index;
+                        prefs.edit().putInt(SystemUiBarsConfig.BOTTOM_HIDE_MODE, index).apply();
+                        refreshHideUi.run();
+                        notify.run();
+                    });
+            parent.addView(pickAppsBtn, margin(10, -2));
+            parent.addView(hideHint);
+            pickAppsBtn.setOnClickListener(v -> chooseBottomHideApps(() -> {
+                refreshHideUi.run();
+                notify.run();
+            }));
+            refreshHideUi.run();
+
             parent.addView(Ui.text(this, "Индикатор свёрнутой панели", 17, Ui.TEXT), margin(16, -2));
             choice(parent, new String[]{"Полоса", "Тонкая", "Точка", "Скрыт"},
                     SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HANDLE_STYLE),
@@ -2827,6 +2873,53 @@ public final class SettingsActivity extends ScaledActivity {
             parent.addView(hint("Метка у нижнего края, когда панель скрыта. Даже если индикатор скрыт, "
                     + "панель возвращается свайпом вверх от центра нижнего края."));
         }
+    }
+
+    private void chooseBottomHideApps(Runnable changed) {
+        Set<String> selected = new LinkedHashSet<>(SystemUiBarsConfig.parsePackageSet(
+                SystemUiBarsConfig.getTarget(prefs, SystemUiBarsConfig.BOTTOM_HIDE_APPS)));
+        LinkedHashMap<String, String> byPackage = new LinkedHashMap<>();
+        String selfPkg = getPackageName();
+        for (HomeActivity.AppEntry entry : apps()) {
+            String pkg = entry.component.getPackageName();
+            if (selfPkg.equals(pkg)) continue;
+            byPackage.putIfAbsent(pkg, entry.label);
+        }
+        for (String savedPkg : selected) {
+            if (!selfPkg.equals(savedPkg)) {
+                byPackage.putIfAbsent(savedPkg, savedPkg);
+            }
+        }
+        if (byPackage.isEmpty()) {
+            Toast.makeText(this, "Приложения не найдены", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<Map.Entry<String, String>> items = new ArrayList<>(byPackage.entrySet());
+        Collator collator = Collator.getInstance(Locale.getDefault());
+        items.sort((a, b) -> collator.compare(a.getValue(), b.getValue()));
+        CharSequence[] labels = new CharSequence[items.size()];
+        boolean[] checked = new boolean[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            labels[i] = items.get(i).getValue();
+            checked[i] = selected.contains(items.get(i).getKey());
+        }
+        show(new AlertDialog.Builder(this)
+                .setTitle("Сворачивать бар в приложениях")
+                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
+                    String pkg = items.get(which).getKey();
+                    if (isChecked) selected.add(pkg);
+                    else selected.remove(pkg);
+                })
+                .setNeutralButton("Очистить", (dialog, which) -> {
+                    prefs.edit().remove(SystemUiBarsConfig.BOTTOM_HIDE_APPS).apply();
+                    changed.run();
+                })
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Готово", (dialog, which) -> {
+                    prefs.edit().putString(SystemUiBarsConfig.BOTTOM_HIDE_APPS,
+                            SystemUiBarsConfig.serializePackageSet(selected)).apply();
+                    changed.run();
+                }));
     }
 
     private void addZoneWidths(LinearLayout parent, String key, Runnable notify) {

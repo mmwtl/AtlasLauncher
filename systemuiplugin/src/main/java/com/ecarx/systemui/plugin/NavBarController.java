@@ -496,6 +496,11 @@ final class NavBarController {
             sampledPackage = "";
             sampledVisible = false;
         }
+        if (previous.bottomHideMode != config.bottomHideMode
+                || !previous.bottomHideApps.equals(config.bottomHideApps)) {
+            revealedBySwipe = false;
+            hiddenBySwipe = false;
+        }
         if (previous.bottomHandleStyle != config.bottomHandleStyle && restoreHandle != null) {
             removeRestoreHandle();
         }
@@ -507,12 +512,29 @@ final class NavBarController {
         }
     }
 
+    private boolean shouldAutoHideFor(WindowState state) {
+        if (state == null) return false;
+        if (state.isNavBarHidden()) return true;
+        int mode = config != null ? config.bottomHideMode : BarConfig.HIDE_AUTO;
+        if (mode == BarConfig.HIDE_EVERYWHERE) return true;
+        if (mode == BarConfig.HIDE_ALL_APPS) {
+            return !state.isHomeScreen() && !state.packageName.isEmpty();
+        }
+        if (mode == BarConfig.HIDE_SELECTED) {
+            return !state.isHomeScreen()
+                    && !state.packageName.isEmpty()
+                    && config.bottomHideApps.contains(state.packageName);
+        }
+        return false;
+    }
+
     void applyWindowState(WindowState state) {
         if (state == null) return;
         boolean leftHvac = SystemActions.HVAC_PACKAGE.equals(lastWindowState.packageName)
                 && !SystemActions.HVAC_PACKAGE.equals(state.packageName);
+        boolean shouldAutoHide = shouldAutoHideFor(state);
         // HOME refreshes its window title with a nonce even while the desktop stays visible.
-        if (!state.isNavBarHidden() || !state.packageName.equals(lastWindowState.packageName)
+        if (!shouldAutoHide || !state.packageName.equals(lastWindowState.packageName)
                 || (!state.title.equals(lastWindowState.title)
                     && !(state.isHomeScreen() && lastWindowState.isHomeScreen()))) {
             revealedBySwipe = false;
@@ -524,7 +546,7 @@ final class NavBarController {
 
         if (navWindowRoot != null) {
             if (config.bottomFixed || forceVisible) hiddenBySwipe = false;
-            boolean autoHide = !forceVisible && state.isNavBarHidden() && !revealedBySwipe;
+            boolean autoHide = !forceVisible && shouldAutoHide && !revealedBySwipe;
             if (hiddenBySwipe || autoHide) showRestoreHandle();
             else removeRestoreHandle();
             boolean shouldHide = restoreHandle != null || autoHide;
@@ -617,7 +639,9 @@ final class NavBarController {
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent event) {
-            if ((this != navWindowRoot && this != restoreHandle) || (!handle && config.bottomFixed) || forceVisible) {
+            if ((this != navWindowRoot && this != restoreHandle)
+                    || (!handle && config.bottomFixed && !revealedBySwipe)
+                    || forceVisible) {
                 return super.dispatchTouchEvent(event);
             }
             switch (event.getActionMasked()) {
@@ -638,8 +662,9 @@ final class NavBarController {
                         cancel.setAction(MotionEvent.ACTION_CANCEL);
                         super.dispatchTouchEvent(cancel);
                         cancel.recycle();
-                        hiddenBySwipe = !handle;
-                        revealedBySwipe = handle && lastWindowState.isNavBarHidden();
+                        boolean autoTarget = shouldAutoHideFor(lastWindowState);
+                        hiddenBySwipe = !handle && !(config.bottomFixed && autoTarget);
+                        revealedBySwipe = handle && autoTarget;
                         applyWindowState(lastWindowState);
                         if (restoreHandle == null) hiddenBySwipe = false;
                         return true;

@@ -76,4 +76,30 @@ public class SystemUiBarsConfigTest {
         assertEquals(SystemUiBarsConfig.HANDLE_LINE,
                 SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HANDLE_STYLE));
     }
+
+    @Test
+    public void bottomHideModeAndPackagesNormalizeCleanly() {
+        assertEquals(SystemUiBarsConfig.HIDE_AUTO,
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HIDE_MODE));
+        values.put(SystemUiBarsConfig.BOTTOM_HIDE_MODE, SystemUiBarsConfig.HIDE_SELECTED);
+        assertEquals(SystemUiBarsConfig.HIDE_SELECTED,
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HIDE_MODE));
+        values.put(SystemUiBarsConfig.BOTTOM_HIDE_MODE, SystemUiBarsConfig.HIDE_ALL_APPS);
+        assertEquals(SystemUiBarsConfig.HIDE_ALL_APPS,
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HIDE_MODE));
+        values.put(SystemUiBarsConfig.BOTTOM_HIDE_MODE, SystemUiBarsConfig.HIDE_EVERYWHERE);
+        assertEquals(SystemUiBarsConfig.HIDE_EVERYWHERE,
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HIDE_MODE));
+        values.put(SystemUiBarsConfig.BOTTOM_HIDE_MODE, -1);
+        assertEquals(SystemUiBarsConfig.HIDE_AUTO,
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HIDE_MODE));
+        values.put(SystemUiBarsConfig.BOTTOM_HIDE_MODE, 7);
+        assertEquals(SystemUiBarsConfig.HIDE_AUTO,
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HIDE_MODE));
+
+        java.util.Set<String> parsed = SystemUiBarsConfig.parsePackageSet(" com.b , , com.a,com.b ");
+        assertEquals("com.a,com.b", SystemUiBarsConfig.serializePackageSet(parsed));
+        assertTrue(SystemUiBarsConfig.parsePackageSet("").isEmpty());
+        assertEquals("", SystemUiBarsConfig.serializePackageSet(java.util.Collections.emptyList()));
+    }
 }

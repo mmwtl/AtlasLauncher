@@ -9,7 +9,11 @@ import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Bundle;
 
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * SharedPreferences keys, defaults, and IPC serialization for the custom OneOS SystemUI top and
@@ -127,6 +131,12 @@ final class SystemUiBarsConfig {
     static final int HANDLE_THIN = 1;
     static final int HANDLE_DOT = 2;
     static final int HANDLE_HIDDEN = 3;
+    static final String BOTTOM_HIDE_MODE = "sysui_bar_bottom_hide_mode";
+    static final String BOTTOM_HIDE_APPS = "sysui_bar_bottom_hide_apps";
+    static final int HIDE_AUTO = 0;
+    static final int HIDE_SELECTED = 1;
+    static final int HIDE_ALL_APPS = 2;
+    static final int HIDE_EVERYWHERE = 3;
     static final String COL_DAY_SURFACE = "color_day_surface";
     static final String COL_DAY_TEXT = "color_day_text";
     static final String COL_DAY_ACCENT = "color_day_accent";
@@ -195,7 +205,8 @@ final class SystemUiBarsConfig {
             BOTTOM_SHORTCUT_CUSTOM3_ICON,
             BarOrder.TOP_WIDTHS, BarOrder.BOTTOM_WIDTHS,
             TOP_ORDER,
-            BOTTOM_ORDER
+            BOTTOM_ORDER,
+            BOTTOM_HIDE_APPS
     };
 
     static final String[] INT_KEYS = {
@@ -203,7 +214,8 @@ final class SystemUiBarsConfig {
             BOTTOM_HEIGHT_DP,
             MEDIA_TEXT_PCT, TOP_SCALE_PCT,
             BOTTOM_SCALE_PCT, TOP_THEME, BOTTOM_THEME, TOP_TRANSPARENCY, BOTTOM_TRANSPARENCY,
-            BOTTOM_HANDLE_STYLE
+            BOTTOM_HANDLE_STYLE,
+            BOTTOM_HIDE_MODE
     };
 
     private static final String[] EXTRA_COLUMNS = {
@@ -299,6 +311,36 @@ final class SystemUiBarsConfig {
         return style >= HANDLE_LINE && style <= HANDLE_HIDDEN ? style : HANDLE_LINE;
     }
 
+    static int clampHideMode(int mode) {
+        return mode >= HIDE_AUTO && mode <= HIDE_EVERYWHERE ? mode : HIDE_AUTO;
+    }
+
+    static Set<String> parsePackageSet(String raw) {
+        Set<String> result = new LinkedHashSet<>();
+        if (raw == null || raw.isEmpty()) return result;
+        for (String token : raw.split(",")) {
+            String trimmed = token.trim();
+            if (!trimmed.isEmpty()) result.add(trimmed);
+        }
+        return result;
+    }
+
+    static String serializePackageSet(Collection<String> packages) {
+        if (packages == null || packages.isEmpty()) return "";
+        TreeSet<String> sorted = new TreeSet<>();
+        for (String pkg : packages) {
+            if (pkg == null) continue;
+            String trimmed = pkg.trim();
+            if (!trimmed.isEmpty()) sorted.add(trimmed);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String pkg : sorted) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(pkg);
+        }
+        return sb.toString();
+    }
+
     static boolean isEnabled(SharedPreferences prefs, String key) {
         boolean def = defaultBool(key);
         return prefs == null ? def : prefs.getBoolean(key, def);
@@ -320,6 +362,7 @@ final class SystemUiBarsConfig {
         if (TOP_TRANSPARENCY.equals(key) || BOTTOM_TRANSPARENCY.equals(key)) return Math.max(0, Math.min(100, raw));
         if (TOP_THEME.equals(key) || BOTTOM_THEME.equals(key)) return raw == THEME_ATLAS ? THEME_ATLAS : 0;
         if (BOTTOM_HANDLE_STYLE.equals(key)) return clampHandleStyle(raw);
+        if (BOTTOM_HIDE_MODE.equals(key)) return clampHideMode(raw);
         if (TOP_HEIGHT_DP.equals(key)) return clampTopHeightDp(raw);
         if (BOTTOM_HEIGHT_DP.equals(key)) return clampBottomHeightDp(raw);
         if (MEDIA_TEXT_PCT.equals(key) || TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return clampScalePct(raw);
