@@ -2410,7 +2410,7 @@ public final class SettingsActivity extends ScaledActivity {
         toggle(topCard, "Сохранять место скрытых элементов", SystemUiBarsConfig.TOP_KEEP_SPACE, true, notify);
 
         LinearLayout bottomCard = barSection(content, "Нижний бар", () -> barSummary(false));
-        addBarAppearance(expandable(bottomCard, "Оформление", () -> "Цвет, прозрачность, масштаб"), false, notify);
+        addBarAppearance(expandable(bottomCard, "Оформление", () -> "Цвет, прозрачность, масштаб, индикатор"), false, notify);
         addZoneWidths(bottomCard, BarOrder.BOTTOM_WIDTHS, notify);
         bottomCard.addView(hint("Тяните плитку за значок или название. Нажатие открывает выбор зоны. «+» добавляет разделитель."));
         LinearLayout bottomList = column();
@@ -2816,6 +2816,17 @@ public final class SettingsActivity extends ScaledActivity {
         addBarSlider(parent, "Масштаб содержимого",
                 top ? SystemUiBarsConfig.TOP_SCALE_PCT : SystemUiBarsConfig.BOTTOM_SCALE_PCT,
                 SystemUiBarsConfig.MIN_SCALE_PCT, SystemUiBarsConfig.MAX_SCALE_PCT, notify);
+        if (!top) {
+            parent.addView(Ui.text(this, "Индикатор свёрнутой панели", 17, Ui.TEXT), margin(16, -2));
+            choice(parent, new String[]{"Полоса", "Тонкая", "Точка", "Скрыт"},
+                    SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HANDLE_STYLE),
+                    index -> {
+                        prefs.edit().putInt(SystemUiBarsConfig.BOTTOM_HANDLE_STYLE, index).apply();
+                        notify.run();
+                    });
+            parent.addView(hint("Метка у нижнего края, когда панель скрыта. Даже если индикатор скрыт, "
+                    + "панель возвращается свайпом вверх от центра нижнего края."));
+        }
     }
 
     private void addZoneWidths(LinearLayout parent, String key, Runnable notify) {

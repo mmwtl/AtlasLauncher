@@ -106,6 +106,11 @@ final class BarConfig {
     static final String TOP_THEME = "sysui_bar_top_theme";
     static final String BOTTOM_THEME = "sysui_bar_bottom_theme";
     static final int THEME_ATLAS = 1;
+    static final String BOTTOM_HANDLE_STYLE = "sysui_bar_bottom_handle_style";
+    static final int HANDLE_LINE = 0;
+    static final int HANDLE_THIN = 1;
+    static final int HANDLE_DOT = 2;
+    static final int HANDLE_HIDDEN = 3;
     static final String COL_DAY_SURFACE = "color_day_surface";
     static final String COL_DAY_TEXT = "color_day_text";
     static final String COL_DAY_ACCENT = "color_day_accent";
@@ -128,7 +133,7 @@ final class BarConfig {
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP,
             DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true, false,
             false, false, false, DEFAULT_SCALE_PCT,
-            0, 0, 60, 60, 0, 0, 0,
+            0, 0, 60, 60, HANDLE_LINE, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0, BarAppearance.THEME_MODE_AUTO
     );
 
@@ -199,6 +204,7 @@ final class BarConfig {
     final boolean autoInset;
     final boolean bottomFixed;
     final int topTheme, bottomTheme, topTransparency, bottomTransparency;
+    final int bottomHandleStyle;
     final int atlasThemeMode;
     final BarAppearance.Palette atlasDay;
     final BarAppearance.Palette atlasNight;
@@ -226,6 +232,7 @@ final class BarConfig {
               int topScalePct, int bottomScalePct, boolean autoInset, boolean bottomFixed,
               boolean mediaCover, boolean mediaTwoLines, boolean mediaCenter, int mediaTextPct,
               int topTheme, int bottomTheme, int topTransparency, int bottomTransparency,
+              int bottomHandleStyle,
               int surface, int text, int muted,
               int daySurface, int dayText, int dayMuted, int dayAccent,
               int nightSurface, int nightText, int nightMuted, int nightAccent,
@@ -294,6 +301,8 @@ final class BarConfig {
         this.bottomTheme = bottomTheme == THEME_ATLAS ? THEME_ATLAS : 0;
         this.topTransparency = clamp(topTransparency, 0, 100);
         this.bottomTransparency = clamp(bottomTransparency, 0, 100);
+        this.bottomHandleStyle = bottomHandleStyle >= HANDLE_LINE && bottomHandleStyle <= HANDLE_HIDDEN
+                ? bottomHandleStyle : HANDLE_LINE;
         this.atlasDay = daySurface != 0
                 ? new BarAppearance.Palette(daySurface, dayText, dayMuted, dayAccent)
                 : new BarAppearance.Palette(surface, text, muted);
@@ -377,6 +386,7 @@ final class BarConfig {
                 b.getInt(MEDIA_TEXT_PCT, DEFAULT_SCALE_PCT),
                 b.getInt(TOP_THEME), b.getInt(BOTTOM_THEME),
                 b.getInt(TOP_TRANSPARENCY, 60), b.getInt(BOTTOM_TRANSPARENCY, 60),
+                b.getInt(BOTTOM_HANDLE_STYLE, HANDLE_LINE),
                 b.getInt("color_surface"), b.getInt("color_text_primary"), b.getInt("color_text_secondary"),
                 b.getInt(COL_DAY_SURFACE), b.getInt(COL_DAY_TEXT), b.getInt(COL_DAY_MUTED), b.getInt(COL_DAY_ACCENT),
                 b.getInt(COL_NIGHT_SURFACE), b.getInt(COL_NIGHT_TEXT), b.getInt(COL_NIGHT_MUTED), b.getInt(COL_NIGHT_ACCENT),
@@ -457,6 +467,7 @@ final class BarConfig {
                         colInt(c, MEDIA_TEXT_PCT, DEFAULT_SCALE_PCT),
                         colInt(c, TOP_THEME, 0), colInt(c, BOTTOM_THEME, 0),
                         colInt(c, TOP_TRANSPARENCY, 60), colInt(c, BOTTOM_TRANSPARENCY, 60),
+                        colInt(c, BOTTOM_HANDLE_STYLE, HANDLE_LINE),
                         colInt(c, "color_surface", 0), colInt(c, "color_text_primary", 0),
                         colInt(c, "color_text_secondary", 0),
                         colInt(c, COL_DAY_SURFACE, 0), colInt(c, COL_DAY_TEXT, 0), colInt(c, COL_DAY_MUTED, 0), colInt(c, COL_DAY_ACCENT, 0),

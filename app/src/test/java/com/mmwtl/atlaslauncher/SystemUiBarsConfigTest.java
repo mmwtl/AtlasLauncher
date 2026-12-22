@@ -55,4 +55,25 @@ public class SystemUiBarsConfigTest {
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.TOP_TRANSPARENCY));
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_TRANSPARENCY));
     }
+
+    @Test
+    public void bottomHandleStyleDefaultsToLineAndClampsInvalidValues() {
+        assertEquals(SystemUiBarsConfig.HANDLE_LINE,
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HANDLE_STYLE));
+        values.put(SystemUiBarsConfig.BOTTOM_HANDLE_STYLE, SystemUiBarsConfig.HANDLE_THIN);
+        assertEquals(SystemUiBarsConfig.HANDLE_THIN,
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HANDLE_STYLE));
+        values.put(SystemUiBarsConfig.BOTTOM_HANDLE_STYLE, SystemUiBarsConfig.HANDLE_DOT);
+        assertEquals(SystemUiBarsConfig.HANDLE_DOT,
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HANDLE_STYLE));
+        values.put(SystemUiBarsConfig.BOTTOM_HANDLE_STYLE, SystemUiBarsConfig.HANDLE_HIDDEN);
+        assertEquals(SystemUiBarsConfig.HANDLE_HIDDEN,
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HANDLE_STYLE));
+        values.put(SystemUiBarsConfig.BOTTOM_HANDLE_STYLE, -1);
+        assertEquals(SystemUiBarsConfig.HANDLE_LINE,
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HANDLE_STYLE));
+        values.put(SystemUiBarsConfig.BOTTOM_HANDLE_STYLE, 99);
+        assertEquals(SystemUiBarsConfig.HANDLE_LINE,
+                SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HANDLE_STYLE));
+    }
 }

@@ -496,6 +496,9 @@ final class NavBarController {
             sampledPackage = "";
             sampledVisible = false;
         }
+        if (previous.bottomHandleStyle != config.bottomHandleStyle && restoreHandle != null) {
+            removeRestoreHandle();
+        }
         applyWindowState(lastWindowState);
         applyElementVisibility();
         refreshShortcutIcons();
@@ -565,13 +568,30 @@ final class NavBarController {
         if (restoreHandle != null) return;
         FrameLayout handle = new SwipeFrame(safeContext, true);
         handle.setContentDescription("Свайп вверх, чтобы вернуть нижний бар");
-        View pill = new View(safeContext);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(Color.WHITE);
-        shape.setStroke(dp(2), 0xCC14181F);
-        shape.setCornerRadius(dp(5));
-        pill.setBackground(shape);
-        handle.addView(pill, new FrameLayout.LayoutParams(dp(120), dp(10), Gravity.CENTER));
+        int style = config != null ? config.bottomHandleStyle : BarConfig.HANDLE_LINE;
+        if (style != BarConfig.HANDLE_HIDDEN) {
+            View pill = new View(safeContext);
+            GradientDrawable shape = new GradientDrawable();
+            shape.setColor(Color.WHITE);
+            int widthDp;
+            int heightDp;
+            if (style == BarConfig.HANDLE_THIN) {
+                widthDp = 110;
+                heightDp = 5;
+                shape.setStroke(dp(1), 0xB314181F);
+            } else if (style == BarConfig.HANDLE_DOT) {
+                widthDp = 14;
+                heightDp = 14;
+                shape.setStroke(dp(2), 0xCC14181F);
+            } else {
+                widthDp = 120;
+                heightDp = 10;
+                shape.setStroke(dp(2), 0xCC14181F);
+            }
+            shape.setCornerRadius(dp(heightDp) / 2f);
+            pill.setBackground(shape);
+            handle.addView(pill, new FrameLayout.LayoutParams(dp(widthDp), dp(heightDp), Gravity.CENTER));
+        }
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(dp(180), dp(36),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);

@@ -122,6 +122,11 @@ final class SystemUiBarsConfig {
     static final String TOP_THEME = "sysui_bar_top_theme";
     static final String BOTTOM_THEME = "sysui_bar_bottom_theme";
     static final int THEME_ATLAS = 1;
+    static final String BOTTOM_HANDLE_STYLE = "sysui_bar_bottom_handle_style";
+    static final int HANDLE_LINE = 0;
+    static final int HANDLE_THIN = 1;
+    static final int HANDLE_DOT = 2;
+    static final int HANDLE_HIDDEN = 3;
     static final String COL_DAY_SURFACE = "color_day_surface";
     static final String COL_DAY_TEXT = "color_day_text";
     static final String COL_DAY_ACCENT = "color_day_accent";
@@ -197,7 +202,8 @@ final class SystemUiBarsConfig {
             TOP_HEIGHT_DP,
             BOTTOM_HEIGHT_DP,
             MEDIA_TEXT_PCT, TOP_SCALE_PCT,
-            BOTTOM_SCALE_PCT, TOP_THEME, BOTTOM_THEME, TOP_TRANSPARENCY, BOTTOM_TRANSPARENCY
+            BOTTOM_SCALE_PCT, TOP_THEME, BOTTOM_THEME, TOP_TRANSPARENCY, BOTTOM_TRANSPARENCY,
+            BOTTOM_HANDLE_STYLE
     };
 
     private static final String[] EXTRA_COLUMNS = {
@@ -289,6 +295,10 @@ final class SystemUiBarsConfig {
         return Math.max(75, Math.min(150, pct));
     }
 
+    static int clampHandleStyle(int style) {
+        return style >= HANDLE_LINE && style <= HANDLE_HIDDEN ? style : HANDLE_LINE;
+    }
+
     static boolean isEnabled(SharedPreferences prefs, String key) {
         boolean def = defaultBool(key);
         return prefs == null ? def : prefs.getBoolean(key, def);
@@ -309,6 +319,7 @@ final class SystemUiBarsConfig {
         int raw = prefs == null ? def : prefs.getInt(key, def);
         if (TOP_TRANSPARENCY.equals(key) || BOTTOM_TRANSPARENCY.equals(key)) return Math.max(0, Math.min(100, raw));
         if (TOP_THEME.equals(key) || BOTTOM_THEME.equals(key)) return raw == THEME_ATLAS ? THEME_ATLAS : 0;
+        if (BOTTOM_HANDLE_STYLE.equals(key)) return clampHandleStyle(raw);
         if (TOP_HEIGHT_DP.equals(key)) return clampTopHeightDp(raw);
         if (BOTTOM_HEIGHT_DP.equals(key)) return clampBottomHeightDp(raw);
         if (MEDIA_TEXT_PCT.equals(key) || TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return clampScalePct(raw);
