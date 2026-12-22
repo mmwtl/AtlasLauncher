@@ -107,6 +107,8 @@ final class NavBarController {
     private String fallbackReason = "none";
     private String lastInsetsLog = "none";
     private View restoreHandle;
+    private boolean hiddenBySwipe;
+    private boolean revealedBySwipe;
     private boolean forceVisible = false;
     private boolean lightStyle = false;
     private WindowState lastWindowState = new WindowState(0, 0, "", "", 0);
@@ -347,6 +349,7 @@ final class NavBarController {
 
     private void detachNavBar() {
         removeRestoreHandle();
+        hiddenBySwipe = revealedBySwipe = false;
         raisedDockHeight = 0;
         publishDockHeight(0);
         if (imeObserver != null) {
@@ -505,14 +508,23 @@ final class NavBarController {
         if (state == null) return;
         boolean leftHvac = SystemActions.HVAC_PACKAGE.equals(lastWindowState.packageName)
                 && !SystemActions.HVAC_PACKAGE.equals(state.packageName);
+        // HOME refreshes its window title with a nonce even while the desktop stays visible.
+        if (!state.isNavBarHidden() || !state.packageName.equals(lastWindowState.packageName)
+                || (!state.title.equals(lastWindowState.title)
+                    && !(state.isHomeScreen() && lastWindowState.isHomeScreen()))) {
+            revealedBySwipe = false;
+        }
         lastWindowState = state;
         if (leftHvac && navWindowRoot != null && (config.bottomTempLeft || config.bottomTempRight)) {
             hvacControl.refreshAsync();
         }
 
         if (navWindowRoot != null) {
-            if (config.bottomFixed || forceVisible) removeRestoreHandle();
-            boolean shouldHide = restoreHandle != null || (!forceVisible && state.isNavBarHidden());
+            if (config.bottomFixed || forceVisible) hiddenBySwipe = false;
+            boolean autoHide = !forceVisible && state.isNavBarHidden() && !revealedBySwipe;
+            if (hiddenBySwipe || autoHide) showRestoreHandle();
+            else removeRestoreHandle();
+            boolean shouldHide = restoreHandle != null || autoHide;
             boolean samplingEnabled = config.bottomTransparency > 0 && !shouldHide;
             if (!samplingEnabled) {
                 sampling.stop();
@@ -549,8 +561,8 @@ final class NavBarController {
         restoreHandle = null;
     }
 
-    private void hideWithHandle() {
-        if (config.bottomFixed || forceVisible || restoreHandle != null) return;
+    private void showRestoreHandle() {
+        if (restoreHandle != null) return;
         FrameLayout handle = new SwipeFrame(safeContext, true);
         handle.setContentDescription("Свайп вверх, чтобы вернуть нижний бар");
         View pill = new View(safeContext);
@@ -572,7 +584,6 @@ final class NavBarController {
             return;
         }
         restoreHandle = handle;
-        applyWindowState(lastWindowState);
     }
 
     private class SwipeFrame extends FrameLayout {
@@ -586,7 +597,7 @@ final class NavBarController {
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent event) {
-            if ((this != navWindowRoot && this != restoreHandle) || config.bottomFixed || forceVisible) {
+            if ((this != navWindowRoot && this != restoreHandle) || (!handle && config.bottomFixed) || forceVisible) {
                 return super.dispatchTouchEvent(event);
             }
             switch (event.getActionMasked()) {
@@ -607,12 +618,10 @@ final class NavBarController {
                         cancel.setAction(MotionEvent.ACTION_CANCEL);
                         super.dispatchTouchEvent(cancel);
                         cancel.recycle();
-                        if (handle) {
-                            removeRestoreHandle();
-                            applyWindowState(lastWindowState);
-                        } else {
-                            hideWithHandle();
-                        }
+                        hiddenBySwipe = !handle;
+                        revealedBySwipe = handle && lastWindowState.isNavBarHidden();
+                        applyWindowState(lastWindowState);
+                        if (restoreHandle == null) hiddenBySwipe = false;
                         return true;
                     }
                     break;
