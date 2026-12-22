@@ -1,6 +1,7 @@
 package com.ecarx.systemui.plugin;
 
 import android.Manifest;
+import android.accessibilityservice.AccessibilityService;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
@@ -17,8 +18,10 @@ import android.database.ContentObserver;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.display.DisplayManager;
 import android.location.GnssStatus;
 import android.location.Location;
 import android.location.LocationListener;
@@ -42,17 +45,21 @@ import android.util.Log;
 import android.util.SparseBooleanArray;
 import android.util.SparseIntArray;
 import android.util.TypedValue;
+import android.view.Display;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.lang.reflect.Field;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.LinkedHashMap;
@@ -82,8 +89,12 @@ final class StatusBarView extends FrameLayout {
     private static final long TICK_INTERVAL_MS = 15_000L;
     private static final long VOLUME_BAR_HOLD_MS = 2_600L;
     private static final long CAR_VOLUME_SETTLE_MS = 1_500L;
+    /** Hidden platform constant {@code WindowManager.LayoutParams.TYPE_VOLUME_OVERLAY}. */
+    private static final int TYPE_VOLUME_OVERLAY = 2020;
 
     private final Context safeContext;
+    private final Context floatingHostContext;
+    private final WindowManager floatingWindowManager;
     private final Runnable onDiagnosticsRequest;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final StatusPopupController popupController;
@@ -116,9 +127,7 @@ final class StatusBarView extends FrameLayout {
     private final TextView volumeTextView;
 
     private final VolumePillLayout volumeOverlay;
-    private final ImageView overlayVolIconView;
-    private final BarIcons.IconDrawable overlayVolIcon;
-    private final TextView overlayVolTextView;
+    private final VolumePillLayout floatingVolumeOverlay;
     private final CarVolumeBridge carVolume;
 
     private final BarIcons.IconDrawable wpcIcon;
@@ -177,8 +186,15 @@ final class StatusBarView extends FrameLayout {
     private final Runnable carVolumeStep = this::stepCarVolume;
     private float currentBarScale = 1.0f;
     private ValueAnimator volumeBarAnimator;
+    private ValueAnimator floatingVolumeAnimator;
+    private boolean floatingVolumeAttached;
+    private WindowManager.LayoutParams floatingVolumeLp;
+    private Object hostStatusBar;
+    private Field hostStatusBarWindowStateField;
+    private boolean hostStatusBarLookupDone;
 
     private final Runnable collapseVolumeBarTask = this::hideVolumeOverlay;
+    private final Runnable reconcileFloatingVolume = this::reconcileFloatingVolumeOverlay;
 
     private final Runnable gpsFixTimeout = this::refreshGps;
 
@@ -300,6 +316,16 @@ final class StatusBarView extends FrameLayout {
         super(context);
         Context app = context.getApplicationContext();
         this.safeContext = app != null ? app : context;
+        if (context instanceof AccessibilityService) {
+            this.floatingHostContext = context;
+        } else {
+            Context host = SystemActions.getHostContext(context);
+            Context displayCtx = createDefaultDisplayContext(host);
+            this.floatingHostContext = displayCtx != null ? displayCtx : host;
+        }
+        this.floatingWindowManager = this.floatingHostContext != null
+                ? (WindowManager) this.floatingHostContext.getSystemService(Context.WINDOW_SERVICE)
+                : null;
         this.onDiagnosticsRequest = onDiagnosticsRequest;
         this.projectionController = new ProjectionController(this.safeContext, this::onProjectionStateChanged);
         this.mediaTracker = new MediaSessionTracker(this.safeContext, this::applyMediaSnapshot);
@@ -515,30 +541,15 @@ final class StatusBarView extends FrameLayout {
                 });
 
         // Keep the player in the row so the controls do not move during the transition.
-        volumeOverlay = new VolumePillLayout(context);
-        volumeOverlay.setOrientation(LinearLayout.HORIZONTAL);
-        volumeOverlay.setGravity(Gravity.CENTER_VERTICAL);
+        volumeOverlay = new VolumePillLayout(context, false);
         volumeOverlay.setVisibility(View.GONE);
         volumeOverlay.setAlpha(0f);
-        volumeOverlay.setContentDescription("Громкость мультимедиа");
-        volumeOverlay.setOnLongClickListener(v -> toggleOverlayVolumeMute());
-
-        overlayVolIcon = BarIcons.of(BarIcons.Kind.VOLUME, Color.WHITE);
-        overlayVolIconView = new ImageView(context);
-        overlayVolIconView.setImageDrawable(overlayVolIcon);
-        volumeOverlay.addView(overlayVolIconView, new LinearLayout.LayoutParams(dp(38), dp(38)));
-
-        volumeOverlay.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1f));
-
-        overlayVolTextView = new TextView(context);
-        overlayVolTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        overlayVolTextView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        overlayVolTextView.setIncludeFontPadding(false);
-        overlayVolTextView.setSingleLine(true);
-        volumeOverlay.addView(overlayVolTextView, wrapParams());
-
         addView(volumeOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        Context floatCtx = this.floatingHostContext != null ? this.floatingHostContext : context;
+        floatingVolumeOverlay = new VolumePillLayout(floatCtx, true);
+        floatingVolumeOverlay.setAlpha(0f);
 
         barRow.app = appChipView;
         barRow.media = mediaPill;
@@ -578,6 +589,12 @@ final class StatusBarView extends FrameLayout {
 
     void dismissPopup() {
         popupController.dismiss();
+        if (floatingVolumeAttached) {
+            dismissFloatingVolumeOverlayImmediate();
+            if (volumeOverlay.getVisibility() != View.VISIBLE) {
+                volumeBarExpanded = false;
+            }
+        }
     }
 
     void applyConfig(BarConfig newConfig) {
@@ -622,16 +639,18 @@ final class StatusBarView extends FrameLayout {
 
         volumeTextView.setMinWidth((int) Math.ceil(volumeTextView.getPaint().measureText("100%")));
 
-        overlayVolTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(19f, 22f * scale));
-        overlayVolTextView.setMinWidth((int) Math.ceil(overlayVolTextView.getPaint().measureText("100%")));
-        overlayVolTextView.setGravity(Gravity.END);
-        resizeSquare(overlayVolIconView, Math.min(dp(heightDp) - 2 * (padV + pillPadV),
-                dp(Math.max(30, Math.round(40 * scale)))));
+        int overlayIconPx = Math.min(dp(heightDp) - 2 * (padV + pillPadV),
+                dp(Math.max(30, Math.round(40 * scale))));
 
         mediaPill.setPadding(dp(Math.max(14, Math.round(18 * scale))), pillPadV,
                 dp(Math.max(10, Math.round(12 * scale))), pillPadV);
         mediaPillBg.setCornerRadius(dp(Math.max(16, Math.round(22 * scale))));
-        volumeOverlay.setPadding(mediaPill.getPaddingLeft(), pillPadV, mediaPill.getPaddingRight(), pillPadV);
+        volumeOverlay.applyMetrics(scale, overlayIconPx,
+                mediaPill.getPaddingLeft(), pillPadV, mediaPill.getPaddingRight(), pillPadV);
+        int floatPadH = dp(Math.max(18, Math.round(22 * scale)));
+        int floatPadV = dp(Math.max(6, Math.round(8 * heightScale)));
+        floatingVolumeOverlay.applyMetrics(scale, overlayIconPx, floatPadH, floatPadV, floatPadH, floatPadV);
+        updateFloatingVolumeWindowLayout();
         int available = dp(heightDp) - 2 * (padV + pillPadV);
         int iconDp = config.mediaCover ? 60 : 40;
         resizeSquare(mediaNoteView, Math.min(available, dp(Math.max(30, Math.round(iconDp * scale)))));
@@ -760,6 +779,14 @@ final class StatusBarView extends FrameLayout {
         projectionController.onWindowStateChanged(state);
         appChipView.setText(SystemActions.resolveAppLabel(safeContext, state.packageName));
         applyHomeVisibility();
+        if (floatingVolumeAttached && !touchingVolume) {
+            if (!isStatusBarHidden()) {
+                reconcileFloatingVolume.run();
+            } else if (!state.isStatusBarHidden()) {
+                handler.removeCallbacks(reconcileFloatingVolume);
+                handler.postDelayed(reconcileFloatingVolume, 150L);
+            }
+        }
     }
 
     private boolean isOnHome() {
@@ -806,9 +833,8 @@ final class StatusBarView extends FrameLayout {
         volumeIcon.setIconColor(primary);
         volumeMuteIcon.setIconColor(primary);
 
-        volumeOverlay.setThemeColors(pillFill, primary, surface);
-        overlayVolTextView.setTextColor(primary);
-        overlayVolIcon.setIconColor(primary);
+        volumeOverlay.setThemeColors(light, pillFill, primary, surface);
+        floatingVolumeOverlay.setThemeColors(light, pillFill, primary, surface);
 
         wpcIcon.setIconColor(primary);
         usbIcon.setIconColor(primary);
@@ -864,6 +890,11 @@ final class StatusBarView extends FrameLayout {
             volumeBarAnimator.cancel();
             volumeBarAnimator = null;
         }
+        dismissFloatingVolumeOverlayImmediate();
+        volumeBarExpanded = false;
+        hostStatusBar = null;
+        hostStatusBarWindowStateField = null;
+        hostStatusBarLookupDone = false;
         popupController.dismiss();
         carVolume.stop();
         mediaTracker.stop();
@@ -1208,26 +1239,13 @@ final class StatusBarView extends FrameLayout {
         BarIcons.Kind baseKind = carSource
                 ? SystemActions.carGroupIcon(sourceId)
                 : SystemActions.streamIcon(sourceId);
-        if (baseKind == BarIcons.Kind.VOLUME) {
-            if (vol.muted) {
-                overlayVolIcon.setKind(BarIcons.Kind.VOLUME_MUTE);
-                overlayVolIcon.setSlashed(false);
-            } else {
-                overlayVolIcon.setKind(BarIcons.Kind.VOLUME);
-                overlayVolIcon.setSlashed(false);
-                overlayVolIcon.setSignalState(true, vol.isLoud() ? 2 : 1, false, 0);
-            }
-        } else {
-            overlayVolIcon.setKind(baseKind);
-            overlayVolIcon.setSlashed(vol.muted);
-            overlayVolIcon.setSignalState(true, 1, false, 0);
-        }
-        overlayVolTextView.setText(vol.label());
-        volumeOverlay.setContentDescription(carSource
+        String label = vol.label();
+        String description = carSource
                 ? SystemActions.carGroupDescription(sourceId)
-                : SystemActions.streamDescription(sourceId));
+                : SystemActions.streamDescription(sourceId);
         float fraction = vol.muted ? 0f : Math.max(0f, Math.min(1f, vol.level / (float) Math.max(1, vol.max)));
-        volumeOverlay.setFraction(fraction);
+        volumeOverlay.applyVolume(baseKind, vol.muted, vol.isLoud(), label, description, fraction);
+        floatingVolumeOverlay.applyVolume(baseKind, vol.muted, vol.isLoud(), label, description, fraction);
     }
 
     private void onCarVolumeEvent(int groupId, int level, int max, boolean muted, boolean showUi) {
@@ -1340,10 +1358,10 @@ final class StatusBarView extends FrameLayout {
         return true;
     }
 
-    private void setVolumeAt(float x) {
-        float span = volumeOverlay.trackEnd() - volumeOverlay.trackStart();
+    private void setVolumeAt(VolumePillLayout pill, float x) {
+        float span = pill.trackEnd() - pill.trackStart();
         if (span <= 0f) return;
-        float fraction = Math.max(0f, Math.min(1f, (x - volumeOverlay.trackStart()) / span));
+        float fraction = Math.max(0f, Math.min(1f, (x - pill.trackStart()) / span));
         if (!overlayCarSource) {
             int stream = overlaySourceId;
             SystemActions.VolumeState state = SystemActions.readStreamVolume(safeContext, stream);
@@ -1409,6 +1427,17 @@ final class StatusBarView extends FrameLayout {
         handler.removeCallbacks(collapseVolumeBarTask);
         if (!touchingVolume) handler.postDelayed(collapseVolumeBarTask, VOLUME_BAR_HOLD_MS);
 
+        boolean useFloating = (floatingVolumeAttached && touchingVolume) || isStatusBarHidden();
+        if (useFloating) {
+            hideInlineVolumeOverlayImmediate();
+            showFloatingVolumeOverlay();
+        } else {
+            dismissFloatingVolumeOverlayImmediate();
+            showInlineVolumeOverlay();
+        }
+    }
+
+    private void showInlineVolumeOverlay() {
         if (volumeBarExpanded && volumeOverlay.getVisibility() == View.VISIBLE) {
             return;
         }
@@ -1417,11 +1446,47 @@ final class StatusBarView extends FrameLayout {
         animateVolumeOverlay(1f, 220L, false);
     }
 
+    private void showFloatingVolumeOverlay() {
+        if (floatingWindowManager == null) return;
+        boolean alreadyShowing = volumeBarExpanded && floatingVolumeAttached;
+        if (!floatingVolumeAttached) {
+            if (!attachFloatingVolumeOverlay()) {
+                volumeBarExpanded = false;
+                return;
+            }
+            floatingVolumeOverlay.setAlpha(0f);
+        }
+        volumeBarExpanded = true;
+        if (alreadyShowing && floatingVolumeAnimator == null && floatingVolumeOverlay.getAlpha() >= 0.99f) {
+            return;
+        }
+        animateFloatingVolumeOverlay(1f, 180L, false);
+    }
+
     private void hideVolumeOverlay() {
         handler.removeCallbacks(collapseVolumeBarTask);
-        if (!volumeBarExpanded && volumeOverlay.getVisibility() == View.GONE) return;
+        boolean hadInline = volumeOverlay.getVisibility() == View.VISIBLE;
+        boolean hadFloating = floatingVolumeAttached;
+        if (!volumeBarExpanded && !hadInline && !hadFloating) return;
         volumeBarExpanded = false;
-        animateVolumeOverlay(0f, 200L, true);
+        if (hadInline) {
+            animateVolumeOverlay(0f, 200L, true);
+        }
+        if (hadFloating) {
+            animateFloatingVolumeOverlay(0f, 200L, true);
+        }
+    }
+
+    private void hideInlineVolumeOverlayImmediate() {
+        if (volumeBarAnimator != null) {
+            volumeBarAnimator.cancel();
+            volumeBarAnimator = null;
+        }
+        if (volumeOverlay.getVisibility() != View.GONE) {
+            volumeOverlay.setVisibility(View.GONE);
+        }
+        volumeOverlay.setAlpha(0f);
+        mediaPill.setAlpha(1f);
     }
 
     private void animateVolumeOverlay(float endProgress, long durationMs, boolean hideOnEnd) {
@@ -1463,6 +1528,236 @@ final class StatusBarView extends FrameLayout {
         anim.start();
     }
 
+    private void animateFloatingVolumeOverlay(float endAlpha, long durationMs, boolean detachOnEnd) {
+        if (floatingVolumeAnimator != null) {
+            floatingVolumeAnimator.cancel();
+            floatingVolumeAnimator = null;
+        }
+        float startAlpha = floatingVolumeOverlay.getAlpha();
+        ValueAnimator anim = ValueAnimator.ofFloat(startAlpha, endAlpha);
+        anim.setDuration(durationMs);
+        anim.setInterpolator(new DecelerateInterpolator());
+        anim.addUpdateListener(a -> floatingVolumeOverlay.setAlpha((float) a.getAnimatedValue()));
+        anim.addListener(new AnimatorListenerAdapter() {
+            private boolean cancelled;
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                cancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (floatingVolumeAnimator == animation) {
+                    floatingVolumeAnimator = null;
+                }
+                if (cancelled) return;
+                if (detachOnEnd) {
+                    detachFloatingVolumeOverlay();
+                }
+            }
+        });
+        floatingVolumeAnimator = anim;
+        anim.start();
+    }
+
+    private boolean attachFloatingVolumeOverlay() {
+        if (floatingWindowManager == null) return false;
+        detachFloatingVolumeOverlay();
+        int[] types = floatingHostContext instanceof AccessibilityService
+                ? new int[]{WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
+                : new int[]{TYPE_VOLUME_OVERLAY, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY};
+        for (int type : types) {
+            WindowManager.LayoutParams lp = buildFloatingVolumeLayoutParams(type);
+            try {
+                floatingWindowManager.addView(floatingVolumeOverlay, lp);
+                floatingVolumeLp = lp;
+                floatingVolumeAttached = true;
+                return true;
+            } catch (Throwable t) {
+                Log.w(SystemActions.TAG, "Floating volume overlay attach failed for type=" + type, t);
+                try {
+                    floatingWindowManager.removeViewImmediate(floatingVolumeOverlay);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return false;
+    }
+
+    private WindowManager.LayoutParams buildFloatingVolumeLayoutParams(int type) {
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                computeFloatingVolumeWidthPx(),
+                computeFloatingVolumeHeightPx(),
+                type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        if (Build.VERSION.SDK_INT >= 30) {
+            lp.setFitInsetsTypes(0);
+        }
+        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        lp.x = 0;
+        lp.y = dp(20);
+        lp.windowAnimations = 0;
+        lp.setTitle("AtlasVolumeOverlay");
+        if (floatingHostContext != null) {
+            lp.packageName = floatingHostContext.getPackageName();
+        }
+        return lp;
+    }
+
+    private int computeFloatingVolumeWidthPx() {
+        Context ctx = floatingHostContext != null ? floatingHostContext : getContext();
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int maxW = Math.max(dp(260), screenW - dp(48));
+        return Math.min(maxW, dp(Math.round(460 * currentBarScale)));
+    }
+
+    private int computeFloatingVolumeHeightPx() {
+        return dp(Math.max(64, Math.min(104, config.topHeightDp - 12)));
+    }
+
+    private void updateFloatingVolumeWindowLayout() {
+        if (!floatingVolumeAttached || floatingVolumeLp == null || floatingWindowManager == null) return;
+        int nextW = computeFloatingVolumeWidthPx();
+        int nextH = computeFloatingVolumeHeightPx();
+        if (floatingVolumeLp.width != nextW || floatingVolumeLp.height != nextH) {
+            floatingVolumeLp.width = nextW;
+            floatingVolumeLp.height = nextH;
+            try {
+                floatingWindowManager.updateViewLayout(floatingVolumeOverlay, floatingVolumeLp);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void reconcileFloatingVolumeOverlay() {
+        if (floatingVolumeAttached && !touchingVolume && !isStatusBarHidden()) {
+            dismissFloatingVolumeOverlayImmediate();
+            if (volumeOverlay.getVisibility() != View.VISIBLE) {
+                volumeBarExpanded = false;
+            }
+        }
+    }
+
+    private void dismissFloatingVolumeOverlayImmediate() {
+        handler.removeCallbacks(reconcileFloatingVolume);
+        if (floatingVolumeAnimator != null) {
+            floatingVolumeAnimator.cancel();
+            floatingVolumeAnimator = null;
+        }
+        detachFloatingVolumeOverlay();
+    }
+
+    private void detachFloatingVolumeOverlay() {
+        boolean wasAttached = floatingVolumeAttached || floatingVolumeOverlay.getParent() != null;
+        floatingVolumeAttached = false;
+        floatingVolumeLp = null;
+        floatingVolumeOverlay.setAlpha(0f);
+        if (!wasAttached || floatingWindowManager == null) return;
+        try {
+            floatingWindowManager.removeViewImmediate(floatingVolumeOverlay);
+        } catch (Throwable t) {
+            try {
+                floatingWindowManager.removeView(floatingVolumeOverlay);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private boolean isStatusBarHidden() {
+        if (!attachedToWindow || !isShown() || getWindowVisibility() != View.VISIBLE
+                || getWidth() <= 0 || getHeight() <= 0) {
+            return true;
+        }
+        Boolean hostHidden = readHostStatusBarWindowHidden();
+        if (hostHidden != null) {
+            return hostHidden;
+        }
+        return lastWindowState != null && lastWindowState.isStatusBarHidden();
+    }
+
+    /**
+     * Reads OneOS SystemUI's {@code StatusBar.mStatusBarWindowState} from our ancestor
+     * {@code PhoneStatusBarView.mBar}. On Android 11, fullscreen apps like CarPlay hide the
+     * StatusBar surface via InsetsPolicy while leaving the view attached, so {@code isShown()}
+     * stays true while {@code mStatusBarWindowState} transitions to HIDING/HIDDEN (1/2).
+     */
+    private Boolean readHostStatusBarWindowHidden() {
+        if (!hostStatusBarLookupDone) {
+            resolveHostStatusBar();
+        }
+        if (hostStatusBar == null || hostStatusBarWindowStateField == null) {
+            return null;
+        }
+        try {
+            return hostStatusBarWindowStateField.getInt(hostStatusBar) != 0;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void resolveHostStatusBar() {
+        ViewParent parent = getParent();
+        while (parent != null) {
+            Class<?> cls = parent.getClass();
+            if ("com.android.systemui.statusbar.phone.PhoneStatusBarView".equals(cls.getName())) {
+                try {
+                    Field barField = findDeclaredField(cls, "mBar");
+                    if (barField != null) {
+                        barField.setAccessible(true);
+                        Object bar = barField.get(parent);
+                        if (bar == null) {
+                            return;
+                        }
+                        Field stateField = findDeclaredField(bar.getClass(), "mStatusBarWindowState");
+                        if (stateField != null) {
+                            stateField.setAccessible(true);
+                            hostStatusBar = bar;
+                            hostStatusBarWindowStateField = stateField;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                hostStatusBarLookupDone = true;
+                return;
+            }
+            parent = parent.getParent();
+        }
+        if (attachedToWindow) {
+            hostStatusBarLookupDone = true;
+        }
+    }
+
+    private static Field findDeclaredField(Class<?> cls, String name) {
+        Class<?> cur = cls;
+        while (cur != null) {
+            try {
+                return cur.getDeclaredField(name);
+            } catch (NoSuchFieldException ignored) {
+                cur = cur.getSuperclass();
+            }
+        }
+        return null;
+    }
+
+    private static Context createDefaultDisplayContext(Context base) {
+        if (base == null) return null;
+        try {
+            DisplayManager dm = (DisplayManager) base.getSystemService(Context.DISPLAY_SERVICE);
+            if (dm != null) {
+                Display csd = dm.getDisplay(Display.DEFAULT_DISPLAY);
+                if (csd != null) return base.createDisplayContext(csd);
+            }
+        } catch (Throwable ignored) {
+        }
+        return base;
+    }
+
     @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
         if (volumeOverlay.getVisibility() == GONE) return;
@@ -1498,31 +1793,61 @@ final class StatusBarView extends FrameLayout {
     }
 
     private final class VolumePillLayout extends LinearLayout {
+        private final boolean floating;
         private final GestureDetector gestures;
+        private final ImageView iconView;
+        private final BarIcons.IconDrawable icon;
+        private final TextView textView;
         private boolean dragging;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean lightSurface;
         private int pillColor;
         private int foreground;
         private int surfaceColor;
         private boolean maskControls;
         private float fraction = 0f;
 
-        VolumePillLayout(Context context) {
+        VolumePillLayout(Context context, boolean floating) {
             super(context);
+            this.floating = floating;
+            setOrientation(LinearLayout.HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setContentDescription("Громкость мультимедиа");
+            setOnLongClickListener(v -> toggleOverlayVolumeMute());
+
+            icon = BarIcons.of(BarIcons.Kind.VOLUME, Color.WHITE);
+            iconView = new ImageView(context);
+            iconView.setImageDrawable(icon);
+            addView(iconView, new LinearLayout.LayoutParams(dp(38), dp(38)));
+
+            addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1f));
+
+            textView = new TextView(context);
+            textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+            textView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            textView.setIncludeFontPadding(false);
+            textView.setSingleLine(true);
+            textView.setGravity(Gravity.END);
+            addView(textView, wrapParams());
+
+            if (floating) {
+                setPadding(dp(22), dp(8), dp(22), dp(8));
+            }
+
             gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
                 @Override public boolean onDown(MotionEvent e) {
                     return true;
                 }
 
                 @Override public boolean onSingleTapUp(MotionEvent e) {
-                    setVolumeAt(e.getX());
+                    setVolumeAt(VolumePillLayout.this, e.getX());
                     return true;
                 }
 
                 @Override public boolean onScroll(MotionEvent down, MotionEvent e, float dx, float dy) {
                     if (!dragging && Math.abs(dx) <= Math.abs(dy)) return false;
                     dragging = true;
-                    setVolumeAt(e.getX());
+                    setVolumeAt(VolumePillLayout.this, e.getX());
                     return true;
                 }
 
@@ -1532,6 +1857,34 @@ final class StatusBarView extends FrameLayout {
             });
             gestures.setOnDoubleTapListener(null);
             setWillNotDraw(false);
+        }
+
+        void applyMetrics(float scale, int iconSizePx, int padLeft, int padTop, int padRight, int padBottom) {
+            textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(19f, 22f * scale));
+            textView.setMinWidth((int) Math.ceil(textView.getPaint().measureText("100%")));
+            resizeSquare(iconView, iconSizePx);
+            setPadding(padLeft, padTop, padRight, padBottom);
+        }
+
+        void applyVolume(BarIcons.Kind baseKind, boolean muted, boolean loud,
+                         String label, String description, float newFraction) {
+            if (baseKind == BarIcons.Kind.VOLUME) {
+                if (muted) {
+                    icon.setKind(BarIcons.Kind.VOLUME_MUTE);
+                    icon.setSlashed(false);
+                } else {
+                    icon.setKind(BarIcons.Kind.VOLUME);
+                    icon.setSlashed(false);
+                    icon.setSignalState(true, loud ? 2 : 1, false, 0);
+                }
+            } else {
+                icon.setKind(baseKind);
+                icon.setSlashed(muted);
+                icon.setSignalState(true, 1, false, 0);
+            }
+            textView.setText(label);
+            setContentDescription(description);
+            setFraction(newFraction);
         }
 
         @Override
@@ -1548,33 +1901,37 @@ final class StatusBarView extends FrameLayout {
             if (action == MotionEvent.ACTION_POINTER_DOWN) action = MotionEvent.ACTION_CANCEL;
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 if (action == MotionEvent.ACTION_CANCEL) cancelCarVolumeSteps();
-                else if (dragging) setVolumeAt(event.getX());
+                else if (dragging) setVolumeAt(VolumePillLayout.this, event.getX());
                 touchingVolume = false;
                 showVolumeOverlay();
             }
             return true;
         }
 
-        void setThemeColors(int pill, int primary, int surface) {
+        void setThemeColors(boolean light, int pill, int primary, int surface) {
+            lightSurface = light;
             pillColor = pill;
             foreground = primary;
             surfaceColor = surface;
+            textView.setTextColor(primary);
+            icon.setIconColor(primary);
             invalidate();
         }
 
         void updateTransition() {
+            if (floating) return;
             float remaining = mediaPill.getVisibility() == VISIBLE ? 1f - getAlpha() : 0f;
-            overlayVolIconView.setTranslationX((mediaPill.getLeft() - getLeft()) * remaining);
-            overlayVolTextView.setTranslationX((mediaPill.getRight() - getRight()) * remaining);
+            iconView.setTranslationX((mediaPill.getLeft() - getLeft()) * remaining);
+            textView.setTranslationX((mediaPill.getRight() - getRight()) * remaining);
             invalidate();
         }
 
         float trackStart() {
-            return overlayVolIconView.getRight() + overlayVolIconView.getTranslationX() + dp(12);
+            return iconView.getRight() + iconView.getTranslationX() + dp(12);
         }
 
         float trackEnd() {
-            return overlayVolTextView.getX() - dp(12);
+            return textView.getX() - dp(12);
         }
 
         void setFraction(float newFraction) {
@@ -1587,11 +1944,26 @@ final class StatusBarView extends FrameLayout {
 
         @Override
         protected void onDraw(Canvas canvas) {
-            float left = overlayVolIconView.getTranslationX();
-            float right = getWidth() + overlayVolTextView.getTranslationX();
-            float radius = mediaPillBg.getCornerRadius();
-            paint.setColor(maskControls ? surfaceColor : pillColor);
-            canvas.drawRoundRect(left, 0, right, getHeight(), radius, radius, paint);
+            if (floating) {
+                float stroke = Math.max(1f, dp(1));
+                float inset = stroke / 2f;
+                float radius = Math.min(getHeight() / 2f, dp(Math.max(20, Math.round(24 * currentBarScale))));
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(BarConfig.background(surfaceColor, 3));
+                canvas.drawRoundRect(inset, inset, getWidth() - inset, getHeight() - inset, radius, radius, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(stroke);
+                paint.setColor(lightSurface ? 0x22000000 : 0x2EFFFFFF);
+                canvas.drawRoundRect(inset, inset, getWidth() - inset, getHeight() - inset, radius, radius, paint);
+                paint.setStyle(Paint.Style.FILL);
+            } else {
+                float left = iconView.getTranslationX();
+                float right = getWidth() + textView.getTranslationX();
+                float radius = mediaPillBg.getCornerRadius();
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(maskControls ? surfaceColor : pillColor);
+                canvas.drawRoundRect(left, 0, right, getHeight(), radius, radius, paint);
+            }
 
             float start = trackStart();
             float end = trackEnd();

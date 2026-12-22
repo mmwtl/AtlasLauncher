@@ -73,6 +73,11 @@ final class WindowState {
         return uiMode != Configuration.UI_MODE_NIGHT_YES;
     }
 
+    /** Returns true when the focused window explicitly requests hiding the status bar. */
+    boolean isStatusBarHidden() {
+        return (systemUiVisibility & View.SYSTEM_UI_FLAG_FULLSCREEN) != 0;
+    }
+
     /** Returns true when the focused window explicitly requests hiding the navigation bar. */
     boolean isNavBarHidden() {
         return (systemUiVisibility & View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) != 0;
