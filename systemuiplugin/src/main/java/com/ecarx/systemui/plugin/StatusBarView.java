@@ -54,6 +54,7 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.Chronometer;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -107,6 +108,13 @@ final class StatusBarView extends FrameLayout {
     private final TextView appChipView;
     private final GradientDrawable appChipBg;
 
+    private OneOsCalls calls;
+    private final LinearLayout callPill;
+    private final GradientDrawable callBackground = new GradientDrawable();
+    private final BarIcons.IconDrawable handset = BarIcons.of(BarIcons.Kind.PHONE, Color.WHITE);
+    private final ImageView callIcon;
+    private final TextView caller;
+    private final Chronometer callTimer;
     private final LinearLayout mediaPill;
     private final GradientDrawable mediaPillBg;
     private final ImageView mediaNoteView;
@@ -390,6 +398,26 @@ final class StatusBarView extends FrameLayout {
         chipLp.leftMargin = dp(20);
         barRow.addView(appChipView, chipLp);
 
+        callPill = new LinearLayout(context);
+        callPill.setGravity(Gravity.CENTER_VERTICAL);
+        callPill.setBackground(callBackground);
+        callPill.setVisibility(GONE);
+        callPill.setLayoutParams(wrapParams());
+        callIcon = new ImageView(context);
+        callIcon.setImageDrawable(handset);
+        callPill.addView(callIcon, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        caller = new TextView(context);
+        caller.setSingleLine();
+        caller.setIncludeFontPadding(false);
+        caller.setEllipsize(TextUtils.TruncateAt.END);
+        caller.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        callPill.addView(caller, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        callTimer = new Chronometer(context);
+        callTimer.setIncludeFontPadding(false);
+        callTimer.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        callTimer.setFontFeatureSettings("tnum");
+        callPill.addView(callTimer, wrapParams());
+
         mediaPillBg = new GradientDrawable();
         mediaPillBg.setCornerRadius(dp(22));
         mediaPill = new LinearLayout(context);
@@ -552,6 +580,7 @@ final class StatusBarView extends FrameLayout {
         floatingVolumeOverlay = new VolumePillLayout(floatCtx, true);
         floatingVolumeOverlay.setAlpha(0f);
 
+        barRow.call = callPill;
         barRow.app = appChipView;
         barRow.media = mediaPill;
         topElements.put("clock", clockView);
@@ -653,6 +682,15 @@ final class StatusBarView extends FrameLayout {
         floatingVolumeOverlay.applyMetrics(scale, overlayIconPx, floatPadH, floatPadV, floatPadH, floatPadV);
         updateFloatingVolumeWindowLayout();
         int available = dp(heightDp) - 2 * (padV + pillPadV);
+        callPill.setPadding(dp(12), pillPadV, dp(18), pillPadV);
+        callBackground.setCornerRadius(dp(heightDp));
+        resizeSquare(callIcon, Math.min(available, dp(Math.round(38 * scale))));
+        caller.setPadding(dp(8), 0, dp(18), 0);
+        caller.setMaxWidth(dp(Math.round(320 * scale)));
+        caller.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(available * .75f, dp(Math.round(24 * scale))));
+        callTimer.setTextSize(TypedValue.COMPLEX_UNIT_PX, caller.getTextSize());
+        callPill.setMinimumWidth(dp(30) + callIcon.getLayoutParams().width
+                + (int) Math.ceil(callTimer.getPaint().measureText("0:00:00")));
         int iconDp = config.mediaCover ? 60 : 40;
         resizeSquare(mediaNoteView, Math.min(available, dp(Math.max(30, Math.round(iconDp * scale)))));
         mediaCaptions.setHorizontalGravity(config.mediaTwoLines && config.mediaCenter
@@ -739,6 +777,10 @@ final class StatusBarView extends FrameLayout {
                 int gap = dp(topGapDp(id)) / 2;
                 setHorizontalMargins(view, gap, gap);
                 barRow.addView(view);
+                if (view == mediaPill) {
+                    setHorizontalMargins(callPill, gap, gap);
+                    barRow.addView(callPill);
+                }
             }
         }
     }
@@ -825,6 +867,11 @@ final class StatusBarView extends FrameLayout {
         appChipView.setTextColor(primary);
         appChipBg.setColor(pillFill);
 
+        int callAccent = r.accent != 0 ? r.accent : light ? 0xFF006B63 : 0xFF82E2CF;
+        callBackground.setColor((callAccent & 0xFFFFFF) | (light ? 0x24000000 : 0x38000000));
+        handset.setIconColor(callAccent);
+        caller.setTextColor(primary);
+        callTimer.setTextColor(callAccent);
         mediaPillBg.setColor(pillFill);
         mediaNoteIcon.setIconColor(primary);
         mediaTitleView.setTextColor(primary);
@@ -869,6 +916,8 @@ final class StatusBarView extends FrameLayout {
         registerReceivers();
         carVolume.start();
         mediaTracker.start();
+        calls = new OneOsCalls(safeContext, this::showCall);
+        calls.start();
         projectionController.start();
         syncLocationTracking();
         accessories.update(config.topWpc, config.topUsb);
@@ -899,6 +948,8 @@ final class StatusBarView extends FrameLayout {
         hostStatusBarLookupDone = false;
         popupController.dismiss();
         carVolume.stop();
+        calls.stop();
+        showCall(null);
         mediaTracker.stop();
         mediaCover.update(null);
         projectionController.stop();
@@ -1162,6 +1213,20 @@ final class StatusBarView extends FrameLayout {
         androidAutoView.setVisibility(showAa ? View.VISIBLE : View.GONE);
     }
 
+    private void showCall(OneOsCalls.Call call) {
+        if (call != null) {
+            caller.setText(call.label);
+            callTimer.setBase(SystemClock.elapsedRealtime() - Math.max(0, call.duration));
+            callTimer.start();
+        } else {
+            callTimer.stop();
+            caller.setText(null);
+        }
+        barRow.media = call == null ? mediaPill : callPill;
+        callPill.setVisibility(call == null ? GONE : VISIBLE);
+        applyHomeVisibility();
+    }
+
     private void applyHomeVisibility() {
         boolean onHome = launcherHomeVisible
                 || (lastWindowState != null && lastWindowState.isHomeScreen());
@@ -1172,7 +1237,7 @@ final class StatusBarView extends FrameLayout {
         appChipView.setVisibility(!config.topAppChip ? View.GONE
                 : config.topHideAppOnHome && (onHome || appChipView.length() == 0) ? hidden
                 : appChipView.length() == 0 ? View.GONE : View.VISIBLE);
-        mediaPill.setVisibility(!config.topMedia || !mediaAvailable ? View.GONE
+        mediaPill.setVisibility(callPill.getVisibility() == VISIBLE || !config.topMedia || !mediaAvailable ? View.GONE
                 : config.topHideMediaOnHome && onHome ? hidden : View.VISIBLE);
     }
 

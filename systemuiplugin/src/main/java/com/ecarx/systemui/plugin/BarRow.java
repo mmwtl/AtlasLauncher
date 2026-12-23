@@ -12,6 +12,7 @@ final class BarRow extends LinearLayout {
     int rightStart;
     View app;
     View media;
+    View call;
     private final int[] widths = new int[3];
 
     BarRow(Context context) {
@@ -60,6 +61,7 @@ final class BarRow extends LinearLayout {
         measureZones();
         if (app != null) {
             for (View text : new View[]{media, app}) {
+                if (text == call) continue; // Borrow spare space before truncating a caller.
                 int z = zone(indexOfChild(text));
                 int excess = widths[z] - slots[z];
                 if (excess > 0) widths[z] -= excess - shorten(text, excess, text == app ? 64 : 96);
@@ -133,7 +135,7 @@ final class BarRow extends LinearLayout {
 
     private int shorten(View child, int overflow, int minDp) {
         if (child.getVisibility() == GONE) return overflow;
-        int min = Math.round(minDp * getResources().getDisplayMetrics().density);
+        int min = child == call ? child.getMinimumWidth() : Math.round(minDp * getResources().getDisplayMetrics().density);
         int delta = Math.min(overflow, Math.max(0, child.getMeasuredWidth() - min));
         measureWidth(child, child.getMeasuredWidth() - delta);
         return overflow - delta;
