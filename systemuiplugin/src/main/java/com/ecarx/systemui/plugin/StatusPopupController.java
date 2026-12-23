@@ -680,6 +680,19 @@ final class StatusPopupController {
         if (projectionController != null) {
             projectionController.refreshStates();
             addWithTopMargin(parent, makeProjectionQuickRow(), dp(14));
+            String usb = projectionController.usbLabel();
+            if (!usb.isEmpty()) {
+                boolean active = projectionController.usbActive();
+                addWithTopMargin(parent, makeProjectionTile(BarIcons.Kind.CARPLAY, usb,
+                        active ? "CarPlay подключён • открыть" : projectionController.usbConnecting()
+                                ? "Подключение…" : "Подключить CarPlay", active, projectionController.usbConnecting(),
+                        () -> {
+                            projectionController.selectUsb();
+                            if (active) dismiss();
+                        }, () -> {
+                            if (projectionController.usbActive()) projectionController.disconnectCarPlay();
+                        }), dp(10));
+            }
         }
 
         TextView secTitle = new TextView(safeContext);
@@ -777,8 +790,8 @@ final class StatusPopupController {
                             else scheduleRefresh();
                         },
                         v -> {
-                            if (projectionController.isCarPlayActive()) {
-                                projectionController.disconnectCarPlay(item.address);
+                            if (projectionController.isCarPlayActiveForDevice(item)) {
+                                projectionController.disconnectCarPlay();
                                 scheduleRefresh();
                             }
                             return true;
@@ -828,21 +841,18 @@ final class StatusPopupController {
         row.setGravity(Gravity.CENTER_VERTICAL);
 
         boolean cpActive = projectionController.isCarPlayActive();
-        String cpName = projectionController.getCarPlayDeviceName();
-        String cpSub = cpActive
-                ? (cpName.isEmpty() ? "Подключено • открыть" : cpName)
-                : "Подключить";
-        View cpTile = makeProjectionTile(BarIcons.Kind.CARPLAY, "CarPlay", cpSub, cpActive,
+        String cpSub = projectionController.carPlaySubtitle();
+        View cpTile = makeProjectionTile(BarIcons.Kind.CARPLAY, "CarPlay", cpSub, cpActive, projectionController.isCarPlayConnecting(),
                 () -> {
                     boolean wasActive = projectionController.isCarPlayActive();
-                    projectionController.handleCarPlayTap(findPreferredBtDevice());
+                    projectionController.handleCarPlayTap(wasActive || !projectionController.usbLabel().isEmpty()
+                            ? null : findPreferredBtDevice());
                     if (wasActive) dismiss();
                     else scheduleRefresh();
                 },
                 () -> {
                     if (projectionController.isCarPlayActive()) {
-                        ConnectivityHelper.BtDeviceItem dev = findPreferredBtDevice();
-                        projectionController.disconnectCarPlay(dev != null ? dev.address : null);
+                        projectionController.disconnectCarPlay();
                         scheduleRefresh();
                     }
                 });
@@ -853,7 +863,7 @@ final class StatusPopupController {
         String aaSub = aaActive ? "Подключено • открыть"
                 : ohuInstalled ? "Подключить"
                 : "Не установлен";
-        View aaTile = makeProjectionTile(BarIcons.Kind.ANDROID_AUTO, "Android Auto", aaSub, aaActive,
+        View aaTile = makeProjectionTile(BarIcons.Kind.ANDROID_AUTO, "Android Auto", aaSub, aaActive, false,
                 () -> {
                     if (projectionController.handleAndroidAutoTap(findPreferredBtDevice())) dismiss();
                     else scheduleRefresh();
@@ -871,7 +881,7 @@ final class StatusPopupController {
     }
 
     private View makeProjectionTile(BarIcons.Kind kind, String title, String subtitle, boolean active,
-                                    Runnable onTap, Runnable onLongTap) {
+                                    boolean connecting, Runnable onTap, Runnable onLongTap) {
 
         LinearLayout tile = new LinearLayout(safeContext);
         tile.setOrientation(LinearLayout.HORIZONTAL);
@@ -881,6 +891,7 @@ final class StatusPopupController {
 
         BarIcons.IconDrawable badge = BarIcons.of(kind, Color.WHITE);
         badge.setSignalState(active, active ? 1 : 0, active, connectedColor());
+        badge.setConnecting(connecting);
         ImageView img = new ImageView(safeContext);
         img.setImageDrawable(badge);
         tile.addView(img, new LinearLayout.LayoutParams(dp(48), dp(48)));

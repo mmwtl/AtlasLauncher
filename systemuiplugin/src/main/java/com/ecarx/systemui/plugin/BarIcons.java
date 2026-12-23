@@ -180,6 +180,16 @@ final class BarIcons {
             invalidateSelf();
         }
 
+        private boolean connecting;
+        private final Runnable nextFrame = this::invalidateSelf;
+
+        void setConnecting(boolean value) {
+            if (connecting == value) return;
+            connecting = value;
+            if (!value) unscheduleSelf(nextFrame);
+            invalidateSelf();
+        }
+
         void setSignalState(boolean enabled, int level, boolean accentBadge, int badgeColor) {
             boolean changed = this.enabled != enabled || this.level != level
                     || this.accentBadge != accentBadge || this.badgeColor != badgeColor;
@@ -911,7 +921,14 @@ final class BarIcons {
                     strokePaint.setColor(Color.WHITE);
                     strokePaint.setStrokeWidth(Math.max(1.5f, 1.9f * u));
                     rect.set(6.0f * u, 6.0f * u, 18.0f * u, 18.0f * u);
-                    canvas.drawArc(rect, 38f, 284f, false, strokePaint);
+                    if (connecting) {
+                        long now = android.os.SystemClock.uptimeMillis();
+                        canvas.drawArc(rect, (now % 1000) * 0.36f, 205f, false, strokePaint);
+                        unscheduleSelf(nextFrame);
+                        scheduleSelf(nextFrame, now + 32);
+                    } else {
+                        canvas.drawArc(rect, 38f, 284f, false, strokePaint);
+                    }
                     fillPaint.setColor(Color.WHITE);
                     path.reset();
                     path.moveTo(10.6f * u, 8.8f * u);

@@ -48,4 +48,5 @@ val jarSamplingStub = tasks.register<Jar>("jarSamplingStub") {
 
 dependencies {
     compileOnly(files(jarSamplingStub))
+    testImplementation("junit:junit:4.13.2")
 }

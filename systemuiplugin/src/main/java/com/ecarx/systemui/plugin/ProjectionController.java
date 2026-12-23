@@ -2,10 +2,14 @@ package com.ecarx.systemui.plugin;
 
 import android.annotation.SuppressLint;
 import android.app.ActivityManager;
+import android.app.AlertDialog;
+import android.hardware.usb.UsbDevice;
+import android.view.WindowManager;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothAdapter;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -50,9 +54,13 @@ final class ProjectionController {
     private static final int TX_CP_REMOVE_CALLBACK = 2;
     private static final int TX_CP_GET_SESSION_STATUS = 17;
     private static final int TX_CP_REQUEST_UI = 22;
-    private static final int TX_CP_GET_DEVICE_NAME = 37;
     private static final int CB_CP_ON_SESSION_STATE_CHANGED = 2;
-    private static final int CP_SESSION_ACTIVE = 2;
+    private static final int CB_CP_ERROR = 8;
+    private static final int TX_CP_GET_SESSION_TYPE = 46;
+    private static final String DCM_CB_DESCRIPTOR = "com.autolink.dcm.IDeviceConnectCallback";
+    private static final int TX_DCM_REGISTER = 1, TX_DCM_UNREGISTER = 2, TX_DCM_LIVING = 6;
+    private static final int CB_USB_CP = 6, CB_USB_GONE = 24, CB_USB_DISABLED = 25;
+    private static final int CB_CONNECT = 14, CB_DEVICE_STATE = 16, CB_CANCEL_WIRELESS = 26;
 
     // Stock OneOS Device Connect Manager (com.autolink.dcm.IDeviceConnectInterface)
     private static final String DCM_PKG = "com.autolink.dcm";
@@ -91,8 +99,18 @@ final class ProjectionController {
     private boolean carPlayBound;
     private boolean dcmBound;
 
-    private volatile boolean carPlaySessionActive;
-    private volatile String carPlayDeviceName = "";
+    private CarPlayState cp = new CarPlayState();
+    private AlertDialog choice;
+    private String usbId = "";
+    private String usbName = "";
+    private int usbDeviceId = -1;
+    private final Runnable cancelSwitch = this::expireSwitch;
+    private final Runnable checkStart = () -> {
+        // DCM can accept a request without CarPlayService ever starting a session.
+        updateSession(queryCarPlayInt(TX_CP_GET_SESSION_STATUS));
+        if (cp.waitingForSession()) carPlayError(5);
+    };
+
     private volatile boolean androidAutoActive;
     private String lastForegroundPkg = "";
     private String lastForegroundTitle = "";
@@ -108,19 +126,15 @@ final class ProjectionController {
                 if (code == CB_CP_ON_SESSION_STATE_CHANGED) {
                     data.enforceInterface(CARPLAY_CB_DESCRIPTOR);
                     int status = data.readInt();
-                    boolean active = (status == CP_SESSION_ACTIVE);
-                    Log.i(SystemActions.TAG, "CarPlay session callback status=" + status);
                     handler.post(() -> {
-                        boolean changed = (carPlaySessionActive != active);
-                        carPlaySessionActive = active;
-                        if (active) {
-                            carPlayDeviceName = queryCarPlayDeviceName();
-                        } else {
-                            carPlayDeviceName = "";
-                        }
-                        if (changed) notifyStateChanged();
+                        if (started && carPlayBinder != null) updateSession(status);
                     });
-                    return true;
+                } else if (code == CB_CP_ERROR) {
+                    data.enforceInterface(CARPLAY_CB_DESCRIPTOR);
+                    int error = data.readInt();
+                    handler.post(() -> {
+                        if (started && carPlayBinder != null) carPlayError(error);
+                    });
                 }
             } catch (Throwable t) {
                 Log.w(SystemActions.TAG, "CarPlay callback transact failed", t);
@@ -141,11 +155,10 @@ final class ProjectionController {
         @Override
         public void onServiceDisconnected(ComponentName name) {
             carPlayBinder = null;
-            if (carPlaySessionActive) {
-                carPlaySessionActive = false;
-                carPlayDeviceName = "";
-                notifyStateChanged();
-            }
+            clearSwitch();
+            cp = new CarPlayState();
+            if (dcmBinder != null) dcmRequest(TX_DCM_LIVING);
+            notifyStateChanged();
         }
     };
 
@@ -153,6 +166,8 @@ final class ProjectionController {
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
             dcmBinder = service;
+            dcmRequest(TX_DCM_REGISTER);
+            dcmRequest(TX_DCM_LIVING);
             Log.i(SystemActions.TAG, "Bound to stock DeviceConnectService (DCM)");
             notifyStateChanged();
         }
@@ -160,6 +175,11 @@ final class ProjectionController {
         @Override
         public void onServiceDisconnected(ComponentName name) {
             dcmBinder = null;
+            clearUsb();
+            clearSwitch();
+            cp.device(cp.id, CarPlayState.DCM_DISCONNECTED, 0);
+            cp.fail();
+            notifyStateChanged();
         }
     };
 
@@ -191,7 +211,12 @@ final class ProjectionController {
             }
             carPlayBound = false;
         }
+        if (dcmBinder != null) dcmRequest(TX_DCM_UNREGISTER);
         dcmBinder = null;
+        clearUsb();
+        clearSwitch();
+        cp = new CarPlayState();
+        handler.removeCallbacksAndMessages(null);
         if (dcmBound) {
             try {
                 context.unbindService(dcmConnection);
@@ -209,26 +234,53 @@ final class ProjectionController {
     }
 
     void refreshStates() {
-        boolean cpActive = queryCarPlayActive();
-        String cpName = cpActive ? queryCarPlayDeviceName() : "";
+        updateSession(queryCarPlayInt(TX_CP_GET_SESSION_STATUS));
         boolean aaActive = queryAndroidAutoActive();
-        boolean changed = (cpActive != carPlaySessionActive)
-                || (aaActive != androidAutoActive)
-                || !cpName.equals(carPlayDeviceName);
-        carPlaySessionActive = cpActive;
-        carPlayDeviceName = cpName;
-        androidAutoActive = aaActive;
-        if (changed) {
+        if (aaActive != androidAutoActive) {
+            androidAutoActive = aaActive;
+            notifyStateChanged();
+        }
+    }
+
+    private void updateSession(int status) {
+        boolean active = status == CarPlayState.ACTIVE;
+        if (cp.update(status, active ? queryCarPlayInt(TX_CP_GET_SESSION_TYPE) : 0)) {
+            if (!cp.waitingForSession()) handler.removeCallbacks(checkStart);
+            finishSwitch();
             notifyStateChanged();
         }
     }
 
     boolean isCarPlayActive() {
-        return carPlaySessionActive;
+        return cp.active();
     }
 
-    String getCarPlayDeviceName() {
-        return carPlayDeviceName;
+    boolean isCarPlayConnecting() {
+        return cp.connecting();
+    }
+
+    String carPlaySubtitle() {
+        return cp.subtitle();
+    }
+
+    String usbLabel() {
+        if (!usbId.isEmpty()) return usbName + " • USB";
+        if (!usbActive()) return "";
+        return (cp.name.isEmpty() ? "iPhone" : cp.name) + " • USB";
+    }
+
+    boolean usbActive() {
+        return cp.active() && cp.transport == CarPlayState.USB
+                && (usbId.isEmpty() || cp.address.isEmpty() || cp.address.equalsIgnoreCase(usbId));
+    }
+
+    boolean usbConnecting() {
+        return cp.usbConnecting();
+    }
+
+    void selectUsb() {
+        if (usbActive()) openCarPlayUi();
+        else if (!usbId.isEmpty()) selectDevice(usbId, usbName + " по USB");
     }
 
     boolean isCarPlayServiceAvailable() {
@@ -317,25 +369,24 @@ final class ProjectionController {
     }
 
     boolean isCarPlayActiveForDevice(ConnectivityHelper.BtDeviceItem item) {
-        if (!carPlaySessionActive) return false;
-        if (item == null) return true;
-        if (!carPlayDeviceName.isEmpty() && item.name != null) {
-            return carPlayDeviceName.equalsIgnoreCase(item.name.trim());
+        if (!cp.active() || cp.transport == CarPlayState.USB || item == null) return false;
+        if (BluetoothAdapter.checkBluetoothAddress(cp.address.toUpperCase(Locale.ROOT))) {
+            return cp.address.equalsIgnoreCase(item.address);
         }
-        return item.connected;
+        return !cp.name.isEmpty() && item.name != null && cp.name.equalsIgnoreCase(item.name.trim());
     }
 
-    // ---- CarPlay actions ----
-
-    void handleCarPlayTap(ConnectivityHelper.BtDeviceItem deviceItem) {
-        if (carPlaySessionActive) {
-            if (deviceItem == null || isCarPlayActiveForDevice(deviceItem)) {
-                openCarPlayUi();
-                return;
-            }
+    void handleCarPlayTap(ConnectivityHelper.BtDeviceItem item) {
+        if (cp.connecting()) return;
+        if (cp.active() && (item == null || isCarPlayActiveForDevice(item))) {
+            openCarPlayUi();
+        } else if (item != null && item.address != null) {
+            selectDevice(item.address, item.name);
+        } else if (!usbId.isEmpty()) {
+            selectUsb();
+        } else if (!launchPackage(CARPLAY_PKG)) {
+            SystemActions.toast(context, "Штатный CarPlay не найден");
         }
-        String mac = deviceItem != null ? deviceItem.address : null;
-        connectCarPlay(mac);
     }
 
     void openCarPlayUi() {
@@ -360,33 +411,121 @@ final class ProjectionController {
         }
     }
 
-    void connectCarPlay(String btAddress) {
-        disconnectAutoDo();
-        if (btAddress != null && !btAddress.trim().isEmpty()) {
-            if (transactDcmString(TX_DCM_CONNECT_BY_ID, btAddress.trim())) {
-                SystemActions.toast(context, "Подключение CarPlay…");
-                handler.postDelayed(this::refreshStates, 1500L);
-                return;
-            }
-        }
-        if (carPlaySessionActive) {
-            openCarPlayUi();
+    private void selectDevice(String id, String label) {
+        if (cp.connecting() || cp.switchTo != null || id.isEmpty()) return;
+        if (!cp.active()) {
+            connectCarPlay(id);
             return;
         }
-        if (!launchPackage(CARPLAY_PKG)) {
-            SystemActions.toast(context, "Штатный CarPlay не найден");
+        String previous = cp.id;
+        confirm("Отключить текущий CarPlay и подключить " + label + "?", "Переключить", "Отмена", () -> {
+            if (!previous.equals(cp.id) || !cp.active()) return;
+            if (disconnectCarPlay()) {
+                cp.switchTo = id;
+                // Expire the request only. Never connect on a timer or a later unrelated disconnect.
+                handler.postDelayed(cancelSwitch, 15000L);
+            }
+        });
+    }
+
+    private void connectCarPlay(String id) {
+        disconnectAutoDo();
+        if (!transactDcmString(TX_DCM_CONNECT_BY_ID, id)) {
+            SystemActions.toast(context, "Не удалось запустить подключение CarPlay");
         }
     }
 
-    void disconnectCarPlay(String btAddress) {
-        if (btAddress != null && !btAddress.trim().isEmpty()) {
-            if (transactDcmString(TX_DCM_DISCONNECT_BY_ID, btAddress.trim())) {
-                SystemActions.toast(context, "Отключение CarPlay…");
-                handler.postDelayed(this::refreshStates, 1200L);
+    boolean disconnectCarPlay() {
+        if (!cp.id.isEmpty() && transactDcmString(TX_DCM_DISCONNECT_BY_ID, cp.id)) return true;
+        SystemActions.toast(context, "Не удалось отключить CarPlay");
+        return false;
+    }
+
+    private void expireSwitch() {
+        if (cp.switchTo == null) return;
+        cp.switchTo = null;
+        SystemActions.toast(context, "CarPlay не переключён");
+    }
+
+    private void finishSwitch() {
+        String next = cp.takeSwitch();
+        if (next == null) return;
+        handler.removeCallbacks(cancelSwitch);
+        connectCarPlay(next);
+    }
+
+    private void clearSwitch() {
+        handler.removeCallbacks(cancelSwitch);
+        cp.switchTo = null;
+    }
+
+    private void confirm(String message, String yes, String no, Runnable action) {
+        if (choice != null) choice.dismiss();
+        for (int type : new int[]{NavBarController.TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}) {
+            try {
+                choice = new AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle("Apple CarPlay").setMessage(message)
+                        .setPositiveButton(yes, (dialog, which) -> action.run())
+                        .setNegativeButton(no, null).create();
+                choice.getWindow().setType(type);
+                choice.show();
                 return;
+            } catch (RuntimeException e) {
+                Log.w(SystemActions.TAG, "Cannot show CarPlay dialog on window " + type, e);
             }
         }
-        SystemActions.toast(context, "Не удалось отключить CarPlay");
+        SystemActions.toast(context, "Выберите устройство в панели Bluetooth");
+    }
+
+    private void clearUsb() {
+        if (usbId.equals(cp.switchTo)) clearSwitch();
+        usbId = "";
+        usbName = "";
+        usbDeviceId = -1;
+        if (choice != null) choice.dismiss();
+        choice = null;
+    }
+
+    private void usbAttached(UsbDevice device) {
+        if (device.getDeviceId() == usbDeviceId) return;
+        String serial;
+        try {
+            serial = device.getSerialNumber();
+        } catch (SecurityException e) {
+            serial = null;
+        }
+        if (serial == null || serial.trim().isEmpty()) {
+            SystemActions.toast(context, "CarPlay не может определить iPhone по USB");
+            return;
+        }
+        clearUsb();
+        usbDeviceId = device.getDeviceId();
+        usbId = serial.trim().replace("-", "");
+        usbName = device.getProductName() == null ? "iPhone" : device.getProductName();
+        notifyStateChanged();
+        if (cp.active()) {
+            if (!usbActive()) selectDevice(usbId, usbName + " по USB");
+        } else if (!cp.connecting()) {
+            confirm("Подключить " + usbName + " по USB или только заряжать?", "Подключить",
+                    "Только зарядка", this::selectUsb);
+        }
+    }
+
+    private void carPlayError(int code) {
+        clearSwitch();
+        cp.fail();
+        notifyStateChanged();
+        String reason = switch (code) {
+            case 1 -> "Не удалось открыть соединение с iPhone";
+            case 2 -> "iPhone не прошёл проверку подлинности";
+            case 3 -> "Не удалось подключиться по Bluetooth";
+            case 5 -> "Истекло время подключения";
+            case 6, 7 -> "Служба подключения остановлена";
+            case 8 -> "Включите CarPlay в настройках iPhone";
+            case 9 -> "Обновите iOS на iPhone";
+            default -> "Не удалось подключиться";
+        };
+        SystemActions.toast(context, "CarPlay • " + reason);
     }
 
     // ---- OpenHeadUnit (Android Auto) actions ----
@@ -502,7 +641,7 @@ final class ProjectionController {
         }
     }
 
-    private boolean queryCarPlayActive() {
+    private int queryCarPlayInt(int transaction) {
         IBinder remote = carPlayBinder;
         if (remote != null) {
             Parcel data = null;
@@ -511,9 +650,9 @@ final class ProjectionController {
                 data = Parcel.obtain();
                 reply = Parcel.obtain();
                 data.writeInterfaceToken(CARPLAY_DESCRIPTOR);
-                if (remote.transact(TX_CP_GET_SESSION_STATUS, data, reply, 0)) {
+                if (remote.transact(transaction, data, reply, 0)) {
                     reply.readException();
-                    return reply.readInt() == CP_SESSION_ACTIVE;
+                    return reply.readInt();
                 }
             } catch (Throwable ignored) {
             } finally {
@@ -521,29 +660,140 @@ final class ProjectionController {
                 if (data != null) data.recycle();
             }
         }
-        return readSystemPropertyInt("persist.carplay.status", 0) == 1;
+        return transaction == TX_CP_GET_SESSION_STATUS ? readSystemPropertyInt("persist.carplay.status", 0) : 0;
     }
 
-    private String queryCarPlayDeviceName() {
-        IBinder remote = carPlayBinder;
-        if (remote == null) return "";
-        Parcel data = null;
-        Parcel reply = null;
+    // getDeviceName on G636 CarPlayService is a stub. DCM sends the name and
+    // addresses after three optional parcelables in both OneOS SDK versions.
+    private static String[] readDeviceLabels(Parcel data) {
         try {
-            data = Parcel.obtain();
-            reply = Parcel.obtain();
-            data.writeInterfaceToken(CARPLAY_DESCRIPTOR);
-            if (remote.transact(TX_CP_GET_DEVICE_NAME, data, reply, 0)) {
-                reply.readException();
-                String name = reply.readString();
-                return name != null ? name.trim() : "";
+            String wifi = data.readString();
+            if (wifi != null) {
+                if (!wifi.equals("com.autolink.dcm.data.WifiApDevice")) return null;
+                for (int i = 0; i < 6; i++) data.readString();
+                for (int i = 0; i < 3; i++) data.readInt();
             }
-        } catch (Throwable ignored) {
-        } finally {
-            if (reply != null) reply.recycle();
-            if (data != null) data.recycle();
+            String bt = data.readString();
+            if (bt != null) {
+                if (!bt.equals("com.autolink.dcm.data.BtConDevice")) return null;
+                data.readString();
+                data.readInt();
+                String device = data.readString();
+                if (device != null) {
+                    if (!device.equals(BluetoothDevice.class.getName())) return null;
+                    BluetoothDevice.CREATOR.createFromParcel(data);
+                }
+            }
+            String usb = data.readString();
+            if (usb != null) {
+                if (!usb.equals("com.autolink.dcm.data.UsbConDevice")) return null;
+                data.readInt();
+                data.readString();
+                data.readString();
+                data.readInt();
+                String device = data.readString();
+                if (device != null) {
+                    if (!device.equals(UsbDevice.class.getName())) return null;
+                    UsbDevice.CREATOR.createFromParcel(data);
+                }
+            }
+            String serial = data.readString();
+            String address = data.readString();
+            data.readString(); // Wi-Fi MAC
+            data.readInt(); // isFirst
+            String name = data.readString();
+            return new String[]{serial, address, name};
+        } catch (RuntimeException e) {
+            return null;
         }
-        return "";
+    }
+
+    private final Binder dcmCallback = new Binder() {
+        @Override
+        protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
+            if (code == INTERFACE_TRANSACTION) {
+                if (reply != null) reply.writeString(DCM_CB_DESCRIPTOR);
+                return true;
+            }
+            try {
+                data.enforceInterface(DCM_CB_DESCRIPTOR);
+                if (code == CB_CONNECT || code == CB_DEVICE_STATE || code == CB_CANCEL_WIRELESS) {
+                    readDcmDevice(data, code);
+                } else if ((code == CB_USB_CP || code == CB_USB_GONE || code == CB_USB_DISABLED)
+                        && data.readInt() != 0) {
+                    UsbDevice device = UsbDevice.CREATOR.createFromParcel(data);
+                    handler.post(() -> {
+                        if (!started || dcmBinder == null) return;
+                        if (code == CB_USB_CP) usbAttached(device);
+                        else if (code == CB_USB_DISABLED) carPlayError(8);
+                        else if (device.getDeviceId() == usbDeviceId) {
+                            if (cp.usbConnecting()) cp.fail();
+                            clearUsb();
+                            notifyStateChanged();
+                        }
+                    });
+                }
+            } catch (RuntimeException e) {
+                Log.w(SystemActions.TAG, "Invalid DCM event " + code, e);
+            }
+            return true;
+        }
+    };
+
+    private void dcmRequest(int transaction) {
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DCM_DESCRIPTOR);
+            if (transaction != TX_DCM_LIVING) data.writeStrongBinder(dcmCallback);
+            if (!dcmBinder.transact(transaction, data, reply, 0)) return;
+            reply.readException();
+            if (transaction == TX_DCM_LIVING) readDcmDevice(reply, CB_DEVICE_STATE);
+        } catch (RuntimeException | android.os.RemoteException e) {
+            Log.w(SystemActions.TAG, "DCM request failed " + transaction, e);
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
+    }
+
+    // The DcmDevice prefix is sufficient for state changes even if the SDK layout differs.
+    private void readDcmDevice(Parcel data, int event) {
+        if (data.readInt() == 0) return;
+        String id = data.readString();
+        data.readInt(); // connectionType
+        int reported = data.readInt();
+        int state = event == CB_CONNECT ? CarPlayState.DCM_CONNECTING : reported;
+        if (id == null || id.isEmpty() || !"com.autolink.dcm.data.DeviceCapability".equals(data.readString())) return;
+        int capability = data.readInt();
+        if (capability != 1 && capability != 2) return;
+        int type = capability == 2 ? CarPlayState.USB : CarPlayState.WIRELESS;
+        String[] labels = readDeviceLabels(data);
+        handler.post(() -> {
+            if (!started || dcmBinder == null) return;
+            if (event == CB_CANCEL_WIRELESS) {
+                if (id.equals(cp.id)) {
+                    clearSwitch();
+                    cp.fail();
+                    notifyStateChanged();
+                }
+                return;
+            }
+            if (event == CB_CONNECT && cp.active()) return;
+            if (!cp.device(id, state, type)) return;
+            if (labels != null && id.equals(cp.id)) {
+                String address = type == CarPlayState.USB ? labels[0] : labels[1];
+                if (address != null && !address.isEmpty()) cp.address = address;
+                if (labels[2] != null && !labels[2].trim().isEmpty()) cp.name = labels[2].trim();
+            }
+            handler.removeCallbacks(checkStart);
+            if (state == CarPlayState.DCM_CONNECTING) {
+                if (choice != null) choice.dismiss();
+                if (cp.waitingForSession()) handler.postDelayed(checkStart, 30000L);
+            }
+            if (state == CarPlayState.DCM_DISCONNECTED) finishSwitch();
+            notifyStateChanged();
+        });
     }
 
     private boolean transactDcmString(int txCode, String value) {

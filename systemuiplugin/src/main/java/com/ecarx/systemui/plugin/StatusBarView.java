@@ -544,7 +544,10 @@ final class StatusBarView extends FrameLayout {
         carPlayIcon = BarIcons.of(BarIcons.Kind.CARPLAY, Color.WHITE);
         carPlayIcon.setSignalState(true, 1, false, 0);
         carPlayView = addStatusIcon(carPlayIcon, dp(48), dp(8),
-                v -> projectionController.openCarPlayUi(),
+                v -> {
+                    if (projectionController.isCarPlayActive()) projectionController.openCarPlayUi();
+                    else popupController.toggle(StatusPopupController.Tab.BLUETOOTH);
+                },
                 v -> {
                     popupController.toggle(StatusPopupController.Tab.BLUETOOTH);
                     return true;
@@ -952,6 +955,7 @@ final class StatusBarView extends FrameLayout {
         showCall(null);
         mediaTracker.stop();
         mediaCover.update(null);
+        carPlayIcon.setConnecting(false);
         projectionController.stop();
         stopLocationTracking();
         unregisterReceivers();
@@ -1204,8 +1208,11 @@ final class StatusBarView extends FrameLayout {
     }
 
     private void refreshProjectionIcons() {
-        boolean showCp = config.topCarPlay && projectionController.isCarPlayActive();
-        carPlayIcon.setSignalState(true, 1, false, 0);
+        boolean connecting = projectionController.isCarPlayConnecting();
+        boolean showCp = config.topCarPlay && (connecting || projectionController.isCarPlayActive());
+        carPlayIcon.setConnecting(showCp && connecting);
+        carPlayIcon.setSignalState(!connecting, 1, false, 0);
+        carPlayView.setContentDescription(connecting ? "Подключение CarPlay" : "CarPlay");
         carPlayView.setVisibility(showCp ? View.VISIBLE : View.GONE);
 
         boolean showAa = config.topAndroidAuto && projectionController.isAndroidAutoActive();
