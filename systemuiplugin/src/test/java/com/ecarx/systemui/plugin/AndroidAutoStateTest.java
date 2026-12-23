@@ -67,6 +67,39 @@ public class AndroidAutoStateTest {
         assertEquals("Подключить", state.subtitle());
     }
 
+    @Test public void timeoutAllowsRetryEvenIfServiceStillReportsConnecting() {
+        state.markConnecting();
+        assertTrue(state.expire());
+        assertTrue(state.failed());
+        assertFalse(state.updateFromQuery(false, true, "Connecting"));
+        assertFalse(state.updateFromEvent("connecting", "wifi", ""));
+        assertFalse(state.connecting());
+        assertTrue(state.markConnecting());
+        assertTrue(state.updateFromQuery(true, true, "TransportStarted"));
+        assertTrue(state.active());
+    }
+
+    @Test public void lostSessionExpiresAndCanRecover() {
+        state.updateFromEvent("projecting", "wifi", "");
+        assertTrue(state.expire());
+        assertFalse(state.active());
+        assertFalse(state.expire());
+        assertTrue(state.updateFromQuery(true, true, "TransportStarted"));
+        assertTrue(state.active());
+        assertTrue(state.updateFromQuery(false, false, "Disconnected"));
+        assertFalse(state.active());
+    }
+
+    @Test public void obfuscatedQueryDoesNotCancelPendingAttempt() {
+        state.markConnecting();
+        assertFalse(state.updateFromQuery(false, false, "c"));
+        assertTrue(state.connecting());
+        assertTrue(state.updateFromQuery(true, true, "a"));
+        assertTrue(state.active());
+        assertTrue(state.updateFromQuery(false, false, "c"));
+        assertFalse(state.active());
+    }
+
     @Test public void unknownEventIsIgnored() {
         state.updateFromEvent("connecting", "", "");
         assertFalse(state.updateFromEvent("something-else", "", ""));

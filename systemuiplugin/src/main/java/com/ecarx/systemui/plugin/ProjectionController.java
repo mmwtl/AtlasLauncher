@@ -120,7 +120,16 @@ final class ProjectionController {
     };
 
     private final AndroidAutoState aa = new AndroidAutoState();
-    private boolean aaSessionEvents;
+    private int aaRevision;
+    private boolean aaWaiting;
+    private final Runnable expireAndroidAuto = () -> {
+        aaWaiting = false;
+        if (aa.expire()) {
+            aaRevision++;
+            notifyStateChanged();
+        }
+    };
+    private final Runnable verifyAndroidAuto = () -> queryAndroidAutoState(false);
     private boolean aaQuerySupported;
     private boolean aaReceiverRegistered;
     private boolean legacyAndroidAutoActive;
@@ -132,7 +141,17 @@ final class ProjectionController {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (intent == null || !OHU_SESSION_STATE_ACTION.equals(intent.getAction())) return;
-            if (!isOpenHeadUnitUid(sendingUid(this))) return;
+            int uid = sendingUid(this);
+            if (uid < 0) {
+                // Android 11 may hide the sender. Only trust the explicit receiver's reply.
+                if (started) {
+                    handler.removeCallbacks(verifyAndroidAuto);
+                    long delay = Math.max(0L, lastAaQueryAt + OHU_QUERY_INTERVAL_MS - SystemClock.elapsedRealtime());
+                    handler.postDelayed(verifyAndroidAuto, delay);
+                }
+                return;
+            }
+            if (!isOpenHeadUnitUid(uid)) return;
             String state = intent.getStringExtra(OHU_EXTRA_STATE);
             String transport = intent.getStringExtra(OHU_EXTRA_TRANSPORT);
             String reason = intent.getStringExtra(OHU_EXTRA_REASON);
@@ -275,8 +294,8 @@ final class ProjectionController {
     void refreshStates() {
         updateSession(queryCarPlayInt(TX_CP_GET_SESSION_STATUS));
         boolean aaChanged = false;
-        if (aaSessionEvents || aaQuerySupported) {
-            if (!aaSessionEvents && started) queryAndroidAutoState(false);
+        if (aaQuerySupported) {
+            if (started) queryAndroidAutoState(false);
         } else {
             boolean legacyActive = queryAndroidAutoActiveLegacy();
             if (legacyActive != legacyAndroidAutoActive) {
@@ -333,18 +352,17 @@ final class ProjectionController {
     }
 
     boolean isAndroidAutoActive() {
-        if (aaSessionEvents || aaQuerySupported) return aa.active();
+        if (aaQuerySupported) return aa.active();
         return legacyAndroidAutoActive;
     }
 
     boolean isAndroidAutoConnecting() {
-        if (aaSessionEvents || aaQuerySupported) return aa.connecting();
-        return false;
+        return aaQuerySupported && aa.connecting();
     }
 
     String androidAutoSubtitle() {
         if (!isOpenHeadUnitInstalled()) return "Не установлен";
-        if (aaSessionEvents || aaQuerySupported) return aa.subtitle();
+        if (aaQuerySupported) return aa.subtitle();
         return legacyAndroidAutoActive ? "Подключено • открыть" : "Подключить";
     }
 
@@ -608,7 +626,10 @@ final class ProjectionController {
         boolean startedWireless = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_START_WIRELESS, null);
         boolean connected = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_CONNECT, deviceItem);
         if (startedWireless || connected) {
-            if ((aaSessionEvents || aaQuerySupported) && aa.markConnecting()) notifyStateChanged();
+            if (aaQuerySupported) {
+                aaRevision++;
+                updateAndroidAuto(aa.markConnecting());
+            }
             SystemActions.toast(context, "Подключение Android Auto…");
             scheduleAndroidAutoSync(1800L);
             return true;
@@ -633,7 +654,8 @@ final class ProjectionController {
 
     private void resetAndroidAutoState() {
         aa.reset();
-        aaSessionEvents = false;
+        aaWaiting = false;
+        aaRevision++;
         aaQuerySupported = false;
         legacyAndroidAutoActive = false;
         lastAaQueryAt = 0L;
@@ -643,11 +665,8 @@ final class ProjectionController {
         if (aaReceiverRegistered || context == null) return;
         try {
             IntentFilter filter = new IntentFilter(OHU_SESSION_STATE_ACTION);
-            if (Build.VERSION.SDK_INT >= 33) {
-                context.registerReceiver(sessionStateReceiver, filter, Context.RECEIVER_EXPORTED);
-            } else {
-                context.registerReceiver(sessionStateReceiver, filter);
-            }
+            context.registerReceiver(sessionStateReceiver, filter,
+                    Build.VERSION.SDK_INT >= 33 ? Context.RECEIVER_EXPORTED : 0);
             aaReceiverRegistered = true;
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "OpenHeadUnit session receiver unavailable", t);
@@ -674,7 +693,7 @@ final class ProjectionController {
     }
 
     private boolean isOpenHeadUnitUid(int uid) {
-        if (uid < 0) return true;
+        if (uid < 0) return false;
         try {
             String[] packages = context.getPackageManager().getPackagesForUid(uid);
             if (packages == null) return false;
@@ -689,41 +708,52 @@ final class ProjectionController {
     }
 
     private void applyAndroidAutoEvent(String state, String transport, String reason) {
+        if (!AndroidAutoState.knownEvent(state)) return;
+        aaRevision++;
         boolean changed = aa.updateFromEvent(state, transport, reason);
-        boolean supportChanged = !aaSessionEvents || !aaQuerySupported;
-        aaSessionEvents = true;
-        aaQuerySupported = true;
-        if (!changed && !supportChanged) return;
+        updateAndroidAuto(changed);
         if (changed && aa.failed()) {
             SystemActions.toast(context, "Android Auto • " + aa.reasonText());
         }
-        notifyStateChanged();
+    }
+
+    private void updateAndroidAuto(boolean changed) {
+        boolean first = !aaQuerySupported;
+        aaQuerySupported = true;
+        // Repeated Connecting replies must never extend the original attempt.
+        if (!aa.connecting() || !aaWaiting) {
+            aaWaiting = aa.connecting();
+            handler.removeCallbacks(expireAndroidAuto);
+            if (aa.connecting()) handler.postDelayed(expireAndroidAuto, 30_000L);
+            else if (aa.active()) handler.postDelayed(expireAndroidAuto, 40_000L);
+        }
+        if (changed || first) notifyStateChanged();
     }
 
     private void applyAndroidAutoQuery(String data) {
         try {
             JSONObject json = new JSONObject(data);
+            if (!json.optBoolean("ok", true) || !(json.opt("connected") instanceof Boolean)) return;
             boolean changed = aa.updateFromQuery(
                     json.optBoolean("connected", false),
                     json.optBoolean("wireless", false),
                     json.optString("state", ""));
-            boolean supportChanged = !aaQuerySupported;
-            aaQuerySupported = true;
-            if (changed || supportChanged) notifyStateChanged();
+            updateAndroidAuto(changed);
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "OpenHeadUnit state query returned invalid data", t);
         }
     }
 
     private void queryAndroidAutoState(boolean force) {
+        long now = SystemClock.elapsedRealtime();
+        if (!started || (!force && now - lastAaQueryAt < OHU_QUERY_INTERVAL_MS)) return;
         String pkg = findOpenHeadUnitPackage();
         if (pkg == null) return;
         PackageManager pm = context.getPackageManager();
         if (pm == null) return;
         String receiverClass = findMatchingReceiver(pm, pkg, OHU_ACTION_QUERY_STATE);
         if (receiverClass == null) return;
-        long now = SystemClock.elapsedRealtime();
-        if (!force && now - lastAaQueryAt < OHU_QUERY_INTERVAL_MS) return;
+        int revision = ++aaRevision;
         lastAaQueryAt = now;
         try {
             Intent query = new Intent(OHU_ACTION_QUERY_STATE);
@@ -732,7 +762,7 @@ final class ProjectionController {
             context.sendOrderedBroadcast(query, null, new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
-                    if (!started) return;
+                    if (!started || revision != aaRevision || getResultCode() != 0) return;
                     String data = getResultData();
                     if (data != null && !data.isEmpty()) applyAndroidAutoQuery(data);
                 }

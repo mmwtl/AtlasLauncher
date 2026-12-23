@@ -39,6 +39,15 @@ final class AndroidAutoState {
         reason = "";
     }
 
+    boolean expire() {
+        if (connecting()) return apply(FAILED, "", "timeout");
+        return active() && apply(DISCONNECTED, "", "");
+    }
+
+    static boolean knownEvent(String state) {
+        return mapEvent(state) >= 0;
+    }
+
     /** Applies one SessionStateIntent broadcast. Returns whether the visible state changed. */
     boolean updateFromEvent(String newState, String newTransport, String newReason) {
         int mapped = mapEvent(newState);
@@ -57,6 +66,8 @@ final class AndroidAutoState {
         else if ("Error".equals(stateName)) mapped = FAILED;
         else if (connected || "Connected".equals(stateName) || "StartingTransport".equals(stateName)
                 || "HandshakeComplete".equals(stateName)) mapped = CONNECTED;
+        // Release builds may report obfuscated class names while the phone wakes up.
+        else if ((connecting() || failed()) && !"Disconnected".equals(stateName)) return false;
         else mapped = DISCONNECTED;
         String queryTransport = mapped == DISCONNECTED ? ""
                 : wireless ? TRANSPORT_WIFI : connected ? TRANSPORT_USB : "";
@@ -73,6 +84,7 @@ final class AndroidAutoState {
     }
 
     private boolean apply(int newState, String newTransport, String newReason) {
+        if (newState == CONNECTING && "timeout".equals(reason)) return false;
         String normalizedTransport = normaliseTransport(newTransport);
         String normalizedReason = newReason == null ? "" : newReason.trim();
         if (newState == DISCONNECTED) {
@@ -121,6 +133,7 @@ final class AndroidAutoState {
     }
 
     String reasonText() {
+        if ("timeout".equals(reason)) return "Время вышло. Повторить";
         if ("handshake_failed".equals(reason)) return "Не удалось выполнить подключение";
         if ("peer_silent".equals(reason)) return "Телефон не отвечает";
         if ("connect_failed".equals(reason)) return "Не удалось подключиться";
