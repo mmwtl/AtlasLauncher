@@ -632,6 +632,7 @@ final class StatusBarView extends FrameLayout {
 
     void applyConfig(BarConfig newConfig) {
         this.config = newConfig != null ? newConfig : BarConfig.DEFAULT;
+        projectionController.setCarPlayUsbAuto(config.carPlayUsbAuto);
         if (this.config.onHomeHint) {
             launcherHomeVisible = true;
         }

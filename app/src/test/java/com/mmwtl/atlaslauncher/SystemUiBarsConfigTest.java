@@ -19,6 +19,16 @@ public class SystemUiBarsConfigTest {
             (proxy, method, args) -> values.getOrDefault(args[0], args[1]));
 
     @Test
+    public void carPlayUsbAutoIsOptInAndIndependentOfIcon() {
+        String key = SystemUiBarsConfig.CARPLAY_USB_AUTO;
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(key));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, key));
+        values.put(key, true);
+        values.put(SystemUiBarsConfig.TOP_CARPLAY, false);
+        assertTrue(SystemUiBarsConfig.isEnabled(prefs, key));
+    }
+
+    @Test
     public void mediaPillDefaultsToOneLineAndScalesIndependently() {
         assertFalse(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_COVER));
         assertFalse(SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_TWO_LINES));

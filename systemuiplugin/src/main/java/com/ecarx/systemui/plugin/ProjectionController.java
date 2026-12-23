@@ -104,6 +104,7 @@ final class ProjectionController {
     private String usbId = "";
     private String usbName = "";
     private int usbDeviceId = -1;
+    private boolean carPlayUsbAuto;
     private final Runnable cancelSwitch = this::expireSwitch;
     private final Runnable checkStart = () -> {
         // DCM can accept a request without CarPlayService ever starting a session.
@@ -486,6 +487,10 @@ final class ProjectionController {
         choice = null;
     }
 
+    void setCarPlayUsbAuto(boolean enabled) {
+        carPlayUsbAuto = enabled;
+    }
+
     private void usbAttached(UsbDevice device) {
         if (device.getDeviceId() == usbDeviceId) return;
         String serial;
@@ -505,6 +510,8 @@ final class ProjectionController {
         notifyStateChanged();
         if (cp.active()) {
             if (!usbActive()) selectDevice(usbId, usbName + " по USB");
+        } else if (carPlayUsbAuto) {
+            selectUsb();
         } else if (!cp.connecting()) {
             confirm("Подключить " + usbName + " по USB или только заряжать?", "Подключить",
                     "Только зарядка", this::selectUsb);

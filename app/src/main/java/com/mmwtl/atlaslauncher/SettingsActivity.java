@@ -2403,6 +2403,8 @@ public final class SettingsActivity extends ScaledActivity {
         alignment.setVisibility(twoLines.isChecked() ? View.VISIBLE : View.GONE);
         media.addView(alignment);
         media.addView(hint("Если текст не помещается по высоте, размер уменьшится автоматически."));
+        toggle(topCard, "Автоподключение CarPlay по USB", SystemUiBarsConfig.CARPLAY_USB_AUTO, false, notify);
+        topCard.addView(hint("Подключать iPhone без выбора между CarPlay и зарядкой. Смена активного устройства требует подтверждения."));
         addZoneWidths(topCard, BarOrder.TOP_WIDTHS, notify);
         topCard.addView(hint("Тяните плитку за значок или название. Нажатие открывает выбор зоны. «+» добавляет разделитель."));
         LinearLayout topList = column();

@@ -41,6 +41,7 @@ final class BarConfig {
     static final String MEDIA_TEXT_PCT = "sysui_bar_media_text_pct";
     static final String TOP_MEDIA = "sysui_bar_top_media";
     static final String TOP_CARPLAY = "sysui_bar_top_carplay";
+    static final String CARPLAY_USB_AUTO = "sysui_bar_carplay_usb_auto";
     static final String TOP_ANDROID_AUTO = "sysui_bar_top_android_auto";
     static final String TOP_VOLUME = "sysui_bar_top_volume";
     static final String TOP_WPC = "sysui_bar_top_wpc";
@@ -133,7 +134,7 @@ final class BarConfig {
     static final int DEFAULT_SCALE_PCT = 100;
 
     static final BarConfig DEFAULT = new BarConfig(
-            true, true, false, false, false, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true,
+            true, true, false, false, false, true, false, true, true, true, false, true, true, true, true, true, true, true, true, true, true,
             true, true, true, true, true, true, true, false, true, false,
             false, false, false, false, false, false,
             "", "", "", "", "", "", "",
@@ -161,6 +162,7 @@ final class BarConfig {
     final boolean mediaMarquee;
     final int mediaTextPct;
     final boolean topCarPlay;
+    final boolean carPlayUsbAuto;
     final boolean topAndroidAuto;
     final boolean topVolume;
     final boolean topWpc;
@@ -225,7 +227,7 @@ final class BarConfig {
     BarConfig(boolean topClock, boolean topDate, boolean topHideClockOnHome,
               boolean topHideAppOnHome, boolean topHideMediaOnHome, boolean topKeepSpace, boolean onHomeHint,
               boolean topAppChip, boolean topMedia,
-              boolean topCarPlay, boolean topAndroidAuto, boolean topVolume,
+              boolean topCarPlay, boolean carPlayUsbAuto, boolean topAndroidAuto, boolean topVolume,
               boolean topWpc, boolean topUsb, boolean topGps, boolean topHotspot,
               boolean topWifi, boolean topBluetooth, boolean topNetwork, boolean topSettings,
               boolean bottomBack, boolean bottomHome, boolean bottomRecents, boolean bottomAllApps,
@@ -265,6 +267,7 @@ final class BarConfig {
         this.mediaMarquee = mediaMarquee;
         this.mediaTextPct = clamp(mediaTextPct, 75, 150);
         this.topCarPlay = topCarPlay;
+        this.carPlayUsbAuto = carPlayUsbAuto;
         this.topAndroidAuto = topAndroidAuto;
         this.topVolume = topVolume;
         this.topWpc = topWpc;
@@ -354,6 +357,7 @@ final class BarConfig {
                 b.getBoolean(TOP_APP_CHIP, true),
                 b.getBoolean(TOP_MEDIA, true),
                 b.getBoolean(TOP_CARPLAY, true),
+                b.getBoolean(CARPLAY_USB_AUTO, false),
                 b.getBoolean(TOP_ANDROID_AUTO, true),
                 b.getBoolean(TOP_VOLUME, true),
                 b.getBoolean(TOP_WPC, true),
@@ -438,6 +442,7 @@ final class BarConfig {
                         colBool(c, TOP_APP_CHIP, true),
                         colBool(c, TOP_MEDIA, true),
                         colBool(c, TOP_CARPLAY, true),
+                        colBool(c, CARPLAY_USB_AUTO, false),
                         colBool(c, TOP_ANDROID_AUTO, true),
                         colBool(c, TOP_VOLUME, true),
                         colBool(c, TOP_WPC, true),
