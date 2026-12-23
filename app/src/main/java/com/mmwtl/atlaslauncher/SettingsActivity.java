@@ -2386,10 +2386,12 @@ public final class SettingsActivity extends ScaledActivity {
                 SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.MEDIA_TEXT_PCT) + "%  ·  "
                         + (SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_TWO_LINES)
                         ? "2 строки" : "1 строка")
-                        + (SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_COVER) ? "  ·  обложка" : ""));
+                        + (SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_COVER) ? "  ·  обложка" : "")
+                        + (SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.MEDIA_MARQUEE) ? "  ·  бегущая" : ""));
         addBarSlider(media, "Размер текста", SystemUiBarsConfig.MEDIA_TEXT_PCT,
                 SystemUiBarsConfig.MIN_SCALE_PCT, SystemUiBarsConfig.MAX_SCALE_PCT, notify);
         toggle(media, "Обложка вместо ноты", SystemUiBarsConfig.MEDIA_COVER, false, notify);
+        toggle(media, "Бегущая строка", SystemUiBarsConfig.MEDIA_MARQUEE, false, notify);
         LinearLayout alignment = column();
         Switch twoLines = toggle(media, "Две строки — трек и исполнитель",
                 SystemUiBarsConfig.MEDIA_TWO_LINES, false, () -> {
@@ -2416,6 +2418,8 @@ public final class SettingsActivity extends ScaledActivity {
         LinearLayout bottomCard = barSection(content, "Нижний бар", () -> barSummary(false));
         addBarAppearance(expandable(bottomCard, "Оформление", () -> "Цвет, прозрачность, масштаб"), false, notify);
         addBottomCollapse(expandable(bottomCard, "Сворачивание", this::bottomCollapseSummary), notify);
+        toggle(bottomCard, "Компактная громкость (попап)", SystemUiBarsConfig.BOTTOM_VOLUME_COMPACT, false, notify);
+        bottomCard.addView(hint("Ярлык с уровнем вместо кнопок «−» и «+»; нажатие открывает вертикальную регулировку."));
         addZoneWidths(bottomCard, BarOrder.BOTTOM_WIDTHS, notify);
         bottomCard.addView(hint("Тяните плитку за значок или название. Нажатие открывает выбор зоны. «+» добавляет разделитель."));
         LinearLayout bottomList = column();

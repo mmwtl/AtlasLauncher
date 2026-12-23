@@ -16,8 +16,12 @@ import java.util.concurrent.Executors;
  */
 final class HvacControl {
     static final int FUNC_TEMPERATURE = 268828928;
+    static final int FUNC_POWER = 268501248;
     static final int AREA_DRIVER = 1;
     static final int AREA_PASSENGER = 4;
+    static final int AREA_GLOBAL = Integer.MIN_VALUE;
+    static final int POWER_ON = 1;
+    static final int POWER_OFF = 0;
     static final float TEMP_MIN = 16.0f;
     static final float TEMP_MAX = 28.0f;
     static final float TEMP_STEP = 0.5f;
@@ -27,7 +31,7 @@ final class HvacControl {
     private static final String FUNCTION_INTERFACE = "com.ecarx.xui.adaptapi.car.base.ICarFunction";
 
     interface Listener {
-        void onTemperaturesChanged(float driverTemp, float passengerTemp);
+        void onHvacStateChanged(float driverTemp, float passengerTemp, Boolean powerOn);
     }
 
     private final Context appContext;
@@ -41,6 +45,7 @@ final class HvacControl {
     private volatile Listener listener;
     private volatile float driverTemp = Float.NaN;
     private volatile float passengerTemp = Float.NaN;
+    private volatile Boolean powerOn;
     private volatile boolean apiChecked;
     private volatile boolean apiAvailable;
     private volatile boolean demoFallback;
@@ -50,6 +55,8 @@ final class HvacControl {
     private Method getFunctionsMethod;
     private Method getFloatMethod;
     private Method setFloatMethod;
+    private Method getIntMethod;
+    private Method setIntMethod;
     private Object carInstance;
     private Object functionsInstance;
 
@@ -71,10 +78,15 @@ final class HvacControl {
         return passengerTemp;
     }
 
+    Boolean getPowerOn() {
+        return powerOn;
+    }
+
     void enableDemoFallback() {
         this.demoFallback = true;
         if (!isValidTemp(driverTemp)) driverTemp = 22.0f;
         if (!isValidTemp(passengerTemp)) passengerTemp = 21.5f;
+        if (powerOn == null) powerOn = Boolean.TRUE;
         notifyListener();
     }
 
@@ -84,12 +96,14 @@ final class HvacControl {
                 if (demoFallback) {
                     if (!isValidTemp(driverTemp)) driverTemp = 22.0f;
                     if (!isValidTemp(passengerTemp)) passengerTemp = 21.5f;
+                    if (powerOn == null) powerOn = Boolean.TRUE;
                     notifyListener();
                 }
                 return;
             }
             float d = readTempLocked(AREA_DRIVER);
             float p = readTempLocked(AREA_PASSENGER);
+            Boolean power = readPowerLocked();
             boolean changed = false;
             if (isValidTemp(d) && d != driverTemp) {
                 driverTemp = d;
@@ -99,9 +113,40 @@ final class HvacControl {
                 passengerTemp = p;
                 changed = true;
             }
+            if (power != null && !power.equals(powerOn)) {
+                powerOn = power;
+                changed = true;
+            }
             if (changed) {
                 notifyListener();
             }
+        });
+    }
+
+    void togglePower() {
+        Boolean current = powerOn;
+        Boolean optimistic = current != null ? !current : null;
+        if (optimistic != null) {
+            powerOn = optimistic;
+            notifyListener();
+        }
+        worker.execute(() -> {
+            if (!ensureConnected()) {
+                if (demoFallback && optimistic == null) {
+                    powerOn = Boolean.FALSE;
+                    notifyListener();
+                }
+                return;
+            }
+            Boolean next = optimistic;
+            if (next == null) {
+                Boolean live = readPowerLocked();
+                if (live == null) return;
+                next = !live;
+            }
+            writePowerLocked(next ? POWER_ON : POWER_OFF);
+            powerOn = next;
+            notifyListener();
         });
     }
 
@@ -147,6 +192,8 @@ final class HvacControl {
                 Class<?> fnClass = Class.forName(FUNCTION_INTERFACE);
                 getFloatMethod = fnClass.getMethod("getCustomizeFunctionValue", int.class, int.class);
                 setFloatMethod = fnClass.getMethod("setCustomizeFunctionValue", int.class, int.class, float.class);
+                getIntMethod = fnClass.getMethod("getFunctionValue", int.class, int.class);
+                setIntMethod = fnClass.getMethod("setFunctionValue", int.class, int.class, int.class);
                 apiAvailable = true;
             } catch (Throwable t) {
                 apiAvailable = false;
@@ -189,14 +236,37 @@ final class HvacControl {
         }
     }
 
+    private Boolean readPowerLocked() {
+        try {
+            Object val = getIntMethod.invoke(functionsInstance, FUNC_POWER, AREA_GLOBAL);
+            if (val instanceof Integer) {
+                int state = (Integer) val;
+                if (state == POWER_ON) return Boolean.TRUE;
+                if (state == POWER_OFF) return Boolean.FALSE;
+            }
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "ECarX read HVAC power failed: " + t.getMessage());
+        }
+        return null;
+    }
+
+    private void writePowerLocked(int value) {
+        try {
+            setIntMethod.invoke(functionsInstance, FUNC_POWER, AREA_GLOBAL, value);
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "ECarX write HVAC power failed (val=" + value + "): " + t.getMessage());
+        }
+    }
+
     private void notifyListener() {
         Listener l = listener;
         if (l == null) return;
         float d = driverTemp;
         float p = passengerTemp;
+        Boolean power = powerOn;
         main.post(() -> {
             try {
-                l.onTemperaturesChanged(d, p);
+                l.onHvacStateChanged(d, p, power);
             } catch (Throwable ignored) {
             }
         });
@@ -214,5 +284,10 @@ final class HvacControl {
     static String formatTemp(float temp) {
         if (!isValidTemp(temp)) return "--°";
         return String.format(Locale.ROOT, "%.1f°", temp);
+    }
+
+    static String formatTemp(float temp, Boolean powerOn) {
+        if (Boolean.FALSE.equals(powerOn)) return "OFF";
+        return formatTemp(temp);
     }
 }

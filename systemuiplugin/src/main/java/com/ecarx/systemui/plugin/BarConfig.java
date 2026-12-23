@@ -37,6 +37,7 @@ final class BarConfig {
     static final String MEDIA_COVER = "sysui_bar_media_cover";
     static final String MEDIA_TWO_LINES = "sysui_bar_media_two_lines";
     static final String MEDIA_CENTER = "sysui_bar_media_center";
+    static final String MEDIA_MARQUEE = "sysui_bar_media_marquee";
     static final String MEDIA_TEXT_PCT = "sysui_bar_media_text_pct";
     static final String TOP_MEDIA = "sysui_bar_top_media";
     static final String TOP_CARPLAY = "sysui_bar_top_carplay";
@@ -60,6 +61,7 @@ final class BarConfig {
     static final String BOTTOM_CLIMATE = "sysui_bar_bottom_climate";
     static final String BOTTOM_TEMP_RIGHT = "sysui_bar_bottom_temp_right";
     static final String BOTTOM_VOLUME = "sysui_bar_bottom_volume";
+    static final String BOTTOM_VOLUME_COMPACT = "sysui_bar_bottom_volume_compact";
     static final String BOTTOM_SHORTCUT_NAV = "sysui_bar_bottom_shortcut_nav";
     static final String BOTTOM_SHORTCUT_MUSIC = "sysui_bar_bottom_shortcut_music";
     static final String BOTTOM_SHORTCUT_CUSTOM = "sysui_bar_bottom_shortcut_custom";
@@ -132,14 +134,14 @@ final class BarConfig {
 
     static final BarConfig DEFAULT = new BarConfig(
             true, true, false, false, false, true, false, true, true, true, true, true, true, true, true, true, true, true, true, true,
-            true, true, true, true, true, true, true, false, true,
+            true, true, true, true, true, true, true, false, true, false,
             false, false, false, false, false, false,
             "", "", "", "", "", "", "",
             "nav", "music", "star", "phone", "camera",
             "", "", "", "",
             DEFAULT_TOP_HEIGHT_DP, DEFAULT_BOTTOM_HEIGHT_DP,
             DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true, false,
-            false, false, false, DEFAULT_SCALE_PCT,
+            false, false, false, false, DEFAULT_SCALE_PCT,
             0, 0, 60, 60, HANDLE_LINE, HIDE_SELECTED, "", 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0, BarAppearance.THEME_MODE_AUTO
     );
@@ -156,6 +158,7 @@ final class BarConfig {
     final boolean mediaCover;
     final boolean mediaTwoLines;
     final boolean mediaCenter;
+    final boolean mediaMarquee;
     final int mediaTextPct;
     final boolean topCarPlay;
     final boolean topAndroidAuto;
@@ -178,6 +181,7 @@ final class BarConfig {
     final boolean bottomClimate;
     final boolean bottomTempRight;
     final boolean bottomVolume;
+    final boolean bottomVolumeCompact;
     final boolean bottomShortcutNav;
     final boolean bottomShortcutMusic;
     final boolean bottomShortcutCustom;
@@ -226,7 +230,7 @@ final class BarConfig {
               boolean topWifi, boolean topBluetooth, boolean topNetwork, boolean topSettings,
               boolean bottomBack, boolean bottomHome, boolean bottomRecents, boolean bottomAllApps,
               boolean bottomCarSettings, boolean bottomTempLeft, boolean bottomClimate,
-              boolean bottomTempRight, boolean bottomVolume,
+              boolean bottomTempRight, boolean bottomVolume, boolean bottomVolumeCompact,
               boolean bottomShortcutNav, boolean bottomShortcutMusic, boolean bottomShortcutCustom,
               boolean bottomShortcutCustom2, boolean bottomShortcutCustom3,
               boolean bottomShortcutsMonochrome,
@@ -239,7 +243,7 @@ final class BarConfig {
               String topOrderRaw, String bottomOrderRaw, String topWidths, String bottomWidths,
               int topHeightDp, int bottomHeightDp,
               int topScalePct, int bottomScalePct, boolean autoInset, boolean bottomFixed,
-              boolean mediaCover, boolean mediaTwoLines, boolean mediaCenter, int mediaTextPct,
+              boolean mediaCover, boolean mediaTwoLines, boolean mediaCenter, boolean mediaMarquee, int mediaTextPct,
               int topTheme, int bottomTheme, int topTransparency, int bottomTransparency,
               int bottomHandleStyle, int bottomHideMode, String bottomHideAppsRaw,
               int surface, int text, int muted,
@@ -258,6 +262,7 @@ final class BarConfig {
         this.mediaCover = mediaCover;
         this.mediaTwoLines = mediaTwoLines;
         this.mediaCenter = mediaCenter;
+        this.mediaMarquee = mediaMarquee;
         this.mediaTextPct = clamp(mediaTextPct, 75, 150);
         this.topCarPlay = topCarPlay;
         this.topAndroidAuto = topAndroidAuto;
@@ -279,6 +284,7 @@ final class BarConfig {
         this.bottomClimate = bottomClimate;
         this.bottomTempRight = bottomTempRight;
         this.bottomVolume = bottomVolume;
+        this.bottomVolumeCompact = bottomVolumeCompact;
         this.bottomShortcutNav = bottomShortcutNav;
         this.bottomShortcutMusic = bottomShortcutMusic;
         this.bottomShortcutCustom = bottomShortcutCustom;
@@ -367,6 +373,7 @@ final class BarConfig {
                 b.getBoolean(BOTTOM_CLIMATE, true),
                 b.getBoolean(BOTTOM_TEMP_RIGHT, false),
                 b.getBoolean(BOTTOM_VOLUME, true),
+                b.getBoolean(BOTTOM_VOLUME_COMPACT, false),
                 b.getBoolean(BOTTOM_SHORTCUT_NAV, false),
                 b.getBoolean(BOTTOM_SHORTCUT_MUSIC, false),
                 b.getBoolean(BOTTOM_SHORTCUT_CUSTOM, false),
@@ -394,6 +401,7 @@ final class BarConfig {
                 b.getInt(BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT),
                 b.getBoolean(AUTO_INSET, true), b.getInt(BOTTOM_FIXED, 0) != 0,
                 b.getBoolean(MEDIA_COVER), b.getBoolean(MEDIA_TWO_LINES), b.getBoolean(MEDIA_CENTER),
+                b.getBoolean(MEDIA_MARQUEE),
                 b.getInt(MEDIA_TEXT_PCT, DEFAULT_SCALE_PCT),
                 b.getInt(TOP_THEME), b.getInt(BOTTOM_THEME),
                 b.getInt(TOP_TRANSPARENCY, 60), b.getInt(BOTTOM_TRANSPARENCY, 60),
@@ -449,6 +457,7 @@ final class BarConfig {
                         colBool(c, BOTTOM_CLIMATE, true),
                         colBool(c, BOTTOM_TEMP_RIGHT, false),
                         colBool(c, BOTTOM_VOLUME, true),
+                        colBool(c, BOTTOM_VOLUME_COMPACT, false),
                         colBool(c, BOTTOM_SHORTCUT_NAV, false),
                         colBool(c, BOTTOM_SHORTCUT_MUSIC, false),
                         colBool(c, BOTTOM_SHORTCUT_CUSTOM, false),
@@ -476,7 +485,7 @@ final class BarConfig {
                         colInt(c, BOTTOM_SCALE_PCT, DEFAULT_SCALE_PCT),
                         colBool(c, AUTO_INSET, true), colBool(c, BOTTOM_FIXED, false),
                         colBool(c, MEDIA_COVER, false), colBool(c, MEDIA_TWO_LINES, false),
-                        colBool(c, MEDIA_CENTER, false),
+                        colBool(c, MEDIA_CENTER, false), colBool(c, MEDIA_MARQUEE, false),
                         colInt(c, MEDIA_TEXT_PCT, DEFAULT_SCALE_PCT),
                         colInt(c, TOP_THEME, 0), colInt(c, BOTTOM_THEME, 0),
                         colInt(c, TOP_TRANSPARENCY, 60), colInt(c, BOTTOM_TRANSPARENCY, 60),

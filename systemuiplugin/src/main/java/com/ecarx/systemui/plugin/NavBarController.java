@@ -31,6 +31,7 @@ import android.util.Log;
 import android.util.TypedValue;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -68,6 +69,8 @@ final class NavBarController {
     private final Context safeContext;
     private final WindowManager windowManager;
     private final HvacControl hvacControl;
+    private final CarVolumeBridge carVolume;
+    private final DockVolumePopup volumePopup;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private View navWindowRoot;
@@ -135,6 +138,10 @@ final class NavBarController {
     private BarIcons.IconDrawable shortcutCustom3Fallback;
     private TextView tempLeftView;
     private TextView tempRightView;
+    private BarIcons.IconDrawable climateIcon;
+    private LinearLayout volGroupView;
+    private View volDownBtnView;
+    private View volUpBtnView;
     private TextView volLevelView;
     private ImageView muteIconView;
     private BarIcons.IconDrawable volSpeakerIcon;
@@ -145,7 +152,7 @@ final class NavBarController {
     private final Runnable tempRefreshTask = new Runnable() {
         @Override
         public void run() {
-            if (navWindowRoot != null && (config.bottomTempLeft || config.bottomTempRight)) {
+            if (navWindowRoot != null && hasHvacControls()) {
                 hvacControl.refreshAsync();
             }
             if (navWindowRoot != null) {
@@ -181,7 +188,14 @@ final class NavBarController {
                 ? (WindowManager) this.safeContext.getSystemService(Context.WINDOW_SERVICE)
                 : null;
         this.hvacControl = new HvacControl(this.safeContext);
-        this.hvacControl.setListener(this::updateTemperatureViews);
+        this.hvacControl.setListener(this::updateHvacViews);
+        this.carVolume = new CarVolumeBridge(this.safeContext, handler, (groupId, level, max, muted, showUi) -> {
+            if (groupId == SystemActions.CAR_GROUP_MEDIA) {
+                refreshVolumeDisplay();
+            }
+        });
+        this.volumePopup = new DockVolumePopup(this.safeContext, this.windowManager,
+                this.carVolume, this::refreshVolumeDisplay);
     }
 
     private static Context createDefaultDisplayContext(Context base) {
@@ -348,6 +362,7 @@ final class NavBarController {
     }
 
     private void detachNavBar() {
+        volumePopup.dismiss();
         removeRestoreHandle();
         hiddenBySwipe = revealedBySwipe = false;
         raisedDockHeight = 0;
@@ -394,6 +409,10 @@ final class NavBarController {
         shortcutCustom3Fallback = null;
         tempLeftView = null;
         tempRightView = null;
+        climateIcon = null;
+        volGroupView = null;
+        volDownBtnView = null;
+        volUpBtnView = null;
         volLevelView = null;
         muteIconView = null;
     }
@@ -506,8 +525,9 @@ final class NavBarController {
         }
         applyWindowState(lastWindowState);
         applyElementVisibility();
+        applyVolumeStyle();
         refreshShortcutIcons();
-        if (navWindowRoot != null && (config.bottomTempLeft || config.bottomTempRight)) {
+        if (navWindowRoot != null && hasHvacControls()) {
             hvacControl.refreshAsync();
         }
     }
@@ -538,7 +558,7 @@ final class NavBarController {
             revealedBySwipe = false;
         }
         lastWindowState = state;
-        if (leftHvac && navWindowRoot != null && (config.bottomTempLeft || config.bottomTempRight)) {
+        if (leftHvac && navWindowRoot != null && hasHvacControls()) {
             hvacControl.refreshAsync();
         }
 
@@ -549,6 +569,7 @@ final class NavBarController {
             else removeRestoreHandle();
             // Keep navigation available if WindowManager rejected the restore handle.
             boolean shouldHide = restoreHandle != null;
+            if (shouldHide) volumePopup.dismiss();
             boolean samplingEnabled = config.bottomTransparency > 0 && !shouldHide;
             if (!samplingEnabled) {
                 sampling.stop();
@@ -779,39 +800,50 @@ final class NavBarController {
 
         View climate = addNavButton(context, row, BarIcons.Kind.CLIMATE, "Климат", 0.88f, climateIconDp, bindLiveRefs,
                 v -> triggerClimateAction(),
-                v -> {
-                    showDiagnostics();
-                    return true;
-                });
+                this::triggerClimatePowerToggle);
 
         TextView[] rightTempHolder = new TextView[1];
         LinearLayout rightTemp = buildTempGroup(context, HvacControl.AREA_PASSENGER, "Температура пассажира",
                 rightTempHolder, bindLiveRefs);
         row.addView(rightTemp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.65f));
 
-        // Volume group: [-] [Mute / Level] [+] (compact relative to climate controls)
+        // Volume group: [-] [Mute / Level] [+] or compact [Icon + Level] with vertical popup
         LinearLayout volGroup = new LinearLayout(context);
         volGroup.setOrientation(LinearLayout.HORIZONTAL);
         volGroup.setGravity(Gravity.CENTER);
-        row.addView(volGroup, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.95f));
+        boolean compactVol = config != null && config.bottomVolumeCompact;
+        row.addView(volGroup, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, compactVol ? 0.95f : 1.95f));
 
         int volStepIconDp = scaledDp(46);
-        addNavButton(context, volGroup, BarIcons.Kind.VOL_DOWN, "Тише", 0.50f, volStepIconDp, bindLiveRefs,
+        View volDown = addNavButton(context, volGroup, BarIcons.Kind.VOL_DOWN, "Тише", 0.50f, volStepIconDp, bindLiveRefs,
                 v -> {
                     SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_LOWER);
                     handler.postDelayed(this::refreshVolumeDisplay, 120);
                 }, null);
 
-        // Central mute + level button (long-press -> Diagnostics)
+        // Central mute + level button (compact mode: tap -> vertical popup, long-press -> mute)
         LinearLayout muteBtn = new LinearLayout(context);
         muteBtn.setOrientation(LinearLayout.HORIZONTAL);
         muteBtn.setGravity(Gravity.CENTER);
         muteBtn.setContentDescription("Звук");
         muteBtn.setOnClickListener(v -> {
-            SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_TOGGLE_MUTE);
-            handler.postDelayed(this::refreshVolumeDisplay, 120);
+            if (config != null && config.bottomVolumeCompact) {
+                volumePopup.toggle(muteBtn, preview);
+            } else {
+                SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_TOGGLE_MUTE);
+                handler.postDelayed(this::refreshVolumeDisplay, 120);
+            }
         });
         muteBtn.setOnLongClickListener(v -> {
+            if (config != null && config.bottomVolumeCompact) {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                if (!carVolume.toggleGroupMute(SystemActions.CAR_GROUP_MEDIA)) {
+                    SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_TOGGLE_MUTE, 0);
+                }
+                handler.postDelayed(this::refreshVolumeDisplay, 120);
+                return true;
+            }
             showDiagnostics();
             return true;
         });
@@ -835,11 +867,16 @@ final class NavBarController {
 
         volGroup.addView(muteBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f));
 
-        addNavButton(context, volGroup, BarIcons.Kind.VOL_UP, "Громче", 0.50f, volStepIconDp, bindLiveRefs,
+        View volUp = addNavButton(context, volGroup, BarIcons.Kind.VOL_UP, "Громче", 0.50f, volStepIconDp, bindLiveRefs,
                 v -> {
                     SystemActions.adjustVolume(safeContext, AudioManager.ADJUST_RAISE);
                     handler.postDelayed(this::refreshVolumeDisplay, 120);
                 }, null);
+
+        if (compactVol) {
+            volDown.setVisibility(View.GONE);
+            volUp.setVisibility(View.GONE);
+        }
 
         if (bindLiveRefs) {
             bottomElements.put("back", back);
@@ -869,6 +906,9 @@ final class NavBarController {
             shortcutCustom3Fallback = custom3FbOut[0];
             tempLeftView = leftTempHolder[0];
             tempRightView = rightTempHolder[0];
+            volGroupView = volGroup;
+            volDownBtnView = volDown;
+            volUpBtnView = volUp;
             volSpeakerIcon = speaker;
             volMuteIcon = mute;
             themedIcons.add(speaker);
@@ -879,10 +919,11 @@ final class NavBarController {
             rippleButtons.add(muteBtn);
 
             applyElementVisibility();
+            applyVolumeStyle();
             refreshShortcutIcons();
             applyCurrentTheme();
             refreshVolumeDisplay();
-            updateTemperatureViews(hvacControl.getDriverTemp(), hvacControl.getPassengerTemp());
+            updateHvacViews(hvacControl.getDriverTemp(), hvacControl.getPassengerTemp(), hvacControl.getPowerOn());
         }
         return root;
     }
@@ -901,6 +942,34 @@ final class NavBarController {
         } else {
             SystemActions.toggleClimate(safeContext, lastWindowState);
         }
+    }
+
+    private boolean triggerClimatePowerToggle(View v) {
+        if (v != null) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        hvacControl.togglePower();
+        return true;
+    }
+
+    private boolean hasHvacControls() {
+        return config != null && (config.bottomTempLeft || config.bottomTempRight || config.bottomClimate);
+    }
+
+    private void applyVolumeStyle() {
+        boolean compact = config != null && config.bottomVolumeCompact;
+        if (volDownBtnView != null) volDownBtnView.setVisibility(compact ? View.GONE : View.VISIBLE);
+        if (volUpBtnView != null) volUpBtnView.setVisibility(compact ? View.GONE : View.VISIBLE);
+        if (volGroupView != null) {
+            ViewGroup.LayoutParams raw = volGroupView.getLayoutParams();
+            if (raw instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) raw;
+                float targetWeight = compact ? 0.95f : 1.95f;
+                if (lp.weight != targetWeight) {
+                    lp.weight = targetWeight;
+                    volGroupView.setLayoutParams(lp);
+                }
+            }
+        }
+        if (!compact) volumePopup.dismiss();
     }
 
     private void launchShortcutSlot(String target) {
@@ -984,6 +1053,7 @@ final class NavBarController {
         FrameLayout valBtn = new FrameLayout(context);
         valBtn.setContentDescription(labelDesc);
         valBtn.setOnClickListener(v -> triggerClimateAction());
+        valBtn.setOnLongClickListener(this::triggerClimatePowerToggle);
 
         TextView value = new TextView(context);
         value.setText("--°");
@@ -1084,18 +1154,25 @@ final class NavBarController {
 
     private void startTempRefresh() {
         handler.removeCallbacks(tempRefreshTask);
-        if (config.bottomTempLeft || config.bottomTempRight) {
+        if (hasHvacControls()) {
             hvacControl.refreshAsync();
         }
         handler.postDelayed(tempRefreshTask, TEMP_REFRESH_INTERVAL_MS);
     }
 
-    private void updateTemperatureViews(float driverTemp, float passengerTemp) {
+    private void updateHvacViews(float driverTemp, float passengerTemp, Boolean powerOn) {
+        boolean off = Boolean.FALSE.equals(powerOn);
         if (tempLeftView != null) {
-            tempLeftView.setText(HvacControl.formatTemp(driverTemp));
+            tempLeftView.setText(HvacControl.formatTemp(driverTemp, powerOn));
+            tempLeftView.setAlpha(off ? 0.55f : 1f);
         }
         if (tempRightView != null) {
-            tempRightView.setText(HvacControl.formatTemp(passengerTemp));
+            tempRightView.setText(HvacControl.formatTemp(passengerTemp, powerOn));
+            tempRightView.setAlpha(off ? 0.55f : 1f);
+        }
+        if (climateIcon != null) {
+            climateIcon.setSignalState(!off, off ? 0 : 1, false, 0);
+            climateIcon.setSlashed(off);
         }
     }
 
@@ -1119,6 +1196,7 @@ final class NavBarController {
 
         if (bindLiveRefs) {
             if (iconKind == BarIcons.Kind.BACK) backIcon = img;
+            if (iconKind == BarIcons.Kind.CLIMATE) climateIcon = icon;
             themedIcons.add(icon);
             rippleButtons.add(btn);
         }
@@ -1167,6 +1245,7 @@ final class NavBarController {
         for (TextView tv : themedTexts) tv.setTextColor(fgColor);
         for (View d : verticalDividers) d.setBackgroundColor(dividerColor);
         for (View btn : rippleButtons) btn.setBackground(createButtonRipple(rippleColor));
+        volumePopup.setAppearance(light, r.surface, fgColor, r.accent, actualBarHeightPx);
     }
 
     private Drawable createButtonRipple(int rippleColor) {
@@ -1179,7 +1258,8 @@ final class NavBarController {
     void refreshVolumeDisplay() {
         try {
             if (volLevelView == null || muteIconView == null) return;
-            SystemActions.VolumeState vol = SystemActions.readVolume(safeContext);
+            SystemActions.VolumeState car = carVolume.readGroup(SystemActions.CAR_GROUP_MEDIA);
+            SystemActions.VolumeState vol = car != null ? car : SystemActions.readVolume(safeContext);
             if (vol.muted) {
                 muteIconView.setImageDrawable(volMuteIcon);
             } else {
@@ -1187,12 +1267,14 @@ final class NavBarController {
                 muteIconView.setImageDrawable(volSpeakerIcon);
             }
             volLevelView.setText(vol.label());
+            volumePopup.updateVolume(vol);
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "NavBar refreshVolumeDisplay failed", t);
         }
     }
 
     private void registerVolumeReceiver() {
+        carVolume.start();
         if (!volumeReceiverRegistered) {
             try {
                 IntentFilter filter = new IntentFilter();
@@ -1218,6 +1300,7 @@ final class NavBarController {
     }
 
     private void unregisterVolumeReceiver() {
+        carVolume.stop();
         if (volumeReceiverRegistered) {
             try {
                 safeContext.unregisterReceiver(volumeReceiver);

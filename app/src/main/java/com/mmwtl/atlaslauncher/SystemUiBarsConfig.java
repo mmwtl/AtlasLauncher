@@ -41,6 +41,7 @@ final class SystemUiBarsConfig {
     static final String MEDIA_COVER = "sysui_bar_media_cover";
     static final String MEDIA_TWO_LINES = "sysui_bar_media_two_lines";
     static final String MEDIA_CENTER = "sysui_bar_media_center";
+    static final String MEDIA_MARQUEE = "sysui_bar_media_marquee";
     static final String MEDIA_TEXT_PCT = "sysui_bar_media_text_pct";
     static final String TOP_MEDIA = "sysui_bar_top_media";
     static final String TOP_CARPLAY = "sysui_bar_top_carplay";
@@ -65,6 +66,7 @@ final class SystemUiBarsConfig {
     static final String BOTTOM_CLIMATE = "sysui_bar_bottom_climate";
     static final String BOTTOM_TEMP_RIGHT = "sysui_bar_bottom_temp_right";
     static final String BOTTOM_VOLUME = "sysui_bar_bottom_volume";
+    static final String BOTTOM_VOLUME_COMPACT = "sysui_bar_bottom_volume_compact";
     static final String BOTTOM_SHORTCUT_NAV = "sysui_bar_bottom_shortcut_nav";
     static final String BOTTOM_SHORTCUT_MUSIC = "sysui_bar_bottom_shortcut_music";
     static final String BOTTOM_SHORTCUT_CUSTOM = "sysui_bar_bottom_shortcut_custom";
@@ -160,7 +162,7 @@ final class SystemUiBarsConfig {
             TOP_HIDE_MEDIA_ON_HOME,
             TOP_KEEP_SPACE,
             TOP_APP_CHIP,
-            TOP_MEDIA, MEDIA_COVER, MEDIA_TWO_LINES, MEDIA_CENTER,
+            TOP_MEDIA, MEDIA_COVER, MEDIA_TWO_LINES, MEDIA_CENTER, MEDIA_MARQUEE,
             TOP_CARPLAY,
             TOP_ANDROID_AUTO,
             TOP_VOLUME,
@@ -181,6 +183,7 @@ final class SystemUiBarsConfig {
             BOTTOM_CLIMATE,
             BOTTOM_TEMP_RIGHT,
             BOTTOM_VOLUME,
+            BOTTOM_VOLUME_COMPACT,
             BOTTOM_SHORTCUT_NAV,
             BOTTOM_SHORTCUT_MUSIC,
             BOTTOM_SHORTCUT_CUSTOM,
@@ -246,10 +249,12 @@ final class SystemUiBarsConfig {
 
     static boolean defaultBool(String key) {
         return !(MEDIA_COVER.equals(key) || MEDIA_TWO_LINES.equals(key) || MEDIA_CENTER.equals(key)
+                || MEDIA_MARQUEE.equals(key)
                 || TOP_HIDE_CLOCK_ON_HOME.equals(key)
                 || TOP_HIDE_APP_ON_HOME.equals(key)
                 || TOP_HIDE_MEDIA_ON_HOME.equals(key)
                 || BOTTOM_TEMP_RIGHT.equals(key)
+                || BOTTOM_VOLUME_COMPACT.equals(key)
                 || BOTTOM_SHORTCUT_NAV.equals(key)
                 || BOTTOM_SHORTCUT_MUSIC.equals(key)
                 || BOTTOM_SHORTCUT_CUSTOM.equals(key)

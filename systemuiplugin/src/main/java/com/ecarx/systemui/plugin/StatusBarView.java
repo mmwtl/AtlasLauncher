@@ -417,7 +417,8 @@ final class StatusBarView extends FrameLayout {
         mediaTitleView.setSingleLine(true);
         mediaTitleView.setEllipsize(TextUtils.TruncateAt.END);
         mediaPill.setOnClickListener(v -> popupController.toggle(StatusPopupController.Tab.MEDIA));
-        LinearLayout.LayoutParams mediaTxtLp = wrapParams();
+        LinearLayout.LayoutParams mediaTxtLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         mediaTxtLp.leftMargin = dp(10);
         mediaTxtLp.rightMargin = dp(12);
         mediaCaptions = new LinearLayout(context);
@@ -704,6 +705,7 @@ final class StatusBarView extends FrameLayout {
         applyElementOrder();
         applyHomeVisibility();
         volumePill.setVisibility(config.topVolume ? View.VISIBLE : View.GONE);
+        applyMediaMarquee();
         applyMediaSnapshot(mediaTracker.snapshot());
         refreshProjectionIcons();
         gpsView.setVisibility(config.topGps ? View.VISIBLE : View.GONE);
@@ -905,15 +907,40 @@ final class StatusBarView extends FrameLayout {
         super.onDetachedFromWindow();
     }
 
+    private void applyMediaMarquee() {
+        applyMarquee(mediaTitleView, config.mediaMarquee);
+        applyMarquee(mediaArtistView, config.mediaMarquee);
+    }
+
+    private void applyMarquee(TextView tv, boolean enabled) {
+        TextUtils.TruncateAt target = enabled ? TextUtils.TruncateAt.MARQUEE : TextUtils.TruncateAt.END;
+        if (tv.getEllipsize() != target) {
+            tv.setEllipsize(target);
+        }
+        tv.setMarqueeRepeatLimit(enabled ? -1 : 0);
+        tv.setHorizontalFadingEdgeEnabled(enabled);
+        if (enabled) tv.setFadingEdgeLength(dp(12));
+        tv.setSelected(enabled);
+    }
+
     private void applyMediaSnapshot(MediaSessionTracker.Snapshot snapshot) {
         try {
             popupController.updateMedia(config.topMedia ? snapshot : null);
             mediaAvailable = snapshot != null && snapshot.hasVisibleContent();
             if (mediaAvailable) {
                 boolean twoLines = config.mediaTwoLines && !snapshot.title.isEmpty() && !snapshot.artist.isEmpty();
-                mediaTitleView.setText(twoLines ? snapshot.title : snapshot.displayLabel());
+                String titleText = twoLines ? snapshot.title : snapshot.displayLabel();
+                if (!TextUtils.equals(mediaTitleView.getText(), titleText)) {
+                    mediaTitleView.setText(titleText);
+                }
                 mediaArtistView.setVisibility(twoLines ? View.VISIBLE : View.GONE);
-                if (twoLines) mediaArtistView.setText(snapshot.artist);
+                if (twoLines && !TextUtils.equals(mediaArtistView.getText(), snapshot.artist)) {
+                    mediaArtistView.setText(snapshot.artist);
+                }
+                if (config.mediaMarquee) {
+                    mediaTitleView.setSelected(true);
+                    mediaArtistView.setSelected(twoLines);
+                }
             }
             mediaCover.update(config.topMedia && config.mediaCover && mediaAvailable ? snapshot : null);
             applyHomeVisibility();
