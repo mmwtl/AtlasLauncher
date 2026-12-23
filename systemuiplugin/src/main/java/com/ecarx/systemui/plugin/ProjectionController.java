@@ -1,7 +1,6 @@
 package com.ecarx.systemui.plugin;
 
 import android.annotation.SuppressLint;
-import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.hardware.usb.UsbDevice;
 import android.view.WindowManager;
@@ -10,17 +9,17 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothAdapter;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.ServiceConnection;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.media.session.MediaController;
-import android.media.session.MediaSessionManager;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
@@ -28,8 +27,11 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.ParcelUuid;
+import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
+
+import org.json.JSONObject;
 
 import java.lang.reflect.Method;
 import java.util.List;
@@ -78,8 +80,7 @@ final class ProjectionController {
     // OpenHeadUnit (Geely & generic builds)
     private static final String[] OHU_PACKAGES = {
             "com.andrerinas.headunitrevived.geely",
-            "com.andrerinas.headunitrevived",
-            "com.andrerinas.openheadunit"
+            "com.andrerinas.headunitrevived"
     };
     private static final String OHU_AUTOMATION_RECEIVER = "com.andrerinas.openheadunit.automation.AutomationReceiver";
     private static final String OHU_AUTOMATION_ACTIVITY = "com.andrerinas.openheadunit.main.AutomationActivity";
@@ -88,6 +89,12 @@ final class ProjectionController {
     private static final String OHU_ACTION_CONNECT = "com.andrerinas.openheadunit.ACTION_CONNECT";
     private static final String OHU_ACTION_RAISE_PROJECTION = "com.andrerinas.openheadunit.ACTION_RAISE_PROJECTION";
     private static final String OHU_ACTION_DISCONNECT = "com.andrerinas.openheadunit.ACTION_DISCONNECT";
+    private static final String OHU_ACTION_QUERY_STATE = "com.andrerinas.openheadunit.ACTION_QUERY_STATE";
+    private static final String OHU_SESSION_STATE_ACTION = "com.andrerinas.headunitrevived.SESSION_STATE";
+    private static final String OHU_EXTRA_STATE = "state";
+    private static final String OHU_EXTRA_TRANSPORT = "transport";
+    private static final String OHU_EXTRA_REASON = "reason";
+    private static final long OHU_QUERY_INTERVAL_MS = 3000L;
 
     private final Context context;
     private final Runnable onStateChanged;
@@ -112,9 +119,35 @@ final class ProjectionController {
         if (cp.waitingForSession()) carPlayError(5);
     };
 
-    private volatile boolean androidAutoActive;
+    private final AndroidAutoState aa = new AndroidAutoState();
+    private boolean aaSessionEvents;
+    private boolean aaQuerySupported;
+    private boolean aaReceiverRegistered;
+    private boolean legacyAndroidAutoActive;
+    private long lastAaQueryAt;
     private String lastForegroundPkg = "";
     private String lastForegroundTitle = "";
+
+    private final BroadcastReceiver sessionStateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !OHU_SESSION_STATE_ACTION.equals(intent.getAction())) return;
+            if (!isOpenHeadUnitUid(sendingUid(this))) return;
+            String state = intent.getStringExtra(OHU_EXTRA_STATE);
+            String transport = intent.getStringExtra(OHU_EXTRA_TRANSPORT);
+            String reason = intent.getStringExtra(OHU_EXTRA_REASON);
+            handler.post(() -> {
+                if (!started) return;
+                applyAndroidAutoEvent(state, transport, reason);
+            });
+        }
+    };
+
+    private final Runnable syncAndroidAutoState = () -> {
+        if (!started) return;
+        queryAndroidAutoState(true);
+        refreshStates();
+    };
 
     private final Binder carPlayCallback = new Binder() {
         @Override
@@ -195,12 +228,17 @@ final class ProjectionController {
         started = true;
         bindCarPlayService();
         bindDcmService();
+        resetAndroidAutoState();
+        registerOhuSessionReceiver();
+        queryAndroidAutoState(true);
         refreshStates();
     }
 
     void stop() {
         if (!started) return;
         started = false;
+        unregisterOhuSessionReceiver();
+        resetAndroidAutoState();
         if (carPlayBinder != null) {
             unregisterCarPlayCallback(carPlayBinder);
             carPlayBinder = null;
@@ -236,11 +274,17 @@ final class ProjectionController {
 
     void refreshStates() {
         updateSession(queryCarPlayInt(TX_CP_GET_SESSION_STATUS));
-        boolean aaActive = queryAndroidAutoActive();
-        if (aaActive != androidAutoActive) {
-            androidAutoActive = aaActive;
-            notifyStateChanged();
+        boolean aaChanged = false;
+        if (aaSessionEvents || aaQuerySupported) {
+            if (!aaSessionEvents && started) queryAndroidAutoState(false);
+        } else {
+            boolean legacyActive = queryAndroidAutoActiveLegacy();
+            if (legacyActive != legacyAndroidAutoActive) {
+                legacyAndroidAutoActive = legacyActive;
+                aaChanged = true;
+            }
         }
+        if (aaChanged) notifyStateChanged();
     }
 
     private void updateSession(int status) {
@@ -289,7 +333,19 @@ final class ProjectionController {
     }
 
     boolean isAndroidAutoActive() {
-        return androidAutoActive;
+        if (aaSessionEvents || aaQuerySupported) return aa.active();
+        return legacyAndroidAutoActive;
+    }
+
+    boolean isAndroidAutoConnecting() {
+        if (aaSessionEvents || aaQuerySupported) return aa.connecting();
+        return false;
+    }
+
+    String androidAutoSubtitle() {
+        if (!isOpenHeadUnitInstalled()) return "Не установлен";
+        if (aaSessionEvents || aaQuerySupported) return aa.subtitle();
+        return legacyAndroidAutoActive ? "Подключено • открыть" : "Подключить";
     }
 
     boolean isOpenHeadUnitInstalled() {
@@ -299,45 +355,14 @@ final class ProjectionController {
     String findOpenHeadUnitPackage() {
         PackageManager pm = context.getPackageManager();
         if (pm == null) return null;
-        String bestPkg = null;
-        long bestScore = -1L;
         for (String pkg : OHU_PACKAGES) {
             try {
                 ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
-                if (ai == null || !ai.enabled) continue;
-                PackageInfo pi = pm.getPackageInfo(pkg, 0);
-                @SuppressWarnings("deprecation")
-                long score = pi == null ? 0L
-                        : (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pi.getLongVersionCode() : pi.versionCode);
-                if (isPackageRunning(pkg)) {
-                    score += 1_000_000_000L;
-                }
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestPkg = pkg;
-                }
+                if (ai != null && ai.enabled) return pkg;
             } catch (Throwable ignored) {
             }
         }
-        return bestPkg;
-    }
-
-    @SuppressWarnings("deprecation")
-    private boolean isPackageRunning(String pkg) {
-        try {
-            ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
-            if (am == null) return false;
-            List<ActivityManager.RunningServiceInfo> list = am.getRunningServices(100);
-            if (list != null) {
-                for (ActivityManager.RunningServiceInfo info : list) {
-                    if (info != null && info.service != null && pkg.equals(info.service.getPackageName())) {
-                        return true;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return false;
+        return null;
     }
 
     /**
@@ -538,10 +563,11 @@ final class ProjectionController {
     // ---- OpenHeadUnit (Android Auto) actions ----
 
     boolean handleAndroidAutoTap(ConnectivityHelper.BtDeviceItem deviceItem) {
-        if (androidAutoActive) {
+        if (isAndroidAutoActive()) {
             openAndroidAutoUi();
             return true;
         }
+        if (isAndroidAutoConnecting()) return true;
         return connectAndroidAuto(deviceItem);
     }
 
@@ -551,8 +577,11 @@ final class ProjectionController {
             SystemActions.toast(context, "OpenHeadUnit не установлен");
             return;
         }
-        // Prefer the active OpenHeadUnit notification's contentIntent: OHU points it directly
-        // at the live projection activity when connected, or MainActivity otherwise.
+        if (isAndroidAutoConnecting()) return;
+        if (isAndroidAutoActive() && sendOpenHeadUnitAutomation(pkg, OHU_ACTION_RAISE_PROJECTION, null)) {
+            return;
+        }
+        // Older Open Headunit builds have no automation receiver for raising the projection.
         if (triggerOpenHeadUnitNotificationIntent(pkg)) {
             return;
         }
@@ -574,17 +603,18 @@ final class ProjectionController {
         if (deviceItem != null && deviceItem.device != null && !deviceItem.connected) {
             ConnectivityHelper.toggleBluetoothDevice(context, deviceItem.device, true);
         }
-        // Sending an automation broadcast does not guarantee that OHU opens its UI.
-        boolean opened = launchPackage(pkg);
-        boolean startedWireless = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_START_WIRELESS, deviceItem);
-        boolean checkedUsb = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_CONNECT, deviceItem);
-        if (startedWireless || checkedUsb) {
+        // AapService owns the connection and raises the projection itself after the handshake;
+        // opening Open Headunit's main screen here only added a flash before projection.
+        boolean startedWireless = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_START_WIRELESS, null);
+        boolean connected = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_CONNECT, deviceItem);
+        if (startedWireless || connected) {
+            if ((aaSessionEvents || aaQuerySupported) && aa.markConnecting()) notifyStateChanged();
             SystemActions.toast(context, "Подключение Android Auto…");
-            handler.postDelayed(this::refreshStates, 1800L);
-        } else if (!opened) {
-            SystemActions.toast(context, "Не удалось запустить OpenHeadUnit");
+            scheduleAndroidAutoSync(1800L);
+            return true;
         }
-        return opened;
+        SystemActions.toast(context, "Не удалось запустить OpenHeadUnit");
+        return false;
     }
 
     void disconnectAndroidAuto() {
@@ -592,7 +622,123 @@ final class ProjectionController {
         if (pkg == null) return;
         if (sendOpenHeadUnitAutomation(pkg, OHU_ACTION_DISCONNECT, null)) {
             SystemActions.toast(context, "Отключение Android Auto…");
-            handler.postDelayed(this::refreshStates, 1200L);
+            scheduleAndroidAutoSync(1200L);
+        }
+    }
+
+    private void scheduleAndroidAutoSync(long delayMs) {
+        handler.removeCallbacks(syncAndroidAutoState);
+        handler.postDelayed(syncAndroidAutoState, delayMs);
+    }
+
+    private void resetAndroidAutoState() {
+        aa.reset();
+        aaSessionEvents = false;
+        aaQuerySupported = false;
+        legacyAndroidAutoActive = false;
+        lastAaQueryAt = 0L;
+    }
+
+    private void registerOhuSessionReceiver() {
+        if (aaReceiverRegistered || context == null) return;
+        try {
+            IntentFilter filter = new IntentFilter(OHU_SESSION_STATE_ACTION);
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(sessionStateReceiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                context.registerReceiver(sessionStateReceiver, filter);
+            }
+            aaReceiverRegistered = true;
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "OpenHeadUnit session receiver unavailable", t);
+        }
+    }
+
+    private void unregisterOhuSessionReceiver() {
+        if (!aaReceiverRegistered || context == null) return;
+        try {
+            context.unregisterReceiver(sessionStateReceiver);
+        } catch (Throwable ignored) {
+        }
+        aaReceiverRegistered = false;
+    }
+
+    @SuppressLint("PrivateApi")
+    private static int sendingUid(BroadcastReceiver receiver) {
+        try {
+            Object uid = BroadcastReceiver.class.getMethod("getSendingUid").invoke(receiver);
+            return uid instanceof Integer ? (Integer) uid : -1;
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    private boolean isOpenHeadUnitUid(int uid) {
+        if (uid < 0) return true;
+        try {
+            String[] packages = context.getPackageManager().getPackagesForUid(uid);
+            if (packages == null) return false;
+            for (String pkg : packages) {
+                for (String expected : OHU_PACKAGES) {
+                    if (expected.equals(pkg)) return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private void applyAndroidAutoEvent(String state, String transport, String reason) {
+        boolean changed = aa.updateFromEvent(state, transport, reason);
+        boolean supportChanged = !aaSessionEvents || !aaQuerySupported;
+        aaSessionEvents = true;
+        aaQuerySupported = true;
+        if (!changed && !supportChanged) return;
+        if (changed && aa.failed()) {
+            SystemActions.toast(context, "Android Auto • " + aa.reasonText());
+        }
+        notifyStateChanged();
+    }
+
+    private void applyAndroidAutoQuery(String data) {
+        try {
+            JSONObject json = new JSONObject(data);
+            boolean changed = aa.updateFromQuery(
+                    json.optBoolean("connected", false),
+                    json.optBoolean("wireless", false),
+                    json.optString("state", ""));
+            boolean supportChanged = !aaQuerySupported;
+            aaQuerySupported = true;
+            if (changed || supportChanged) notifyStateChanged();
+        } catch (Throwable t) {
+            Log.w(SystemActions.TAG, "OpenHeadUnit state query returned invalid data", t);
+        }
+    }
+
+    private void queryAndroidAutoState(boolean force) {
+        String pkg = findOpenHeadUnitPackage();
+        if (pkg == null) return;
+        PackageManager pm = context.getPackageManager();
+        if (pm == null) return;
+        String receiverClass = findMatchingReceiver(pm, pkg, OHU_ACTION_QUERY_STATE);
+        if (receiverClass == null) return;
+        long now = SystemClock.elapsedRealtime();
+        if (!force && now - lastAaQueryAt < OHU_QUERY_INTERVAL_MS) return;
+        lastAaQueryAt = now;
+        try {
+            Intent query = new Intent(OHU_ACTION_QUERY_STATE);
+            query.setComponent(new ComponentName(pkg, receiverClass));
+            query.addFlags(Intent.FLAG_RECEIVER_FOREGROUND | Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+            context.sendOrderedBroadcast(query, null, new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (!started) return;
+                    String data = getResultData();
+                    if (data != null && !data.isEmpty()) applyAndroidAutoQuery(data);
+                }
+            }, handler, 0, null, null);
+        } catch (Throwable t) {
+            Log.e(SystemActions.TAG, "OpenHeadUnit state query failed", t);
         }
     }
 
@@ -836,7 +982,10 @@ final class ProjectionController {
         }
     }
 
-    private boolean queryAndroidAutoActive() {
+    // Fallback only for Open Headunit builds without SessionStateIntent or ACTION_QUERY_STATE.
+    // The MediaSession check was removed: Open Headunit keeps its MediaSession active while the
+    // service is merely running, so it reported Android Auto as connected without a session.
+    private boolean queryAndroidAutoActiveLegacy() {
         String pkg = findOpenHeadUnitPackage();
         if (pkg == null) return false;
 
@@ -848,11 +997,6 @@ final class ProjectionController {
         // 2. Active notification check (available in com.android.systemui uid=10015):
         // OpenHeadUnit's AapService sets notification contentIntent -> AapProjectionActivity ONLY when connected.
         if (isOpenHeadUnitNotificationConnected(pkg)) {
-            return true;
-        }
-
-        // 3. Active MediaSession check (AapService creates a MediaSession during active AA sessions)
-        if (hasActiveMediaSession(pkg)) {
             return true;
         }
         return false;
@@ -945,41 +1089,6 @@ final class ProjectionController {
                     return true;
                 }
             }
-        }
-        return false;
-    }
-
-    private boolean hasActiveMediaSession(String pkg) {
-        try {
-            MediaSessionManager msm = (MediaSessionManager) context.getSystemService(Context.MEDIA_SESSION_SERVICE);
-            if (msm == null) return false;
-            List<MediaController> controllers = msm.getActiveSessions(null);
-            if (controllers == null) return false;
-            for (MediaController mc : controllers) {
-                if (mc != null && pkg.equals(mc.getPackageName())) {
-                    return true;
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return false;
-    }
-
-    @SuppressWarnings("deprecation")
-    boolean isOpenHeadUnitServiceRunning() {
-        String pkg = findOpenHeadUnitPackage();
-        if (pkg == null) return false;
-        try {
-            ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
-            if (am == null) return false;
-            List<ActivityManager.RunningServiceInfo> list = am.getRunningServices(100);
-            if (list == null) return false;
-            for (ActivityManager.RunningServiceInfo info : list) {
-                if (info != null && info.service != null && pkg.equals(info.service.getPackageName())) {
-                    return true;
-                }
-            }
-        } catch (Throwable ignored) {
         }
         return false;
     }

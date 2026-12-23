@@ -957,6 +957,7 @@ final class StatusBarView extends FrameLayout {
         mediaTracker.stop();
         mediaCover.update(null);
         carPlayIcon.setConnecting(false);
+        androidAutoIcon.setConnecting(false);
         projectionController.stop();
         stopLocationTracking();
         unregisterReceivers();
@@ -1216,8 +1217,11 @@ final class StatusBarView extends FrameLayout {
         carPlayView.setContentDescription(connecting ? "Подключение CarPlay" : "CarPlay");
         carPlayView.setVisibility(showCp ? View.VISIBLE : View.GONE);
 
-        boolean showAa = config.topAndroidAuto && projectionController.isAndroidAutoActive();
-        androidAutoIcon.setSignalState(true, 1, false, 0);
+        boolean aaConnecting = projectionController.isAndroidAutoConnecting();
+        boolean showAa = config.topAndroidAuto && (aaConnecting || projectionController.isAndroidAutoActive());
+        androidAutoIcon.setConnecting(showAa && aaConnecting);
+        androidAutoIcon.setSignalState(!aaConnecting, 1, false, 0);
+        androidAutoView.setContentDescription(aaConnecting ? "Подключение Android Auto" : "Android Auto");
         androidAutoView.setVisibility(showAa ? View.VISIBLE : View.GONE);
     }
 

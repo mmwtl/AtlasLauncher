@@ -963,6 +963,15 @@ final class BarIcons {
                     path.lineTo(7.8f * u, 18.6f * u);
                     path.close();
                     canvas.drawPath(path, fillPaint);
+                    if (connecting) {
+                        strokePaint.setColor(Color.WHITE);
+                        strokePaint.setStrokeWidth(Math.max(1.5f, 1.8f * u));
+                        rect.set(4.2f * u, 4.2f * u, 19.8f * u, 19.8f * u);
+                        long now = android.os.SystemClock.uptimeMillis();
+                        canvas.drawArc(rect, (now % 1000) * 0.36f, 150f, false, strokePaint);
+                        unscheduleSelf(nextFrame);
+                        scheduleSelf(nextFrame, now + 32);
+                    }
                     break;
             }
 

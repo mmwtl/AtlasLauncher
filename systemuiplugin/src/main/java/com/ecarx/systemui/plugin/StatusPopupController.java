@@ -807,7 +807,8 @@ final class StatusPopupController {
                             else scheduleRefresh();
                         },
                         v -> {
-                            if (projectionController.isAndroidAutoActive()) {
+                            if (projectionController.isAndroidAutoActive()
+                                    || projectionController.isAndroidAutoConnecting()) {
                                 projectionController.disconnectAndroidAuto();
                                 scheduleRefresh();
                             }
@@ -859,17 +860,17 @@ final class StatusPopupController {
         row.addView(cpTile, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         boolean aaActive = projectionController.isAndroidAutoActive();
-        boolean ohuInstalled = projectionController.isOpenHeadUnitInstalled();
-        String aaSub = aaActive ? "Подключено • открыть"
-                : ohuInstalled ? "Подключить"
-                : "Не установлен";
-        View aaTile = makeProjectionTile(BarIcons.Kind.ANDROID_AUTO, "Android Auto", aaSub, aaActive, false,
+        boolean aaConnecting = projectionController.isAndroidAutoConnecting();
+        String aaSub = projectionController.androidAutoSubtitle();
+        View aaTile = makeProjectionTile(BarIcons.Kind.ANDROID_AUTO, "Android Auto", aaSub,
+                aaActive, aaConnecting,
                 () -> {
                     if (projectionController.handleAndroidAutoTap(findPreferredBtDevice())) dismiss();
                     else scheduleRefresh();
                 },
                 () -> {
-                    if (projectionController.isAndroidAutoActive()) {
+                    if (projectionController.isAndroidAutoActive()
+                            || projectionController.isAndroidAutoConnecting()) {
                         projectionController.disconnectAndroidAuto();
                         scheduleRefresh();
                     }
