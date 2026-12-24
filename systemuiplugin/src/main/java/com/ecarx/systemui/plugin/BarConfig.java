@@ -361,6 +361,7 @@ final class BarConfig {
             String key = BarOptions.icon(id);
             options.putString(key, colStr(c, key));
         }
+        options.putBoolean(BarOptions.ONLINE_APP_ICON, colBool(c, BarOptions.ONLINE_APP_ICON, false));
         options.putBoolean(BarOptions.HEAT_BACKGROUND, colBool(c, BarOptions.HEAT_BACKGROUND, false));
         options.putBoolean(BarOptions.GPS_COUNT, colBool(c, BarOptions.GPS_COUNT, false));
         options.putBoolean(BarOptions.SPACES, colBool(c, BarOptions.SPACES, false));

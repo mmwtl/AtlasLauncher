@@ -15,6 +15,7 @@ public final class BarOptions {
     public static final String GPS_COUNT = "sysui_bar_gps_count";
     public static final String TEXT = "sysui_bar_top_text_pct";
     public static final String COLORS = "sysui_bar_colors";
+    public static final String ONLINE_APP_ICON = "sysui_bar_online_app_icon";
     public static final String MEDIA_ICON = "sysui_bar_media_icon";
     public static final String MEDIA_TRANSPARENCY = "sysui_bar_media_transparency";
     public static final String ZONES = "sysui_bar_bottom_zone_transparency";

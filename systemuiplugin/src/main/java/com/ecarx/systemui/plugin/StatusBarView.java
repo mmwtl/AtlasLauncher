@@ -899,6 +899,7 @@ final class StatusBarView extends FrameLayout {
         mediaPillBg.setColor(config.options.containsKey(BarOptions.MEDIA_TRANSPARENCY)
                 ? BarConfig.background(pillFill, config.options.getInt(BarOptions.MEDIA_TRANSPARENCY)) : pillFill);
         mediaNoteIcon.setIconColor(primary);
+        mediaCover.setIconTint(primary);
         mediaTitleView.setTextColor(primary);
         mediaArtistView.setTextColor(muted);
 
@@ -1027,9 +1028,15 @@ final class StatusBarView extends FrameLayout {
                     mediaArtistView.setSelected(twoLines);
                 }
             }
-            mediaNoteIcon.setKind(config.mediaIcon == 2 && mediaAvailable
-                    ? snapshot.sourceIcon() : BarIcons.Kind.MUSIC);
-            mediaCover.update(config.topMedia && config.mediaCover && mediaAvailable ? snapshot : null);
+            BarIcons.Kind icon = config.topMedia && config.mediaIcon == 2 && mediaAvailable
+                    ? snapshot.sourceIcon() : BarIcons.Kind.MUSIC;
+            mediaNoteIcon.setKind(icon);
+            if (icon == BarIcons.Kind.SOURCE_ONLINE && config.options.getBoolean(BarOptions.ONLINE_APP_ICON)
+                    && !snapshot.packageName.isEmpty()) {
+                mediaCover.showPlayerIcon(snapshot.packageName);
+            } else {
+                mediaCover.update(config.topMedia && config.mediaCover && mediaAvailable ? snapshot : null);
+            }
             applyHomeVisibility();
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "applyMediaSnapshot failed", t);

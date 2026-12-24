@@ -2676,9 +2676,18 @@ public final class SettingsActivity extends ScaledActivity {
     private void addMediaOptions(LinearLayout media, Runnable notify) {
         addBarSlider(media, "Размер текста", SystemUiBarsConfig.MEDIA_TEXT_PCT,
                 SystemUiBarsConfig.MIN_SCALE_PCT, SystemUiBarsConfig.MAX_SCALE_PCT, notify);
+        LinearLayout source = column();
+        Runnable showSource = () -> source.setVisibility(SystemUiBarsConfig.getInt(prefs, BarOptions.MEDIA_ICON) == 2
+                ? View.VISIBLE : View.GONE);
         barChoice(media, "Значок", BarOptions.MEDIA_ICON,
-                new String[]{"Нота", "Обложка", "Источник", "Без значка"}, notify);
-        media.addView(hint("Источник — монохромный значок Bluetooth, радио, USB, онлайн-плеера или проекции телефона."));
+                new String[]{"Нота", "Обложка", "Источник", "Без значка"}, () -> {
+                    showSource.run();
+                    notify.run();
+                });
+        toggle(source, "Иконка приложения для онлайна", BarOptions.ONLINE_APP_ICON, false, notify);
+        source.addView(hint("Для поддерживаемых плееров появится монохромная иконка из AtlasMediaWidget. Для остальных останется глобус."));
+        showSource.run();
+        media.addView(source);
         addBarSlider(media, "Прозрачность подложки", BarOptions.MEDIA_TRANSPARENCY, 0, 100, notify);
         media.addView(hint("100% — без подложки."));
         toggle(media, "Бегущая строка", SystemUiBarsConfig.MEDIA_MARQUEE, false, notify);

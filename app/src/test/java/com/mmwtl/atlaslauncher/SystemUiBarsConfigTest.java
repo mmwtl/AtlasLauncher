@@ -81,7 +81,11 @@ public class SystemUiBarsConfigTest {
         assertEquals(1, SystemUiBarsConfig.getInt(prefs, BarOptions.MEDIA_ICON));
         values.put(BarOptions.MEDIA_ICON, 0);
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.MEDIA_ICON));
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(BarOptions.ONLINE_APP_ICON));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.ONLINE_APP_ICON));
+        values.put(BarOptions.ONLINE_APP_ICON, true);
         values.put(BarOptions.MEDIA_ICON, 3);
+        assertTrue(SystemUiBarsConfig.isEnabled(prefs, BarOptions.ONLINE_APP_ICON));
         assertEquals(3, SystemUiBarsConfig.getInt(prefs, BarOptions.MEDIA_ICON));
         values.put(BarOptions.COLORS, 99);
         values.put(BarOptions.TEXT, 0);

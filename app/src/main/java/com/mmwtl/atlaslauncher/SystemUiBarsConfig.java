@@ -158,7 +158,7 @@ final class SystemUiBarsConfig {
     static final int SCALE_STEP_PCT = 5;
 
     static final String[] BOOL_KEYS = {
-            BarOptions.GPS_COUNT, BarOptions.SPACES, BarOptions.HEAT_BACKGROUND,
+            BarOptions.GPS_COUNT, BarOptions.SPACES, BarOptions.HEAT_BACKGROUND, BarOptions.ONLINE_APP_ICON,
             BarOptions.vehicle(BarOptions.TEMPERATURE), BarOptions.vehicle(BarOptions.HEATING),
             BarOptions.vehicle("ambient"), BarOptions.vehicle("indoor"), BarOptions.vehicle("front_air"),
             BarOptions.vehicle("windshield"), BarOptions.vehicle("rear_heat"), BarOptions.vehicle("wheel_heat"),
@@ -262,7 +262,7 @@ final class SystemUiBarsConfig {
     static boolean defaultBool(String key) {
         if (BarOptions.vehicle(BarOptions.TEMPERATURE).equals(key)
                 || BarOptions.vehicle(BarOptions.HEATING).equals(key) || BarOptions.HEAT_BACKGROUND.equals(key)) return false;
-        return !(BarOptions.GPS_COUNT.equals(key) || BarOptions.SPACES.equals(key) || MEDIA_COVER.equals(key) || MEDIA_TWO_LINES.equals(key) || MEDIA_CENTER.equals(key)
+        return !(BarOptions.ONLINE_APP_ICON.equals(key) || BarOptions.GPS_COUNT.equals(key) || BarOptions.SPACES.equals(key) || MEDIA_COVER.equals(key) || MEDIA_TWO_LINES.equals(key) || MEDIA_CENTER.equals(key)
                 || MEDIA_MARQUEE.equals(key) || CARPLAY_USB_AUTO.equals(key)
                 || TOP_HIDE_CLOCK_ON_HOME.equals(key)
                 || TOP_HIDE_APP_ON_HOME.equals(key)
