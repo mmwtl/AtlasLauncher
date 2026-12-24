@@ -227,7 +227,7 @@ final class SystemUiBarsConfig {
 
     static final String[] INT_KEYS = {
             BarOptions.CLOCK_TEXT, BarOptions.DATE_TEXT, BarOptions.TEMP_TEXT, BarOptions.FUEL_TEXT,
-            BarOptions.FUEL_COLOR, BarOptions.HEAT_COLOR, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON, BarOptions.MEDIA_TRANSPARENCY,
+            BarOptions.FUEL_COLOR, BarOptions.HEAT_COLOR, BarOptions.HEAT_LAYOUT, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON, BarOptions.MEDIA_TRANSPARENCY,
             BarOptions.ZONES, BarOptions.GLASS,
             TOP_HEIGHT_DP,
             BOTTOM_HEIGHT_DP,
@@ -421,6 +421,7 @@ final class SystemUiBarsConfig {
 
     static int getInt(SharedPreferences prefs, String key) {
         int def = defaultInt(key);
+        if (BarOptions.HEAT_LAYOUT.equals(key) && isEnabled(prefs, BarOptions.HEAT_STACK)) def = 1;
         if (BarOptions.MEDIA_ICON.equals(key) && isEnabled(prefs, MEDIA_COVER)) def = 1;
         // Preserve lower transparency for users who explicitly disabled the old experiment.
         if (prefs != null && !prefs.getBoolean(EDGE_TO_EDGE, true)) {
@@ -438,7 +439,7 @@ final class SystemUiBarsConfig {
                 || BarOptions.TEMP_TEXT.equals(key) || BarOptions.FUEL_TEXT.equals(key) || BarOptions.TEXT.equals(key)) return clampScalePct(raw);
         if (BarOptions.MEDIA_TRANSPARENCY.equals(key) || BarOptions.ZONES.equals(key)) return Math.max(0, Math.min(100, raw));
         if (BarOptions.FUEL_COLOR.equals(key) || BarOptions.HEAT_COLOR.equals(key)) return raw >= 0 && raw <= 3 ? raw : 0;
-        if (BarOptions.MEDIA_COLOR.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
+        if (BarOptions.HEAT_LAYOUT.equals(key) || BarOptions.MEDIA_COLOR.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
         if (BarOptions.COLORS.equals(key)) return Math.max(0, Math.min(2, raw));
         if (BarOptions.GLASS.equals(key) || BarOptions.MEDIA_ICON.equals(key)) return Math.max(0, Math.min(3, raw));
         return raw;
@@ -462,6 +463,7 @@ final class SystemUiBarsConfig {
         for (String key : INT_KEYS) {
             bundle.putInt(key, getInt(prefs, key));
         }
+        bundle.putBoolean(BarOptions.HEAT_STACK, bundle.getInt(BarOptions.HEAT_LAYOUT) == 1);
         bundle.putFloat(BarOptions.FUEL_MULTIPLIER, TelemetryHub.fuelMultiplier(prefs));
         bundle.putFloat(BarOptions.FUEL_OFFSET, TelemetryHub.fuelOffset(prefs));
         int fixedBottom = SystemUiBarsController.fixedBottomDp(context);

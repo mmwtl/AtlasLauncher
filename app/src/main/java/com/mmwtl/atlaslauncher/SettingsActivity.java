@@ -2644,8 +2644,9 @@ public final class SettingsActivity extends ScaledActivity {
                         box.addView(hint("В первой строке — на улице, во второй — в салоне."));
                     } else {
                         box.addView(hint("В баре видны только работающие обогревы и обдув."));
-                        toggle(box, "В две строки", BarOptions.HEAT_STACK, false, notify);
-                        box.addView(hint("Сверху — стёкла, снизу — руль и передние сиденья. Справа — задний диван. Волны показывают сторону обогрева."));
+                        barChoice(box, "Расположение", BarOptions.HEAT_LAYOUT,
+                                new String[]{"В одну строку", "В две строки", "Схема автомобиля"}, notify);
+                        box.addView(hint("В двух строках задние сиденья отделены чертой. На схеме стрелки слева означают обдув, подсветка стекла — обогрев."));
                         toggle(box, "Общая подложка", BarOptions.HEAT_BACKGROUND, false, notify);
                         barChoice(box, "Цвет индикаторов", BarOptions.HEAT_COLOR,
                                 new String[]{"Как в верхнем баре", "Монохромные", "Акцент темы", "Цветные"}, notify);

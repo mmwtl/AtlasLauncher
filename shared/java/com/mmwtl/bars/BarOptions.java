@@ -21,6 +21,7 @@ public final class BarOptions {
     public static final String DATE_TEXT = "sysui_bar_date_text_pct";
     public static final String HEATING = "heating";
     public static final String HEAT_COLOR = "sysui_bar_heating_color";
+    public static final String HEAT_LAYOUT = "sysui_bar_heating_layout";
     public static final String HEAT_STACK = "sysui_bar_heating_stack";
     public static final String HEAT_BACKGROUND = "sysui_bar_heating_background";
     public static final String[] VEHICLE = {"ambient", "indoor", "front_air", "windshield",

@@ -76,6 +76,19 @@ public class SystemUiBarsConfigTest {
     }
 
     @Test
+    public void heatingLayoutRespectsLegacyChoiceUntilExplicitlyChanged() {
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_LAYOUT));
+        values.put(BarOptions.HEAT_STACK, true);
+        assertEquals(1, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_LAYOUT));
+        values.put(BarOptions.HEAT_LAYOUT, 2);
+        assertEquals(2, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_LAYOUT));
+        values.put(BarOptions.HEAT_LAYOUT, 0);
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_LAYOUT));
+        values.put(BarOptions.HEAT_LAYOUT, 3);
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_LAYOUT));
+    }
+
+    @Test
     public void vehicleGroupsDefaultToHiddenWithAllReadingsSelected() {
         values.put(SystemUiBarsConfig.TOP_ORDER, "clock,@center,media,@right,wifi");
         SystemUiBarsConfig.migrateVehicleGroups(prefs);
