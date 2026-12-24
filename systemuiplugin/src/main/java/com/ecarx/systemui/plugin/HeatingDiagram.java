@@ -65,15 +65,18 @@ final class HeatingDiagram extends View {
         return (active & (1 << index)) != 0;
     }
 
-    private boolean sideColumn() {
-        return on(2) || on(5);
+    private static final int AIR_AND_WHEEL = (1 << 2) | (1 << 5);
+    private static final int GLASS_AND_SEATS = (1 << 3) | (1 << 4) | (0xf << 6);
+
+    static int viewportWidth(int mask) {
+        return ((mask & AIR_AND_WHEEL) != 0 ? 33 : 0) + ((mask & GLASS_AND_SEATS) != 0 ? 73 : 0);
     }
 
     void update(int mask, int availableHeight, TextView[] indicators) {
-        boolean hadColumn = sideColumn();
+        int previousWidth = viewportWidth(active);
         height = availableHeight;
         active = mask;
-        if (height != getMeasuredHeight() || hadColumn != sideColumn()) requestLayout();
+        if (height != getMeasuredHeight() || previousWidth != viewportWidth(mask)) requestLayout();
         StringBuilder description = new StringBuilder();
         for (int i = 2; i < indicators.length; i++) {
             if (on(i)) {
@@ -87,12 +90,13 @@ final class HeatingDiagram extends View {
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        int width = Math.round(height * (sideColumn() ? 106f : 73f) / 92f);
+        int width = Math.round(height * viewportWidth(active) / 92f);
         setMeasuredDimension(resolveSize(width, widthSpec), resolveSize(height, heightSpec));
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        float width = sideColumn() ? 106 : 73;
+        float width = viewportWidth(active);
+        if (width == 0) return;
         float scale = Math.min(getWidth() / width, getHeight() / 92f);
         canvas.save();
         canvas.translate((getWidth() - width * scale) / 2, (getHeight() - 92 * scale) / 2);
@@ -110,7 +114,14 @@ final class HeatingDiagram extends View {
             paint.setColor(tint);
             canvas.drawText(levels[0], 15.5f, y + 51, paint);
         }
-        if (sideColumn()) canvas.translate(33, 0);
+        if ((active & GLASS_AND_SEATS) != 0) {
+            if ((active & AIR_AND_WHEEL) != 0) canvas.translate(33, 0);
+            drawCar(canvas);
+        }
+        canvas.restore();
+    }
+
+    private void drawCar(Canvas canvas) {
         paint.setColor(outline);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2.4f);
@@ -133,6 +144,5 @@ final class HeatingDiagram extends View {
                 canvas.drawText(levels[i - 5], x + 11.5f, y + 19, paint);
             }
         }
-        canvas.restore();
     }
 }
