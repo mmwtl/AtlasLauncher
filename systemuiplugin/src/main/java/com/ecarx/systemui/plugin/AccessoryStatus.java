@@ -132,10 +132,12 @@ final class AccessoryStatus {
         float radius = size * .24f;
         fuelBackground.setCornerRadius(radius);
         fillBackground.setCornerRadii(new float[]{0, 0, 0, 0, radius, radius, radius, radius});
+        float fuelSp = textSp * options.getInt(BarOptions.FUEL_TEXT, 100) / 100f;
+        float temperatureSp = textSp * options.getInt(BarOptions.TEMP_TEXT, 100) / 100f;
         int pad = size / 5;
         for (TextView row : new TextView[]{free, remaining}) {
             row.setPadding(pad, 0, pad, 0);
-            row.setTextSize(textSp);
+            row.setTextSize(fuelSp);
             fitRow(row, height / 2);
         }
         heatBackground.setCornerRadius(size * .45f);
@@ -145,11 +147,11 @@ final class AccessoryStatus {
             int gap = Math.round(size * (temperature ? .10f : .03f));
             label.setPadding(gap, 0, gap, 0);
             label.setCompoundDrawablePadding(temperature ? gap : 0);
-            label.setTextSize(temperature ? textSp : textSp * .84f);
+            label.setTextSize(temperature ? temperatureSp : textSp * .84f);
             int side = size;
-            if (temperature && stacked) {
-                side = Math.min(Math.round(size * .7f), height / 2);
-                fitRow(label, height / 2);
+            if (temperature) {
+                if (stacked) side = Math.min(Math.round(size * .7f), height / 2);
+                fitRow(label, stacked ? height / 2 : height);
             }
             icons[i].setBounds(0, 0, side, side);
             label.setCompoundDrawables(temperature && !showIcons ? null : icons[i], null, null, null);
@@ -162,11 +164,11 @@ final class AccessoryStatus {
         }
     }
 
-    void tint(int primary, int heat, int accent, int pillFill) {
+    void tint(int primary, int heat, int fuelFill, int pillFill) {
         fuelBackground.setColor(pillFill);
-        fillBackground.setColor(accent);
+        fillBackground.setColor(fuelFill);
         free.setTextColor(primary);
-        remaining.setTextColor(Color.luminance(accent) > .18f ? Color.BLACK : Color.WHITE);
+        remaining.setTextColor(Color.luminance(fuelFill) > .18f ? Color.BLACK : Color.WHITE);
         heatBackground.setColor((heat & 0x00FFFFFF) | 0x26000000);
         for (int i = 0; i < indicators.length; i++) {
             int color = i < 2 ? primary : heat;

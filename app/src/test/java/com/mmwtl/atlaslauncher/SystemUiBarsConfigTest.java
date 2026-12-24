@@ -52,6 +52,22 @@ public class SystemUiBarsConfigTest {
     }
 
     @Test
+    public void temperatureAndFuelHaveIndependentTextSizesAndFuelColor() {
+        assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.TEMP_TEXT));
+        assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.FUEL_TEXT));
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.FUEL_COLOR));
+        values.put(BarOptions.TEMP_TEXT, 180);
+        values.put(BarOptions.FUEL_TEXT, 40);
+        values.put(BarOptions.FUEL_COLOR, 2);
+        assertEquals(150, SystemUiBarsConfig.getInt(prefs, BarOptions.TEMP_TEXT));
+        assertEquals(75, SystemUiBarsConfig.getInt(prefs, BarOptions.FUEL_TEXT));
+        assertEquals(2, SystemUiBarsConfig.getInt(prefs, BarOptions.FUEL_COLOR));
+        assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.TEXT));
+        values.put(BarOptions.FUEL_COLOR, 3);
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.FUEL_COLOR));
+    }
+
+    @Test
     public void vehicleGroupsDefaultToHiddenWithAllReadingsSelected() {
         values.put(SystemUiBarsConfig.TOP_ORDER, "clock,@center,media,@right,wifi");
         SystemUiBarsConfig.migrateVehicleGroups(prefs);

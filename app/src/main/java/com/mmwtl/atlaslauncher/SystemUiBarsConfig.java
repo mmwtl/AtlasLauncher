@@ -224,7 +224,8 @@ final class SystemUiBarsConfig {
     };
 
     static final String[] INT_KEYS = {
-            BarOptions.CLOCK_TEXT, BarOptions.DATE_TEXT, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON, BarOptions.MEDIA_TRANSPARENCY,
+            BarOptions.CLOCK_TEXT, BarOptions.DATE_TEXT, BarOptions.TEMP_TEXT, BarOptions.FUEL_TEXT,
+            BarOptions.FUEL_COLOR, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON, BarOptions.MEDIA_TRANSPARENCY,
             BarOptions.ZONES, BarOptions.GLASS,
             TOP_HEIGHT_DP,
             BOTTOM_HEIGHT_DP,
@@ -348,7 +349,8 @@ final class SystemUiBarsConfig {
     }
 
     static int defaultInt(String key) {
-        if (BarOptions.CLOCK_TEXT.equals(key) || BarOptions.DATE_TEXT.equals(key) || BarOptions.TEXT.equals(key) || BarOptions.ZONES.equals(key)) return 100;
+        if (BarOptions.CLOCK_TEXT.equals(key) || BarOptions.DATE_TEXT.equals(key)
+                || BarOptions.TEMP_TEXT.equals(key) || BarOptions.FUEL_TEXT.equals(key) || BarOptions.TEXT.equals(key) || BarOptions.ZONES.equals(key)) return 100;
         if (BarOptions.MEDIA_TRANSPARENCY.equals(key)) return 85;
         if (TOP_TRANSPARENCY.equals(key) || BOTTOM_TRANSPARENCY.equals(key)) return 60;
         if (TOP_HEIGHT_DP.equals(key)) return DEFAULT_TOP_HEIGHT_DP;
@@ -429,9 +431,10 @@ final class SystemUiBarsConfig {
         if (TOP_HEIGHT_DP.equals(key)) return clampTopHeightDp(raw);
         if (BOTTOM_HEIGHT_DP.equals(key)) return clampBottomHeightDp(raw);
         if (MEDIA_TEXT_PCT.equals(key) || TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return clampScalePct(raw);
-        if (BarOptions.CLOCK_TEXT.equals(key) || BarOptions.DATE_TEXT.equals(key) || BarOptions.TEXT.equals(key)) return clampScalePct(raw);
+        if (BarOptions.CLOCK_TEXT.equals(key) || BarOptions.DATE_TEXT.equals(key)
+                || BarOptions.TEMP_TEXT.equals(key) || BarOptions.FUEL_TEXT.equals(key) || BarOptions.TEXT.equals(key)) return clampScalePct(raw);
         if (BarOptions.MEDIA_TRANSPARENCY.equals(key) || BarOptions.ZONES.equals(key)) return Math.max(0, Math.min(100, raw));
-        if (BarOptions.MEDIA_COLOR.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
+        if (BarOptions.FUEL_COLOR.equals(key) || BarOptions.MEDIA_COLOR.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
         if (BarOptions.COLORS.equals(key)) return Math.max(0, Math.min(2, raw));
         if (BarOptions.GLASS.equals(key) || BarOptions.MEDIA_ICON.equals(key)) return Math.max(0, Math.min(3, raw));
         return raw;

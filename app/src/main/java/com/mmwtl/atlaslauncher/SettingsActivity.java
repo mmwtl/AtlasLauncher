@@ -2562,7 +2562,7 @@ public final class SettingsActivity extends ScaledActivity {
                     row.addView(remove, new LinearLayout.LayoutParams(dp(52), dp(50)));
                 } else {
                     boolean settings = isTop
-                            ? java.util.Arrays.asList("media", "gps", "carplay", "clock", "date", "app_chip", BarOptions.TEMPERATURE, BarOptions.HEATING).contains(id)
+                            ? java.util.Arrays.asList("media", "gps", "carplay", "clock", "date", "app_chip", BarOptions.TEMPERATURE, BarOptions.FUEL, BarOptions.HEATING).contains(id)
                             : java.util.Arrays.asList(BarOptions.ACTIONS).contains(id)
                                     || id.startsWith("shortcut_") || "volume".equals(id);
                     if (settings) {
@@ -2622,6 +2622,11 @@ public final class SettingsActivity extends ScaledActivity {
                     toggle(box, "Автоподключение CarPlay по USB", SystemUiBarsConfig.CARPLAY_USB_AUTO, false, notify);
                     box.addView(hint("Подключать iPhone без выбора между CarPlay и зарядкой. Смена активного устройства требует подтверждения."));
                     break;
+                case BarOptions.FUEL:
+                    addBarSlider(box, "Размер текста", BarOptions.FUEL_TEXT, 75, 150, notify);
+                    barChoice(box, "Цвет фона остатка", BarOptions.FUEL_COLOR,
+                            new String[]{"Как в верхнем баре", "Монохромный", "Акцент темы"}, notify);
+                    break;
                 case BarOptions.TEMPERATURE:
                 case BarOptions.HEATING:
                     for (int i = 0; i < BarOptions.VEHICLE.length; i++) {
@@ -2629,6 +2634,7 @@ public final class SettingsActivity extends ScaledActivity {
                         toggle(box, BarOptions.LABELS[i], BarOptions.vehicle(BarOptions.VEHICLE[i]), true, notify);
                     }
                     if (BarOptions.TEMPERATURE.equals(id)) {
+                        addBarSlider(box, "Размер текста", BarOptions.TEMP_TEXT, 75, 150, notify);
                         toggle(box, "В две строки", BarOptions.TEMP_STACK, false, notify);
                         toggle(box, "Показывать иконки", BarOptions.TEMP_ICONS, true, notify);
                         box.addView(hint("В первой строке — на улице, во второй — в салоне."));

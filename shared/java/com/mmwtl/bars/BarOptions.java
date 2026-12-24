@@ -8,6 +8,9 @@ public final class BarOptions {
     public static final String FUEL = "fuel";
     public static final String FUEL_MULTIPLIER = "telemetry_fuel_multiplier";
     public static final String FUEL_OFFSET = "telemetry_fuel_offset";
+    public static final String FUEL_TEXT = "sysui_bar_fuel_text_pct";
+    public static final String FUEL_COLOR = "sysui_bar_fuel_color";
+    public static final String TEMP_TEXT = "sysui_bar_temperature_text_pct";
     public static final String TEMP_STACK = "sysui_bar_temperature_stack";
     public static final String TEMP_ICONS = "sysui_bar_temperature_icons";
     public static final String TIME_STACK = "sysui_bar_time_stack";

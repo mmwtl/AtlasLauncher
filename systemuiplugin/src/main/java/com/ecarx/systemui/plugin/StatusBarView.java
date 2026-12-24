@@ -942,7 +942,9 @@ final class StatusBarView extends FrameLayout {
         int green = green(light);
         int blue = blue(light);
         int orange = orange(light);
-        accessories.tint(primary, mode == 2 ? orange : active, callAccent, pillFill);
+        int fuelColor = config.options.getInt(BarOptions.FUEL_COLOR);
+        boolean accentFuel = fuelColor == 2 || (fuelColor == 0 && mode != 0);
+        accessories.tint(primary, mode == 2 ? orange : active, accentFuel ? callAccent : primary, pillFill);
         satelliteCount.setTextColor(mode == 2 ? green : active);
         wpcIcon.setIconColor(mode == 2 ? green : active);
         usbIcon.setIconColor(mode == 2 ? blue : active);
