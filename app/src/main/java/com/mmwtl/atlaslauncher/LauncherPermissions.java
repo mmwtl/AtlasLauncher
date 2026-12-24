@@ -72,21 +72,26 @@ final class LauncherPermissions {
         String key = "user_setup_complete";
         try {
             ApplicationInfo info = app.getPackageManager().getActivityInfo(GestureActions.RECENTS, 0).applicationInfo;
-            if (!needsRecentsFix((info.flags & ApplicationInfo.FLAG_SYSTEM) != 0,
-                    Settings.Global.getInt(resolver, Settings.Global.DEVICE_PROVISIONED, -1),
-                    Settings.Secure.getInt(resolver, key, -1))) return "";
-            if (Settings.Secure.putInt(resolver, key, 1) && Settings.Secure.getInt(resolver, key, -1) == 1)
-                return "\n«Недавние» исправлены. Заново откройте нужные приложения.";
+            String deviceKey = Settings.Global.DEVICE_PROVISIONED;
+            int device = Settings.Global.getInt(resolver, deviceKey, -1);
+            int user = Settings.Secure.getInt(resolver, key, -1);
+            if (!needsRecentsFix((info.flags & ApplicationInfo.FLAG_SYSTEM) != 0, device, user)) return "";
+            if (device == 0) Settings.Global.putInt(resolver, deviceKey, 1);
+            if (user == 0) Settings.Secure.putInt(resolver, key, 1);
+            if (Settings.Global.getInt(resolver, deviceKey, -1) == 1
+                    && Settings.Secure.getInt(resolver, key, -1) == 1)
+                return "\nНастройка ГУ и пользователя отмечена как завершённая. Заново откройте нужные приложения.";
         } catch (PackageManager.NameNotFoundException missing) {
             return "";
         } catch (SecurityException denied) {
             // Report the failure without interrupting accessibility setup.
         }
-        return "\nНе удалось исправить «Недавние».";
+        return "\nНе удалось подтвердить завершение настройки ГУ и пользователя.";
     }
 
     static boolean needsRecentsFix(boolean systemRecents, int provisioned, int setupComplete) {
-        return systemRecents && provisioned == 1 && setupComplete == 0;
+        return systemRecents && ((provisioned == 0 && (setupComplete == 0 || setupComplete == 1))
+                || (provisioned == 1 && setupComplete == 0));
     }
 
     // The public API checks binding only while adding a concrete widget.

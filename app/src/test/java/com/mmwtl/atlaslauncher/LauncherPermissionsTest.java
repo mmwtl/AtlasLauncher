@@ -8,10 +8,13 @@ public class LauncherPermissionsTest {
     private static final String PKG = "com.geely.atlaslauncher";
     private static final String SERVICE = PKG + "/com.mmwtl.atlaslauncher.StockHomeRedirectService";
 
-    @Test public void fixesOnlyExplicitlyIncompleteSetupOnProvisionedOneOs() {
+    @Test public void fixesIncompleteDeviceOrUserSetupOnlyOnOneOs() {
         assertTrue(LauncherPermissions.needsRecentsFix(true, 1, 0));
         assertFalse(LauncherPermissions.needsRecentsFix(false, 1, 0));
-        assertFalse(LauncherPermissions.needsRecentsFix(true, 0, 0));
+        assertTrue(LauncherPermissions.needsRecentsFix(true, 0, 0));
+        assertTrue(LauncherPermissions.needsRecentsFix(true, 0, 1));
+        assertFalse(LauncherPermissions.needsRecentsFix(false, 0, 0));
+        assertFalse(LauncherPermissions.needsRecentsFix(true, 0, -1));
         assertFalse(LauncherPermissions.needsRecentsFix(true, 1, 1));
         assertFalse(LauncherPermissions.needsRecentsFix(true, -1, 0));
         assertFalse(LauncherPermissions.needsRecentsFix(true, 1, -1));
