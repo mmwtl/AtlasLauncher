@@ -420,6 +420,16 @@ final class StatusBarView extends FrameLayout {
         callPill = new LinearLayout(context);
         callPill.setGravity(Gravity.CENTER_VERTICAL);
         callPill.setBackground(callBackground);
+        callPill.setOnClickListener(v -> {
+            Intent intent = new Intent()
+                    .setClassName("com.geely.oneosphone", "com.geely.oneosphone.activity.GlyCallIngActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                safeContext.startActivity(intent, SystemActions.defaultDisplayOptions());
+            } catch (RuntimeException e) {
+                Log.w(SystemActions.TAG, "Cannot open OneOS call screen", e);
+            }
+        });
         callPill.setVisibility(GONE);
         callPill.setLayoutParams(wrapParams());
         callIcon = new ImageView(context);
