@@ -105,4 +105,14 @@ public class AndroidAutoStateTest {
         assertFalse(state.updateFromEvent("something-else", "", ""));
         assertTrue(state.connecting());
     }
+
+    @Test public void recognizesGeelyAndUpstreamOpenHeadUnitPackages() {
+        assertTrue(ProjectionController.isOpenHeadUnitPackage("com.geely.headunitrevived"));
+        assertTrue(ProjectionController.isOpenHeadUnitPackage("com.andrerinas.headunitrevived.geely"));
+        assertTrue(ProjectionController.isOpenHeadUnitPackage("com.andrerinas.headunitrevived"));
+        assertTrue(ProjectionController.isOpenHeadUnitPackage("com.andrerinas.openheadunit"));
+        assertFalse(ProjectionController.isOpenHeadUnitPackage(null));
+        assertFalse(ProjectionController.isOpenHeadUnitPackage(""));
+        assertFalse(ProjectionController.isOpenHeadUnitPackage("com.google.android.projection.gearhead"));
+    }
 }

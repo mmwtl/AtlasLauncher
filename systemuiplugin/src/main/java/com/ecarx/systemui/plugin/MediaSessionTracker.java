@@ -142,12 +142,8 @@ final class MediaSessionTracker {
         // AtlasMediaWidget publishes a display label, not a MediaSource.Id. Android
         // players use the app name in place of the Online label.
         BarIcons.Kind sourceIcon() {
-            switch (packageName) {
-                case "com.geely.headunitrevived":
-                case "com.andrerinas.headunitrevived.geely":
-                case "com.andrerinas.headunitrevived":
-                case "com.andrerinas.openheadunit":
-                    return BarIcons.Kind.SOURCE_PROJECTION;
+            if (ProjectionController.isOpenHeadUnitPackage(packageName)) {
+                return BarIcons.Kind.SOURCE_PROJECTION;
             }
             switch (source.toUpperCase(java.util.Locale.ROOT)) {
                 case "BT":

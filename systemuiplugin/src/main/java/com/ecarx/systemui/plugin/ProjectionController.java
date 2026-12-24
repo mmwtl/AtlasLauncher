@@ -39,7 +39,8 @@ import java.util.Locale;
 
 /**
  * Integrates stock OneOS CarPlay ({@code com.autolink.carplay} + {@code com.autolink.dcm})
- * and OpenHeadUnit Android Auto ({@code com.andrerinas.headunitrevived.geely}) with the custom
+ * and OpenHeadUnit Android Auto ({@code com.geely.headunitrevived},
+ * {@code com.andrerinas.headunitrevived*}, {@code com.andrerinas.openheadunit}) with the custom
  * status bar and Bluetooth popup.
  *
  * <p>Uses raw Binder transactions matching the decompiled OneOS AIDL descriptors so no OEM SDK
@@ -77,10 +78,12 @@ final class ProjectionController {
     static final int BT_CAP_IPHONE = 1;
     static final int BT_CAP_ANDROID = 2;
 
-    // OpenHeadUnit (Geely & generic builds)
+    // OpenHeadUnit (Geely mods & upstream builds)
     private static final String[] OHU_PACKAGES = {
+            "com.geely.headunitrevived",
             "com.andrerinas.headunitrevived.geely",
-            "com.andrerinas.headunitrevived"
+            "com.andrerinas.headunitrevived",
+            "com.andrerinas.openheadunit"
     };
     private static final String OHU_AUTOMATION_RECEIVER = "com.andrerinas.openheadunit.automation.AutomationReceiver";
     private static final String OHU_AUTOMATION_ACTIVITY = "com.andrerinas.openheadunit.main.AutomationActivity";
@@ -692,15 +695,21 @@ final class ProjectionController {
         }
     }
 
+    static boolean isOpenHeadUnitPackage(String pkg) {
+        if (pkg == null) return false;
+        for (String expected : OHU_PACKAGES) {
+            if (expected.equals(pkg)) return true;
+        }
+        return false;
+    }
+
     private boolean isOpenHeadUnitUid(int uid) {
         if (uid < 0) return false;
         try {
             String[] packages = context.getPackageManager().getPackagesForUid(uid);
             if (packages == null) return false;
             for (String pkg : packages) {
-                for (String expected : OHU_PACKAGES) {
-                    if (expected.equals(pkg)) return true;
-                }
+                if (isOpenHeadUnitPackage(pkg)) return true;
             }
         } catch (Throwable ignored) {
         }

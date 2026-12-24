@@ -14,6 +14,7 @@
     <queries>
         <package android:name="com.geely.atlaslauncher" />
         <package android:name="com.mmwtl.atlasmediawidget" />
+        <package android:name="com.geely.headunitrevived" />
         <package android:name="com.andrerinas.headunitrevived.geely" />
         <package android:name="com.andrerinas.headunitrevived" />
         <package android:name="com.andrerinas.openheadunit" />
