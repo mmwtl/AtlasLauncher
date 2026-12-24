@@ -1,11 +1,16 @@
 package com.ecarx.systemui.plugin;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.view.View;
 import android.widget.LinearLayout;
 
 /** Keep edge groups anchored and center the middle group within the available gap. */
 final class BarRow extends LinearLayout {
+    int zoneTransparency = 100;
+    boolean lightZones;
+    private final Paint zonePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     int[] percent;
     private final int[] slots = new int[3];
     int centerStart;
@@ -154,6 +159,25 @@ final class BarRow extends LinearLayout {
             LayoutParams lp = (LayoutParams) child.getLayoutParams();
             widths[zone(i)] += lp.leftMargin + child.getMeasuredWidth() + lp.rightMargin;
         }
+    }
+
+    @Override protected void dispatchDraw(Canvas canvas) {
+        if (zoneTransparency < 100) {
+            float dp = getResources().getDisplayMetrics().density;
+            zonePaint.setColor(BarConfig.background(lightZones ? 0xFFCAD2DB : 0xFF404854, zoneTransparency));
+            for (int z = 0; z < 3; z++) {
+                int left = getWidth(), right = 0;
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    if (zone(i) != z || child.getVisibility() != VISIBLE) continue;
+                    left = Math.min(left, child.getLeft());
+                    right = Math.max(right, child.getRight());
+                }
+                if (right > left) canvas.drawRoundRect(left + 2 * dp, 6 * dp, right - 2 * dp,
+                        getHeight() - 6 * dp, 20 * dp, 20 * dp, zonePaint);
+            }
+        }
+        super.dispatchDraw(canvas);
     }
 
     @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {

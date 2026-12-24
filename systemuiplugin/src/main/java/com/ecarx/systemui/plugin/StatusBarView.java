@@ -1,5 +1,7 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.BarOptions;
+
 import android.Manifest;
 import android.accessibilityservice.AccessibilityService;
 import android.animation.Animator;
@@ -143,6 +145,8 @@ final class StatusBarView extends FrameLayout {
     private final BarIcons.IconDrawable gpsIcon;
     private final ImageView wpcView;
     private final ImageView usbView;
+    private final TextView satelliteCount;
+    private final LinearLayout gpsGroup;
     private final ImageView gpsView;
     private final BarIcons.IconDrawable hotspotIcon;
     private final ImageView hotspotView;
@@ -263,6 +267,7 @@ final class StatusBarView extends FrameLayout {
         @Override
         public void onSatelliteStatusChanged(GnssStatus status) {
             ConnectivityHelper.recordGnssStatus(status);
+            if (config.options.getBoolean(BarOptions.GPS_COUNT)) refreshGps();
         }
     };
 
@@ -499,11 +504,21 @@ final class StatusBarView extends FrameLayout {
         usbView = addStatusIcon(usbIcon, dp(48), dp(8), null, null);
         usbView.setContentDescription("USB-флешка");
         usbView.setVisibility(GONE);
-        accessories = new AccessoryStatus(safeContext, wpcView, usbView);
+        accessories = new AccessoryStatus(safeContext, wpcView, usbView, topElements);
         gpsIcon = BarIcons.of(BarIcons.Kind.GPS, Color.WHITE);
         gpsView = addStatusIcon(gpsIcon, dp(48), dp(8),
                 v -> popupController.toggle(StatusPopupController.Tab.GPS),
                 null);
+
+        gpsGroup = new LinearLayout(context);
+        gpsGroup.setGravity(Gravity.CENTER_VERTICAL);
+        gpsGroup.setLayoutParams(wrapParams());
+        barRow.removeView(gpsView);
+        gpsGroup.addView(gpsView);
+        satelliteCount = new TextView(context);
+        satelliteCount.setSingleLine();
+        satelliteCount.setOnClickListener(v -> gpsView.performClick());
+        gpsGroup.addView(satelliteCount, wrapParams());
 
         hotspotIcon = BarIcons.of(BarIcons.Kind.HOTSPOT, Color.WHITE);
         hotspotView = addStatusIcon(hotspotIcon, dp(48), dp(8),
@@ -595,7 +610,7 @@ final class StatusBarView extends FrameLayout {
         topElements.put("volume", volumePill);
         topElements.put("wpc", wpcView);
         topElements.put("usb", usbView);
-        topElements.put("gps", gpsView);
+        topElements.put("gps", gpsGroup);
         topElements.put("hotspot", hotspotView);
         topElements.put("wifi", wifiView);
         topElements.put("bluetooth", btView);
@@ -640,7 +655,7 @@ final class StatusBarView extends FrameLayout {
         applyElementVisibility();
         applyWindowState(lastWindowState);
         syncLocationTracking();
-        if (attachedToWindow) accessories.update(config.topWpc, config.topUsb);
+        if (attachedToWindow) accessories.update(config);
         refreshAll();
     }
 
@@ -649,14 +664,17 @@ final class StatusBarView extends FrameLayout {
         float contentScale = Math.max(0.75f, Math.min(1.50f, scalePct / 100f));
         float scale = heightScale * contentScale;
         currentBarScale = scale;
+        float textScale = scale * Math.max(75, Math.min(150, config.options.getInt(BarOptions.TEXT, 100))) / 100f;
+        satelliteCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * textScale);
+        accessories.resize(dp(Math.round(38 * scale)), 21f * textScale);
 
         int padV = dp(Math.max(1, Math.round(4 * heightScale)));
         barRow.setPadding(dp(28), padV, dp(24), padV);
         int maxInnerPx = dp(Math.max(40, heightDp - 4));
 
-        clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f * scale);
-        dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f * scale);
-        appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * scale);
+        clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f * textScale);
+        dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f * textScale);
+        appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * textScale);
         appChipView.setWidth(dp(Math.round(180 * scale)));
         appChipView.setGravity(Gravity.CENTER);
         int pillPadV = dp(Math.max(2, Math.round(5 * heightScale)));
@@ -669,7 +687,7 @@ final class StatusBarView extends FrameLayout {
         volumePillBg.setCornerRadius(dp(Math.max(14, Math.round(20 * scale))));
         int volIconPx = Math.min(maxInnerPx - pillPadV * 2, dp(Math.max(28, Math.round(38 * scale))));
         resizeSquare(volumeIconView, volIconPx);
-        volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * scale);
+        volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * textScale);
 
         volumeTextView.setMinWidth((int) Math.ceil(volumeTextView.getPaint().measureText("100%")));
 
@@ -691,15 +709,17 @@ final class StatusBarView extends FrameLayout {
         resizeSquare(callIcon, Math.min(available, dp(Math.round(38 * scale))));
         caller.setPadding(dp(8), 0, dp(18), 0);
         caller.setMaxWidth(dp(Math.round(320 * scale)));
-        caller.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(available * .75f, dp(Math.round(24 * scale))));
+        caller.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(available * .75f, dp(Math.round(24 * textScale))));
         callTimer.setTextSize(TypedValue.COMPLEX_UNIT_PX, caller.getTextSize());
         callPill.setMinimumWidth(dp(30) + callIcon.getLayoutParams().width
                 + (int) Math.ceil(callTimer.getPaint().measureText("0:00:00")));
+        mediaNoteView.setVisibility(config.mediaIcon == 3 ? GONE : VISIBLE);
+        ((LinearLayout.LayoutParams) mediaCaptions.getLayoutParams()).leftMargin = config.mediaIcon == 3 ? 0 : dp(10);
         int iconDp = config.mediaCover ? 60 : 40;
         resizeSquare(mediaNoteView, Math.min(available, dp(Math.max(30, Math.round(iconDp * scale)))));
         mediaCaptions.setHorizontalGravity(config.mediaTwoLines && config.mediaCenter
                 ? Gravity.CENTER_HORIZONTAL : Gravity.START);
-        float textSp = Math.max(20f, 25f * scale) * config.mediaTextPct / 100f;
+        float textSp = Math.max(20f, 25f * textScale) * config.mediaTextPct / 100f;
         mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
         mediaArtistView.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp * 0.8f);
         int needed = mediaTitleView.getLineHeight() + (config.mediaTwoLines ? mediaArtistView.getLineHeight() : 0);
@@ -723,7 +743,7 @@ final class StatusBarView extends FrameLayout {
         resizeStatusIcon(settingsView, iconSize, iconPad);
 
         resizeSquare(netImgView, Math.min(maxInnerPx, dp(Math.max(26, Math.round(38 * scale)))));
-        netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * scale);
+        netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * textScale);
         netLabelView.setMinWidth((int) Math.ceil(netLabelView.getPaint().measureText("Без инета")));
     }
 
@@ -750,7 +770,7 @@ final class StatusBarView extends FrameLayout {
         applyMediaMarquee();
         applyMediaSnapshot(mediaTracker.snapshot());
         refreshProjectionIcons();
-        gpsView.setVisibility(config.topGps ? View.VISIBLE : View.GONE);
+        gpsGroup.setVisibility(config.topGps ? View.VISIBLE : View.GONE);
         hotspotView.setVisibility(config.topHotspot ? View.VISIBLE : View.GONE);
         wifiView.setVisibility(config.topWifi ? View.VISIBLE : View.GONE);
         btView.setVisibility(config.topBluetooth ? View.VISIBLE : View.GONE);
@@ -876,7 +896,8 @@ final class StatusBarView extends FrameLayout {
         handset.setIconColor(callAccent);
         caller.setTextColor(primary);
         callTimer.setTextColor(callAccent);
-        mediaPillBg.setColor(pillFill);
+        mediaPillBg.setColor(config.options.containsKey(BarOptions.MEDIA_TRANSPARENCY)
+                ? BarConfig.background(pillFill, config.options.getInt(BarOptions.MEDIA_TRANSPARENCY)) : pillFill);
         mediaNoteIcon.setIconColor(primary);
         mediaTitleView.setTextColor(primary);
         mediaArtistView.setTextColor(muted);
@@ -889,13 +910,20 @@ final class StatusBarView extends FrameLayout {
         volumeOverlay.setThemeColors(light, pillFill, primary, surface);
         floatingVolumeOverlay.setThemeColors(light, pillFill, primary, surface);
 
-        wpcIcon.setIconColor(primary);
-        usbIcon.setIconColor(primary);
-        gpsIcon.setIconColor(primary);
-        hotspotIcon.setIconColor(primary);
-        wifiIcon.setIconColor(primary);
-        btIcon.setIconColor(primary);
-        netIcon.setIconColor(primary);
+        int mode = config.options.getInt(BarOptions.COLORS);
+        int active = mode == 1 ? callAccent : primary;
+        int green = light ? 0xFF00785B : 0xFF65D7AE;
+        int blue = light ? 0xFF1264BE : 0xFF76BAFF;
+        int orange = light ? 0xFFB04605 : 0xFFFFAB69;
+        accessories.tint(primary, mode == 2 ? orange : active);
+        satelliteCount.setTextColor(mode == 2 ? green : active);
+        wpcIcon.setIconColor(mode == 2 ? green : active);
+        usbIcon.setIconColor(mode == 2 ? blue : active);
+        gpsIcon.setIconColor(mode == 2 ? green : active);
+        hotspotIcon.setIconColor(mode == 2 ? orange : active);
+        wifiIcon.setIconColor(mode == 2 ? green : active);
+        btIcon.setIconColor(mode == 2 ? blue : active);
+        netIcon.setIconColor(mode == 2 ? green : active);
         netLabelView.setTextColor(muted);
         settingsIcon.setIconColor(primary);
         popupController.setAppearance(light, config.topHeightDp, surface, primary, muted, pillFill, r.accent);
@@ -924,7 +952,7 @@ final class StatusBarView extends FrameLayout {
         calls.start();
         projectionController.start();
         syncLocationTracking();
-        accessories.update(config.topWpc, config.topUsb);
+        accessories.update(config);
         refreshAll();
         triggerInternetProbe(false);
         handler.removeCallbacks(periodicRefresh);
@@ -935,7 +963,7 @@ final class StatusBarView extends FrameLayout {
     protected void onDetachedFromWindow() {
         sampling.stop();
         attachedToWindow = false;
-        accessories.update(false, false);
+        accessories.update(null);
         stopHotspotClients();
         handler.removeCallbacks(periodicRefresh);
         touchingVolume = false;
@@ -999,7 +1027,11 @@ final class StatusBarView extends FrameLayout {
                     mediaArtistView.setSelected(twoLines);
                 }
             }
-            mediaCover.update(config.topMedia && config.mediaCover && mediaAvailable ? snapshot : null);
+            if (config.topMedia && config.mediaIcon == 2 && mediaAvailable) {
+                mediaCover.showSource(snapshot.packageName);
+            } else {
+                mediaCover.update(config.topMedia && config.mediaCover && mediaAvailable ? snapshot : null);
+            }
             applyHomeVisibility();
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "applyMediaSnapshot failed", t);
@@ -2089,7 +2121,11 @@ final class StatusBarView extends FrameLayout {
         try {
             ConnectivityHelper.GpsSnapshot gps = ConnectivityHelper.readGpsSnapshot(safeContext);
             gpsIcon.setConnectionState(gps.enabled, gps.hasFix);
+            boolean count = config.options.getBoolean(BarOptions.GPS_COUNT) && gps.enabled && gps.hasSatelliteInfo;
+            satelliteCount.setVisibility(count ? VISIBLE : GONE);
+            if (count) satelliteCount.setText(String.format(Locale.ROOT, "%d/%d", gps.usedSatellites, gps.totalSatellites));
         } catch (Throwable t) {
+            satelliteCount.setVisibility(GONE);
             gpsIcon.setConnectionState(false, false);
         }
     }
@@ -2128,7 +2164,7 @@ final class StatusBarView extends FrameLayout {
     private void refreshBluetooth() {
         try {
             boolean enabled = ConnectivityHelper.isBluetoothEnabled();
-            boolean connected = enabled && ConnectivityHelper.isAnyBluetoothConnected();
+            boolean connected = enabled && ConnectivityHelper.isPhoneConnected();
             btIcon.setConnectionState(enabled, connected);
         } catch (Throwable t) {
             btIcon.setConnectionState(false, false);

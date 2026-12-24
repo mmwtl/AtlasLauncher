@@ -742,6 +742,30 @@ final class ConnectivityHelper {
     }
 
     @SuppressLint("MissingPermission")
+    static boolean isPhoneConnected() {
+        try {
+            BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
+            if (bt == null || !bt.isEnabled()) return false;
+            for (int profile : BT_CONNECT_PROFILES) {
+                if (profile != PROFILE_HEADSET_CLIENT && profile != PROFILE_A2DP_SINK) continue;
+                try {
+                    if (bt.getProfileConnectionState(profile) == BluetoothAdapter.STATE_CONNECTED) return true;
+                } catch (RuntimeException ignored) {
+                    // Not all Android builds expose the car profiles.
+                }
+            }
+            for (BluetoothDevice device : bt.getBondedDevices()) {
+                android.bluetooth.BluetoothClass type = device.getBluetoothClass();
+                if (type != null && type.getMajorDeviceClass() == android.bluetooth.BluetoothClass.Device.Major.PHONE
+                        && isDeviceConnected(device)) return true;
+            }
+        } catch (RuntimeException ignored) {
+            // Bluetooth may be shutting down.
+        }
+        return false;
+    }
+
+    @SuppressLint("MissingPermission")
     static boolean isAnyBluetoothConnected() {
         try {
             BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();

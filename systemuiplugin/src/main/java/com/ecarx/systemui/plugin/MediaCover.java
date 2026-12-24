@@ -23,7 +23,22 @@ final class MediaCover {
         this.padding = padding;
     }
 
+    private String sourcePackage;
+
+    void showSource(String packageName) {
+        if (packageName != null && packageName.equals(sourcePackage)) return;
+        update(null);
+        if (TextUtils.isEmpty(packageName)) return;
+        try {
+            cover.setImageDrawable(cover.getContext().getPackageManager().getApplicationIcon(packageName));
+            sourcePackage = packageName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException | SecurityException ignored) {
+            // Keep the note for sources without a visible package.
+        }
+    }
+
     void update(MediaSessionTracker.Snapshot next) {
+        sourcePackage = null;
         boolean sameTrack = track != null && next != null
                 && TextUtils.equals(track.title, next.title)
                 && TextUtils.equals(track.artist, next.artist)

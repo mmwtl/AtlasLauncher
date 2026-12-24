@@ -421,7 +421,8 @@ public class SystemUiBarsControllerTest {
     public void keepsEmptyZonesAndSeveralCenteredItemsAcrossReload() {
         String[] top = SystemUiBarsConfig.DEFAULT_TOP_ORDER;
         java.util.List<String> order = BarOrder.parse("@center,media,clock,date,@right,wifi", top);
-        assertEquals("@center,media,clock,date,@right", String.join(",", order.subList(0, 5)));
+        int center = order.indexOf(BarOrder.CENTER);
+        assertEquals("@center,media,clock,date,@right", String.join(",", order.subList(center, center + 5)));
         assertEquals(order, BarOrder.parse(SystemUiBarsConfig.serializeOrder(order), top));
         assertEquals(BarOrder.parse("clock,media,wifi", top),
                 BarOrder.parse("@right,clock,media,@center,wifi", top));
@@ -480,7 +481,9 @@ public class SystemUiBarsControllerTest {
         assertEquals("android_auto", BarShortcutIcons.normalize("android_auto", "star"));
         assertEquals("camera_360", BarShortcutIcons.normalize("camera_360", "star"));
         assertEquals("car", BarShortcutIcons.normalize("car", "star"));
-        assertEquals(28, BarShortcutIcons.OPTIONS.length);
+        assertEquals("home_solid", BarShortcutIcons.normalize("home_solid", "star"));
+        assertEquals("fan", BarShortcutIcons.normalize("fan", "star"));
+        assertEquals(30, BarShortcutIcons.OPTIONS.length);
         assertEquals("phone", BarShortcutIcons.normalize("nonexistent", "phone"));
         assertEquals("camera", BarShortcutIcons.normalize("", "camera"));
 

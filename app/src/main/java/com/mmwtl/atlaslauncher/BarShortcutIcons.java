@@ -28,6 +28,8 @@ final class BarShortcutIcons {
     }
 
     static final Option[] OPTIONS = {
+            new Option("home_solid", "Домой"),
+            new Option("fan", "Вентилятор"),
             new Option("nav", "Навигация"),
             new Option("map", "Карта"),
             new Option("radar", "Радар"),
@@ -114,6 +116,12 @@ final class BarShortcutIcons {
             path.reset();
 
             switch (iconId) {
+                case "home_solid":
+                    CarShortcutIcons.home(canvas, u, fillPaint, path);
+                    break;
+                case "fan":
+                    CarShortcutIcons.fan(canvas, u, fillPaint, path);
+                    break;
                 case "nav":
                     path.moveTo(12f * u, 4.2f * u);
                     path.lineTo(19f * u, 19.2f * u);

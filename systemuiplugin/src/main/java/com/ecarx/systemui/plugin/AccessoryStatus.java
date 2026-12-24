@@ -1,5 +1,7 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.BarOptions;
+
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.os.Environment;
@@ -10,6 +12,10 @@ import android.os.storage.StorageVolume;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.Map;
 
 import java.lang.reflect.Method;
 import java.util.concurrent.Executors;
@@ -35,7 +41,24 @@ final class AccessoryStatus {
     private boolean showWpc;
     private boolean showUsb;
 
-    AccessoryStatus(Context context, ImageView wpc, View usb) {
+    private final TextView[] indicators = new TextView[BarOptions.VEHICLE.length];
+    private int enabled;
+    private int glass;
+
+    AccessoryStatus(Context context, ImageView wpc, View usb, Map<String, View> elements) {
+        BarIcons.Kind[] kinds = {BarIcons.Kind.OUTSIDE, BarIcons.Kind.CABIN, BarIcons.Kind.FRONT_AIR,
+                BarIcons.Kind.WINDSHIELD, BarIcons.Kind.REAR_HEAT, BarIcons.Kind.WHEEL,
+                BarIcons.Kind.DRIVER_HEAT, BarIcons.Kind.PASSENGER_HEAT};
+        for (int i = 0; i < indicators.length; i++) {
+            TextView label = new TextView(wpc.getContext());
+            label.setSingleLine();
+            label.setGravity(android.view.Gravity.CENTER);
+            label.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+            label.setCompoundDrawables(BarIcons.of(kinds[i], android.graphics.Color.WHITE), null, null, null);
+            label.setVisibility(View.GONE);
+            indicators[i] = label;
+            elements.put(BarOptions.VEHICLE[i], label);
+        }
         this.context = context;
         this.wpc = wpc;
         this.usb = usb;
@@ -46,19 +69,50 @@ final class AccessoryStatus {
         animation.addUpdateListener(a -> wpc.setImageLevel((int) a.getAnimatedValue()));
     }
 
-    void update(boolean charge, boolean storage) {
-        if (showWpc == charge && showUsb == storage) return;
+    void resize(int size, float textSp) {
+        for (TextView label : indicators) {
+            label.setTextSize(textSp);
+            android.graphics.drawable.Drawable icon = label.getCompoundDrawables()[0];
+            icon.setBounds(0, 0, size, size);
+            label.setCompoundDrawables(icon, null, null, null);
+        }
+    }
+
+    void tint(int primary, int heat) {
+        for (int i = 0; i < indicators.length; i++) {
+            int color = i < 2 ? primary : heat;
+            indicators[i].setTextColor(color);
+            ((BarIcons.IconDrawable) indicators[i].getCompoundDrawables()[0]).setIconColor(color);
+        }
+    }
+
+    void update(BarConfig config) {
+        boolean charge = config != null && config.topWpc;
+        boolean storage = config != null && config.topUsb;
+        int mask = 0;
+        if (config != null) {
+            for (int i = 0; i < indicators.length; i++) {
+                if (config.options.getBoolean(BarOptions.vehicle(BarOptions.VEHICLE[i]))) mask |= 1 << i;
+            }
+        }
+        int model = config == null ? 0 : config.options.getInt(BarOptions.GLASS);
+        if (showWpc == charge && showUsb == storage && enabled == mask && glass == model) return;
+        enabled = mask;
+        glass = model;
+        for (TextView indicator : indicators) indicator.setVisibility(View.GONE);
+        final int requested = mask;
         showWpc = charge;
         showUsb = storage;
         if (worker != null) worker.shutdownNow();
         worker = null;
         if (!charge) showCharge(null);
         if (!storage) usb.setVisibility(View.GONE);
-        if (!charge && !storage) return;
+        if (!charge && !storage && requested == 0) return;
 
         ScheduledExecutorService active = Executors.newSingleThreadScheduledExecutor();
         worker = active;
         active.scheduleWithFixedDelay(new Runnable() {
+            private final VehicleIndicators vehicle = new VehicleIndicators(context, model);
             private Object functions;
             private Method read;
             private boolean unavailable;
@@ -67,10 +121,21 @@ final class AccessoryStatus {
             public void run() {
                 boolean mounted = storage && hasStorage();
                 BarIcons.Kind charging = charge ? readCharge() : null;
+                String[] readings = requested == 0 ? null : vehicle.read(requested);
                 main.post(() -> {
                     if (worker != active) return;
                     usb.setVisibility(mounted ? View.VISIBLE : View.GONE);
                     showCharge(charging);
+                    if (readings != null) {
+                        for (int i = 0; i < indicators.length; i++) {
+                            TextView label = indicators[i];
+                            String value = readings[i];
+                            label.setVisibility(value == null ? View.GONE : View.VISIBLE);
+                            if (value == null || value.contentEquals(label.getText()) && label.getContentDescription() != null) continue;
+                            label.setText(value);
+                            label.setContentDescription(BarOptions.LABELS[i] + " " + value);
+                        }
+                    }
                 });
             }
 

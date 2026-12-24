@@ -43,8 +43,14 @@ public final class BarOrder {
                 }
             }
         }
+        // Place newly available indicators on the left without moving saved items.
+        List<String> indicators = new ArrayList<>();
+        for (String id : BarOptions.VEHICLE) if (remaining.remove(id)) indicators.add(id);
         order.addAll(remaining);
-        if (order.contains(CENTER) && order.indexOf(RIGHT) > order.indexOf(CENTER)) return order;
+        if (order.contains(CENTER) && order.indexOf(RIGHT) > order.indexOf(CENTER)) {
+            order.addAll(order.indexOf(CENTER), indicators);
+            return order;
+        }
         order.remove(CENTER);
         order.remove(RIGHT);
         // Legacy top orders pivot around media. Keep the two temperature controls with climate.
@@ -55,6 +61,7 @@ public final class BarOrder {
         if (end < order.size() && "temp_right".equals(order.get(end))) end++;
         order.add(end, RIGHT);
         order.add(start, CENTER);
+        order.addAll(start, indicators);
         return order;
     }
 }

@@ -1,0 +1,23 @@
+package com.mmwtl.bars;
+
+/** Preference names shared by the launcher editor and the OneOS plugin. */
+public final class BarOptions {
+    private BarOptions() {}
+
+    public static final String[] VEHICLE = {"ambient", "indoor", "front_air", "windshield",
+            "rear_heat", "wheel_heat", "driver_heat", "passenger_heat"};
+    public static final String[] LABELS = {"На улице", "В салоне", "Обдув лобового", "Обогрев лобового",
+            "Обогрев заднего стекла", "Обогрев руля", "Обогрев сиденья водителя", "Обогрев сиденья пассажира"};
+    public static final String[] ACTIONS = {"back", "home", "recents", "all_apps", "car_settings", "climate"};
+    public static final String GPS_COUNT = "sysui_bar_gps_count";
+    public static final String TEXT = "sysui_bar_top_text_pct";
+    public static final String COLORS = "sysui_bar_colors";
+    public static final String MEDIA_ICON = "sysui_bar_media_icon";
+    public static final String MEDIA_TRANSPARENCY = "sysui_bar_media_transparency";
+    public static final String ZONES = "sysui_bar_bottom_zone_transparency";
+    public static final String SPACES = "sysui_bar_bottom_spaces";
+    public static final String GLASS = "sysui_bar_windshield_model";
+
+    public static String vehicle(String id) { return "sysui_bar_top_" + id; }
+    public static String icon(String id) { return "sysui_bar_bottom_" + id + "_icon"; }
+}

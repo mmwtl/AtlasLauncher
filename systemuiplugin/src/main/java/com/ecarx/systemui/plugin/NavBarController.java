@@ -1,5 +1,6 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.BarOptions;
 import com.mmwtl.bars.BarAppearance;
 import com.mmwtl.bars.BarOrder;
 
@@ -1081,6 +1082,14 @@ final class NavBarController {
         if (navRowView == null || bottomElements.isEmpty()) return;
         navRowView.removeAllViews();
         navRowView.percent = config.bottomWidths;
+        navRowView.zoneTransparency = config.options.getInt(BarOptions.ZONES, 100);
+        for (String id : BarOptions.ACTIONS) {
+            FrameLayout button = (FrameLayout) bottomElements.get(id);
+            ImageView image = (ImageView) button.getChildAt(0);
+            BarIcons.IconDrawable icon = (BarIcons.IconDrawable) image.getDrawable();
+            icon.setKind(BarIcons.shortcutKind(config.options.getString(BarOptions.icon(id)),
+                    (BarIcons.Kind) image.getTag()));
+        }
         verticalDividers.clear();
         int dividerColor = lightStyle ? 0x22000000 : 0x26FFFFFF;
 
@@ -1187,6 +1196,7 @@ final class NavBarController {
         BarIcons.IconDrawable icon = BarIcons.of(iconKind, Color.WHITE);
         ImageView img = new ImageView(context);
         img.setImageDrawable(icon);
+        img.setTag(iconKind);
         btn.addView(img, new FrameLayout.LayoutParams(dp(iconDp), dp(iconDp), Gravity.CENTER));
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight);
@@ -1205,6 +1215,7 @@ final class NavBarController {
 
     private View addDivider(Context context, LinearLayout parent, boolean bindLiveRefs) {
         View divider = new View(context);
+        if (config.options.getBoolean(BarOptions.SPACES)) divider.setVisibility(View.INVISIBLE);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(scaledDp(58)));
         lp.leftMargin = dp(6);
         lp.rightMargin = dp(6);
@@ -1234,6 +1245,7 @@ final class NavBarController {
                 config.atlasDay, config.atlasNight);
         boolean light = r.light;
         this.lightStyle = light;
+        if (navRowView != null) navRowView.lightZones = light;
         int bgColor = BarConfig.background(r.surface, r.transparency);
         int fgColor = r.primary;
         int dividerColor = light ? 0x22000000 : 0x26FFFFFF;

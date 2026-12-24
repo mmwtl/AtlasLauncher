@@ -1,5 +1,6 @@
 package com.mmwtl.atlaslauncher;
 
+import com.mmwtl.bars.BarOptions;
 import com.mmwtl.bars.BarOrder;
 
 import android.content.Context;
@@ -98,7 +99,8 @@ final class SystemUiBarsConfig {
     static final String[] DEFAULT_TOP_ORDER = {
             "clock", "date", "app_chip", "media",
             "carplay", "android_auto",
-            "volume", "wpc", "usb", "gps", "hotspot", "wifi", "bluetooth", "network", "settings"
+            "volume", "wpc", "usb", "gps", "hotspot", "wifi", "bluetooth", "network", "settings",
+            "ambient", "indoor", "front_air", "windshield", "rear_heat", "wheel_heat", "driver_heat", "passenger_heat"
     };
 
     static final String[] DEFAULT_BOTTOM_ORDER = {
@@ -156,6 +158,10 @@ final class SystemUiBarsConfig {
     static final int SCALE_STEP_PCT = 5;
 
     static final String[] BOOL_KEYS = {
+            BarOptions.GPS_COUNT, BarOptions.SPACES,
+            BarOptions.vehicle("ambient"), BarOptions.vehicle("indoor"), BarOptions.vehicle("front_air"),
+            BarOptions.vehicle("windshield"), BarOptions.vehicle("rear_heat"), BarOptions.vehicle("wheel_heat"),
+            BarOptions.vehicle("driver_heat"), BarOptions.vehicle("passenger_heat"),
             TOP_CLOCK,
             TOP_DATE,
             TOP_HIDE_CLOCK_ON_HOME,
@@ -195,6 +201,8 @@ final class SystemUiBarsConfig {
     };
 
     static final String[] STRING_KEYS = {
+            BarOptions.icon("back"), BarOptions.icon("home"), BarOptions.icon("recents"),
+            BarOptions.icon("all_apps"), BarOptions.icon("car_settings"), BarOptions.icon("climate"),
             BOTTOM_ALL_APPS_TARGET,
             BOTTOM_CLIMATE_TARGET,
             BOTTOM_SHORTCUT_NAV_TARGET,
@@ -214,6 +222,8 @@ final class SystemUiBarsConfig {
     };
 
     static final String[] INT_KEYS = {
+            BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_ICON, BarOptions.MEDIA_TRANSPARENCY,
+            BarOptions.ZONES, BarOptions.GLASS,
             TOP_HEIGHT_DP,
             BOTTOM_HEIGHT_DP,
             MEDIA_TEXT_PCT, TOP_SCALE_PCT,
@@ -249,7 +259,8 @@ final class SystemUiBarsConfig {
     }
 
     static boolean defaultBool(String key) {
-        return !(MEDIA_COVER.equals(key) || MEDIA_TWO_LINES.equals(key) || MEDIA_CENTER.equals(key)
+        for (String id : BarOptions.VEHICLE) if (BarOptions.vehicle(id).equals(key)) return false;
+        return !(BarOptions.GPS_COUNT.equals(key) || BarOptions.SPACES.equals(key) || MEDIA_COVER.equals(key) || MEDIA_TWO_LINES.equals(key) || MEDIA_CENTER.equals(key)
                 || MEDIA_MARQUEE.equals(key) || CARPLAY_USB_AUTO.equals(key)
                 || TOP_HIDE_CLOCK_ON_HOME.equals(key)
                 || TOP_HIDE_APP_ON_HOME.equals(key)
@@ -294,6 +305,8 @@ final class SystemUiBarsConfig {
     }
 
     static int defaultInt(String key) {
+        if (BarOptions.TEXT.equals(key) || BarOptions.ZONES.equals(key)) return 100;
+        if (BarOptions.MEDIA_TRANSPARENCY.equals(key)) return 85;
         if (TOP_TRANSPARENCY.equals(key) || BOTTOM_TRANSPARENCY.equals(key)) return 60;
         if (TOP_HEIGHT_DP.equals(key)) return DEFAULT_TOP_HEIGHT_DP;
         if (BOTTOM_HEIGHT_DP.equals(key)) return DEFAULT_BOTTOM_HEIGHT_DP;
@@ -360,6 +373,7 @@ final class SystemUiBarsConfig {
 
     static int getInt(SharedPreferences prefs, String key) {
         int def = defaultInt(key);
+        if (BarOptions.MEDIA_ICON.equals(key) && isEnabled(prefs, MEDIA_COVER)) def = 1;
         // Preserve lower transparency for users who explicitly disabled the old experiment.
         if (prefs != null && !prefs.getBoolean(EDGE_TO_EDGE, true)) {
             if (TOP_TRANSPARENCY.equals(key) || BOTTOM_TRANSPARENCY.equals(key)) def = 10;
@@ -372,6 +386,10 @@ final class SystemUiBarsConfig {
         if (TOP_HEIGHT_DP.equals(key)) return clampTopHeightDp(raw);
         if (BOTTOM_HEIGHT_DP.equals(key)) return clampBottomHeightDp(raw);
         if (MEDIA_TEXT_PCT.equals(key) || TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return clampScalePct(raw);
+        if (BarOptions.TEXT.equals(key)) return clampScalePct(raw);
+        if (BarOptions.MEDIA_TRANSPARENCY.equals(key) || BarOptions.ZONES.equals(key)) return Math.max(0, Math.min(100, raw));
+        if (BarOptions.COLORS.equals(key)) return Math.max(0, Math.min(2, raw));
+        if (BarOptions.GLASS.equals(key) || BarOptions.MEDIA_ICON.equals(key)) return Math.max(0, Math.min(3, raw));
         return raw;
     }
 

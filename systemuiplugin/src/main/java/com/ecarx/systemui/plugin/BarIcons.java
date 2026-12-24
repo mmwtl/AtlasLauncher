@@ -20,7 +20,7 @@ import android.graphics.drawable.Drawable;
 final class BarIcons {
     enum Kind {
         BACK,
-        HOME,
+        HOME, HOME_SOLID, FAN,
         RECENTS,
         ALL_APPS,
         CAR_SETTINGS,
@@ -66,6 +66,7 @@ final class BarIcons {
         WPC_ERROR,
         USB,
         GPS,
+        OUTSIDE, CABIN, FRONT_AIR, WINDSHIELD, REAR_HEAT, DRIVER_HEAT, PASSENGER_HEAT,
         BLUETOOTH,
         NETWORK,
         SETTINGS,
@@ -87,6 +88,8 @@ final class BarIcons {
     static Kind shortcutKind(String iconId, Kind fallback) {
         if (iconId == null || iconId.isEmpty()) return fallback;
         switch (iconId) {
+            case "home_solid": return Kind.HOME_SOLID;
+            case "fan": return Kind.FAN;
             case "nav": return Kind.NAV;
             case "music": return Kind.MUSIC;
             case "phone": return Kind.PHONE;
@@ -230,6 +233,12 @@ final class BarIcons {
                     canvas.drawPath(path, strokePaint);
                     break;
 
+                case HOME_SOLID:
+                    CarShortcutIcons.home(canvas, u, fillPaint, path);
+                    break;
+                case FAN:
+                    CarShortcutIcons.fan(canvas, u, fillPaint, path);
+                    break;
                 case HOME:
                     path.reset();
                     path.moveTo(4.5f * u, 11.2f * u);
@@ -824,6 +833,65 @@ final class BarIcons {
                     }
                     break;
 
+                case OUTSIDE:
+                    canvas.drawCircle(12 * u, 17 * u, 3.5f*u, strokePaint);
+                    canvas.drawRoundRect(10 * u, 3 * u, 14 * u, 14 * u, 2 * u, 2 * u, strokePaint);
+                    canvas.drawLine(12 * u, 10 * u, 12 * u, 17 * u, strokePaint);
+                    break;
+                case CABIN:
+                    canvas.drawRoundRect(3 * u, 10 * u, 21 * u, 18 * u, 2 * u, 2 * u, strokePaint);
+                    path.reset();
+                    path.moveTo(5 * u, 10 * u);
+                    path.lineTo(8 * u, 5 * u);
+                    path.lineTo(16 * u, 5 * u);
+                    path.lineTo(19 * u, 10 * u);
+                    canvas.drawPath(path, strokePaint);
+                    canvas.drawCircle(7 * u, 14 * u, 1.4f*u, fillPaint);
+                    canvas.drawCircle(17 * u, 14 * u, 1.4f*u, fillPaint);
+                    break;
+                case DRIVER_HEAT:
+                case PASSENGER_HEAT:
+                    if (kind == Kind.PASSENGER_HEAT) canvas.scale(-1, 1, 12 * u, 12 * u);
+                    path.reset();
+                    path.moveTo(4 * u, 4 * u);
+                    path.lineTo(7 * u, 18 * u);
+                    path.lineTo(20 * u, 18 * u);
+                    canvas.drawPath(path, strokePaint);
+                    canvas.drawLine(9 * u, 21 * u, 18 * u, 21 * u, strokePaint);
+                    for (int x = 11; x <= 19; x += 4) {
+                        path.reset();
+                        path.moveTo(x*u, 14 * u);
+                        path.cubicTo((x+3) * u, 10 * u, (x-3) * u, 9 * u, x*u, 5 * u);
+                        canvas.drawPath(path, strokePaint);
+                    }
+                    break;
+                case FRONT_AIR:
+                case WINDSHIELD:
+                case REAR_HEAT:
+                    strokePaint.setStrokeWidth(1.5f*u);
+                    if (kind == Kind.REAR_HEAT) {
+                        canvas.drawRoundRect(2 * u, 5 * u, 22 * u, 19 * u, 2 * u, 2 * u, strokePaint);
+                    } else {
+                        path.reset();
+                        path.moveTo(2 * u, 7 * u);
+                        path.quadTo(12 * u, 1 * u, 22 * u, 7 * u);
+                        path.lineTo(19 * u, 19 * u);
+                        path.lineTo(5 * u, 19 * u);
+                        path.close();
+                        canvas.drawPath(path, strokePaint);
+                    }
+                    for (int x = 8; x <= 16; x += 4) {
+                        path.reset();
+                        path.moveTo(x*u, 16 * u);
+                        path.cubicTo((x+3) * u, 13 * u, (x-3) * u, 12 * u, x*u, 8 * u);
+                        if (kind == Kind.FRONT_AIR) {
+                            path.lineTo((x-1.6f) * u, 10 * u);
+                            path.moveTo(x*u, 8 * u);
+                            path.lineTo((x+1.6f) * u, 10 * u);
+                        }
+                        canvas.drawPath(path, strokePaint);
+                    }
+                    break;
                 case BLUETOOTH:
                     strokePaint.setStrokeWidth(Math.max(1.3f, 1.85f * u));
                     path.reset();
@@ -836,6 +904,14 @@ final class BarIcons {
                     canvas.drawPath(path, strokePaint);
                     if (indicator && !enabled) {
                         canvas.drawLine(4f * u, 4f * u, 20f * u, 20f * u, strokePaint);
+                    } else if (indicator && active) {
+                        for (int side = -1; side <= 1; side += 2) {
+                            path.reset();
+                            path.moveTo((12 + side * 6) * u, 10 * u);
+                            path.lineTo((12 + side * 8) * u, 12 * u);
+                            path.lineTo((12 + side * 6) * u, 14 * u);
+                            canvas.drawPath(path, strokePaint);
+                        }
                     } else if (accentBadge) {
                         fillPaint.setColor(badgeColor);
                         canvas.drawCircle(18.5f * u, 12f * u, 2.1f * u, fillPaint);

@@ -9,6 +9,36 @@ public final class CarShortcutIcons {
     private CarShortcutIcons() {
     }
 
+    public static void home(Canvas canvas, float u, Paint fill, Path path) {
+        path.reset();
+        path.moveTo(2 * u, 11 * u);
+        path.lineTo(12 * u, 2 * u);
+        path.lineTo(22 * u, 11 * u);
+        path.lineTo(20 * u, 11 * u);
+        path.lineTo(20 * u, 21 * u);
+        path.lineTo(14 * u, 21 * u);
+        path.lineTo(14 * u, 14 * u);
+        path.lineTo(10 * u, 14 * u);
+        path.lineTo(10 * u, 21 * u);
+        path.lineTo(4 * u, 21 * u);
+        path.lineTo(4 * u, 11 * u);
+        path.close();
+        canvas.drawPath(path, fill);
+    }
+
+    public static void fan(Canvas canvas, float u, Paint fill, Path path) {
+        canvas.drawCircle(12 * u, 12 * u, 1.7f * u, fill);
+        path.reset();
+        path.moveTo(10 * u, 10 * u);
+        path.cubicTo(3 * u, 2 * u, 17 * u, -1 * u, 14 * u, 6 * u);
+        path.lineTo(13 * u, 9.5f * u);
+        path.close();
+        for (int i = 0; i < 4; i++) {
+            canvas.drawPath(path, fill);
+            canvas.rotate(90, 12 * u, 12 * u);
+        }
+    }
+
     public static void carPlay(Canvas canvas, float u, Paint stroke, Paint fill, Path path) {
         canvas.drawArc(3 * u, 3 * u, 21 * u, 21 * u, 35, 290, false, stroke);
         path.reset();

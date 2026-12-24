@@ -1,5 +1,6 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.BarOptions;
 import com.mmwtl.bars.BarAppearance;
 import com.mmwtl.bars.BarOrder;
 
@@ -90,7 +91,8 @@ final class BarConfig {
     static final String[] DEFAULT_TOP_ORDER = {
             "clock", "date", "app_chip", "media",
             "carplay", "android_auto",
-            "volume", "wpc", "usb", "gps", "hotspot", "wifi", "bluetooth", "network", "settings"
+            "volume", "wpc", "usb", "gps", "hotspot", "wifi", "bluetooth", "network", "settings",
+            "ambient", "indoor", "front_air", "windshield", "rear_heat", "wheel_heat", "driver_heat", "passenger_heat"
     };
 
     static final String[] DEFAULT_BOTTOM_ORDER = {
@@ -144,7 +146,7 @@ final class BarConfig {
             DEFAULT_SCALE_PCT, DEFAULT_SCALE_PCT, true, false,
             false, false, false, false, DEFAULT_SCALE_PCT,
             0, 0, 60, 60, HANDLE_LINE, HIDE_SELECTED, "", 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, BarAppearance.THEME_MODE_AUTO
+            0, 0, 0, 0, 0, 0, 0, 0, BarAppearance.THEME_MODE_AUTO, Bundle.EMPTY
     );
 
     final boolean topClock;
@@ -251,7 +253,9 @@ final class BarConfig {
               int surface, int text, int muted,
               int daySurface, int dayText, int dayMuted, int dayAccent,
               int nightSurface, int nightText, int nightMuted, int nightAccent,
-              int atlasThemeMode) {
+              int atlasThemeMode, Bundle options) {
+        this.options = options;
+        this.mediaIcon = options.getInt(BarOptions.MEDIA_ICON, mediaCover ? 1 : 0);
         this.topClock = topClock;
         this.topDate = topDate;
         this.topHideClockOnHome = topHideClockOnHome;
@@ -261,7 +265,7 @@ final class BarConfig {
         this.onHomeHint = onHomeHint;
         this.topAppChip = topAppChip;
         this.topMedia = topMedia;
-        this.mediaCover = mediaCover;
+        this.mediaCover = mediaIcon == 1;
         this.mediaTwoLines = mediaTwoLines;
         this.mediaCenter = mediaCenter;
         this.mediaMarquee = mediaMarquee;
@@ -344,6 +348,28 @@ final class BarConfig {
         return (color & 0x00FFFFFF) | (Math.round(255 * (100 - transparency) / 100f) << 24);
     }
 
+    final Bundle options;
+    final int mediaIcon;
+
+    private static Bundle readOptions(Cursor c) {
+        Bundle options = new Bundle();
+        for (String id : BarOptions.VEHICLE) {
+            String key = BarOptions.vehicle(id);
+            options.putBoolean(key, colBool(c, key, false));
+        }
+        for (String id : BarOptions.ACTIONS) {
+            String key = BarOptions.icon(id);
+            options.putString(key, colStr(c, key));
+        }
+        options.putBoolean(BarOptions.GPS_COUNT, colBool(c, BarOptions.GPS_COUNT, false));
+        options.putBoolean(BarOptions.SPACES, colBool(c, BarOptions.SPACES, false));
+        for (String key : new String[]{BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_ICON,
+                BarOptions.MEDIA_TRANSPARENCY, BarOptions.ZONES, BarOptions.GLASS}) {
+            if (c.getColumnIndex(key) >= 0) options.putInt(key, colInt(c, key, 0));
+        }
+        return options;
+    }
+
     static BarConfig fromBundle(Bundle b) {
         if (b == null) return DEFAULT;
         return new BarConfig(
@@ -415,7 +441,7 @@ final class BarConfig {
                 b.getInt("color_surface"), b.getInt("color_text_primary"), b.getInt("color_text_secondary"),
                 b.getInt(COL_DAY_SURFACE), b.getInt(COL_DAY_TEXT), b.getInt(COL_DAY_MUTED), b.getInt(COL_DAY_ACCENT),
                 b.getInt(COL_NIGHT_SURFACE), b.getInt(COL_NIGHT_TEXT), b.getInt(COL_NIGHT_MUTED), b.getInt(COL_NIGHT_ACCENT),
-                b.getInt(COL_THEME_MODE, BarAppearance.THEME_MODE_AUTO)
+                b.getInt(COL_THEME_MODE, BarAppearance.THEME_MODE_AUTO), b
         );
     }
 
@@ -501,7 +527,7 @@ final class BarConfig {
                         colInt(c, "color_text_secondary", 0),
                         colInt(c, COL_DAY_SURFACE, 0), colInt(c, COL_DAY_TEXT, 0), colInt(c, COL_DAY_MUTED, 0), colInt(c, COL_DAY_ACCENT, 0),
                         colInt(c, COL_NIGHT_SURFACE, 0), colInt(c, COL_NIGHT_TEXT, 0), colInt(c, COL_NIGHT_MUTED, 0), colInt(c, COL_NIGHT_ACCENT, 0),
-                        colInt(c, COL_THEME_MODE, BarAppearance.THEME_MODE_AUTO)
+                        colInt(c, COL_THEME_MODE, BarAppearance.THEME_MODE_AUTO), readOptions(c)
                 );
             }
         } catch (Throwable t) {

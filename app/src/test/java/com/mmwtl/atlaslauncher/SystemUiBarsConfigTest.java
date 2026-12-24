@@ -6,6 +6,8 @@ import static org.junit.Assert.assertFalse;
 
 import android.content.SharedPreferences;
 
+import com.mmwtl.bars.BarOptions;
+
 import org.junit.Test;
 
 import java.lang.reflect.Proxy;
@@ -17,6 +19,47 @@ public class SystemUiBarsConfigTest {
     private final SharedPreferences prefs = (SharedPreferences) Proxy.newProxyInstance(
             SharedPreferences.class.getClassLoader(), new Class<?>[]{SharedPreferences.class},
             (proxy, method, args) -> values.getOrDefault(args[0], args[1]));
+
+    @Test
+    public void vehicleIndicatorsAreInitiallyHiddenAndCanBeReordered() {
+        values.put(SystemUiBarsConfig.TOP_ORDER, "clock,@center,media,@right,wifi");
+        java.util.List<String> order = SystemUiBarsConfig.getOrder(prefs, SystemUiBarsConfig.TOP_ORDER,
+                SystemUiBarsConfig.DEFAULT_TOP_ORDER);
+        assertEquals("clock", order.get(0));
+        assertEquals("@center", order.get(1 + BarOptions.VEHICLE.length));
+        values.put(SystemUiBarsConfig.TOP_ORDER, "clock,@center,media,@right,wifi,indoor");
+        assertTrue(SystemUiBarsConfig.getOrder(prefs, SystemUiBarsConfig.TOP_ORDER,
+                SystemUiBarsConfig.DEFAULT_TOP_ORDER).indexOf("indoor") > order.indexOf("@right"));
+        for (String id : BarOptions.VEHICLE) {
+            assertTrue(order.contains(id));
+            String key = BarOptions.vehicle(id);
+            assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(key));
+            assertFalse(SystemUiBarsConfig.isEnabled(prefs, key));
+        }
+        for (String id : BarOptions.ACTIONS) {
+            assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.STRING_KEYS).contains(BarOptions.icon(id)));
+        }
+        assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.ZONES));
+        assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.TEXT));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.GPS_COUNT));
+    }
+
+    @Test
+    public void explicitMediaIconOverridesLegacyCoverAndValuesAreBounded() {
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.MEDIA_ICON));
+        values.put(SystemUiBarsConfig.MEDIA_COVER, true);
+        assertEquals(1, SystemUiBarsConfig.getInt(prefs, BarOptions.MEDIA_ICON));
+        values.put(BarOptions.MEDIA_ICON, 0);
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.MEDIA_ICON));
+        values.put(BarOptions.MEDIA_ICON, 3);
+        assertEquals(3, SystemUiBarsConfig.getInt(prefs, BarOptions.MEDIA_ICON));
+        values.put(BarOptions.COLORS, 99);
+        values.put(BarOptions.TEXT, 0);
+        values.put(BarOptions.MEDIA_TRANSPARENCY, 170);
+        assertEquals(2, SystemUiBarsConfig.getInt(prefs, BarOptions.COLORS));
+        assertEquals(75, SystemUiBarsConfig.getInt(prefs, BarOptions.TEXT));
+        assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.MEDIA_TRANSPARENCY));
+    }
 
     @Test
     public void carPlayUsbAutoIsOptInAndIndependentOfIcon() {
