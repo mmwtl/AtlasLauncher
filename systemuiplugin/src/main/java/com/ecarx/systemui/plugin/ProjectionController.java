@@ -1,5 +1,6 @@
 package com.ecarx.systemui.plugin;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.AlertDialog;
 import android.hardware.usb.UsbDevice;
@@ -629,11 +630,39 @@ final class ProjectionController {
         }
     }
 
+    // Only on a user-initiated connection. Android 11 requires foreground location first.
+    @SuppressLint("SoonBlockedPrivateApi")
+    private void grantAndroidAutoLocation(String pkg) {
+        PackageManager pm = context.getPackageManager();
+        try {
+            String[] requested = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS).requestedPermissions;
+            if (requested == null) return;
+            for (String permission : new String[] {
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            }) {
+                if (!java.util.Arrays.asList(requested).contains(permission)
+                        || pm.checkPermission(permission, pkg) == PackageManager.PERMISSION_GRANTED) continue;
+                // The OneOS SystemUI shared UID holds GRANT_RUNTIME_PERMISSIONS.
+                PackageManager.class.getMethod("grantRuntimePermission", String.class, String.class,
+                        android.os.UserHandle.class).invoke(pm, pkg, permission, android.os.Process.myUserHandle());
+                if (pm.checkPermission(permission, pkg) != PackageManager.PERMISSION_GRANTED) {
+                    throw new SecurityException(permission);
+                }
+            }
+        } catch (ReflectiveOperationException | PackageManager.NameNotFoundException | RuntimeException e) {
+            Log.w(SystemActions.TAG, "Cannot grant location to " + pkg, e);
+            SystemActions.toast(context, "Разрешите Open Headunit доступ к геолокации «Всегда»");
+        }
+    }
+
     private boolean connectAndroidAuto(String pkg, ConnectivityHelper.BtDeviceItem deviceItem) {
         if (pkg == null) {
             SystemActions.toast(context, "OpenHeadUnit не установлен");
             return false;
         }
+        grantAndroidAutoLocation(pkg);
         if (deviceItem != null && deviceItem.device != null && !deviceItem.connected) {
             ConnectivityHelper.toggleBluetoothDevice(context, deviceItem.device, true);
         }
