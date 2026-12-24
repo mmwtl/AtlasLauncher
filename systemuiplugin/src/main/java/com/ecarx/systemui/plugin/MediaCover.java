@@ -20,6 +20,7 @@ final class MediaCover {
     private Uri coverUri;
     private String iconPackage;
     private boolean originalIcon;
+    private int iconResId;
     private int iconTint;
     private MediaSessionTracker.Snapshot track;
 
@@ -29,40 +30,6 @@ final class MediaCover {
         this.padding = padding;
     }
 
-    // AtlasMediaWidget PlayerIconStyle.CURATED. Resolve by name because resource
-    // IDs belong to the installed widget build and can change between versions.
-    static String playerLogo(String packageName) {
-        return switch (packageName) {
-            case "com.aimp.player" -> "ic_player_aimp";
-            case "com.foobar2000.foobar2000" -> "ic_player_foobar2000";
-            case "ru.mts.music.android" -> "ic_player_kionmusic";
-            case "com.badmanners.murglar2" -> "ic_player_murglar";
-            case "in.krosbits.musicolet" -> "ic_player_musicolet";
-            case "com.maxmpz.audioplayer" -> "ic_player_poweramp";
-            case "io.stellio.music" -> "ic_player_stellio";
-            case "ru.chan.music" -> "ic_player_wavesofsound";
-            case "ru.yandex.music" -> "ic_player_yandexmusic";
-            case "ru.yandex.radio" -> "ic_player_yandexradio";
-            case "com.zvooq.openplay" -> "ic_player_zvuk";
-            case "com.apple.android.music" -> "ic_player_applemusic";
-            case "com.audible.application" -> "ic_player_audible";
-            case "fm.castbox.audiobook.radio.podcast" -> "ic_player_castbox";
-            case "deezer.android.app" -> "ic_player_deezer";
-            case "org.xbmc.kodi" -> "ic_player_kodi";
-            case "com.plexapp.android" -> "ic_player_plex";
-            case "au.com.shiftyjelly.pocketcasts" -> "ic_player_pocketcasts";
-            case "com.bambuna.podcastaddict" -> "ic_player_podcastaddict";
-            case "com.soundcloud.android" -> "ic_player_soundcloud";
-            case "com.spotify.music" -> "ic_player_spotify";
-            case "com.aspiro.tidal" -> "ic_player_tidal";
-            case "com.uma.musicvk" -> "ic_player_vkmusic";
-            case "com.vkontakte.android" -> "ic_player_vk";
-            case "org.videolan.vlc" -> "ic_player_vlc";
-            case "com.google.android.apps.youtube.music" -> "ic_player_youtubemusic";
-            default -> null;
-        };
-    }
-
     void setIconTint(int color) {
         iconTint = color;
         if (!originalIcon && iconPackage != null && cover.getDrawable() != note) {
@@ -70,13 +37,14 @@ final class MediaCover {
         }
     }
 
-    void showPlayerIcon(String packageName, boolean original) {
-        if (packageName.equals(iconPackage) && original == originalIcon) return;
+    void showPlayerIcon(String packageName, boolean original, int playerIconResId) {
+        int id = original ? 0 : playerIconResId;
+        if (packageName.equals(iconPackage) && original == originalIcon && id == iconResId) return;
         update(null);
-        String logo = original ? null : playerLogo(packageName);
-        if (!original && logo == null) return;
+        if (!original && id == 0) return;
         iconPackage = packageName;
         originalIcon = original;
+        iconResId = id;
         PackageManager pm = cover.getContext().getPackageManager();
         ForkJoinPool.commonPool().execute(() -> {
             try {
@@ -86,12 +54,12 @@ final class MediaCover {
                 } else {
                     String widget = MediaSessionTracker.MEDIA_WIDGET_PACKAGE;
                     Resources resources = pm.getResourcesForApplication(widget);
-                    int id = resources.getIdentifier(logo, "drawable", widget);
-                    if (id == 0) return;
+                    if (!widget.equals(resources.getResourcePackageName(id))
+                            || !"drawable".equals(resources.getResourceTypeName(id))) return;
                     icon = resources.getDrawable(id, null).mutate();
                 }
                 cover.post(() -> {
-                    if (!packageName.equals(iconPackage) || original != originalIcon) return;
+                    if (!packageName.equals(iconPackage) || original != originalIcon || id != iconResId) return;
                     if (!original) icon.setTint(iconTint);
                     cover.setImageDrawable(icon);
                 });

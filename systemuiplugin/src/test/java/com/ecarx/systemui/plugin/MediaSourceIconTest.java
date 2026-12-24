@@ -9,14 +9,6 @@ public class MediaSourceIconTest {
         return new MediaSessionTracker.Snapshot(true, true, "Track", "", label, owner, true, 0).sourceIcon();
     }
 
-    @Test public void usesWidgetLogosOnlyForKnownPlayers() {
-        assertEquals("ic_player_aimp", MediaCover.playerLogo("com.aimp.player"));
-        assertEquals("ic_player_yandexmusic", MediaCover.playerLogo("ru.yandex.music"));
-        assertEquals("ic_player_vkmusic", MediaCover.playerLogo("com.uma.musicvk"));
-        assertEquals("ic_player_vk", MediaCover.playerLogo("com.vkontakte.android"));
-        assertEquals(null, MediaCover.playerLogo("unknown.player"));
-    }
-
     @Test public void matchesWidgetSourceLabels() {
         assertEquals(BarIcons.Kind.SOURCE_BT, icon("Bluetooth", ""));
         assertEquals(BarIcons.Kind.SOURCE_RADIO, icon("FM", ""));

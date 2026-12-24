@@ -1066,7 +1066,7 @@ final class StatusBarView extends FrameLayout {
             applyMediaTint();
             if (mediaKind == BarIcons.Kind.SOURCE_ONLINE && config.options.getBoolean(BarOptions.ONLINE_APP_ICON)
                     && !snapshot.packageName.isEmpty()) {
-                mediaCover.showPlayerIcon(snapshot.packageName, mediaColorMode() == 2);
+                mediaCover.showPlayerIcon(snapshot.packageName, mediaColorMode() == 2, snapshot.playerIconResId);
             } else {
                 mediaCover.update(config.topMedia && config.mediaCover && mediaAvailable ? snapshot : null);
             }

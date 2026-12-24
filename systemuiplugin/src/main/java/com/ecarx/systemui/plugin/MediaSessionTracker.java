@@ -58,6 +58,7 @@ final class MediaSessionTracker {
     static final String KEY_TITLE = "title";
     static final String KEY_ARTIST = "artist";
     static final String KEY_SOURCE = "source";
+    static final String KEY_PLAYER_ICON = "player_icon_res_id";
     static final String KEY_PACKAGE_NAME = "package_name";
     static final String KEY_UPDATED_AT = "updated_at";
     static final String KEY_CUSTOM_ACTIONS = "custom_actions";
@@ -109,6 +110,7 @@ final class MediaSessionTracker {
         final String packageName;
         final boolean fromWidget;
         final long updatedAt;
+        int playerIconResId;
         long duration = -1;
         long position = -1;
         long positionElapsed;
@@ -472,6 +474,7 @@ final class MediaSessionTracker {
                         true,
                         colLong(c, KEY_UPDATED_AT)
                 );
+                snapshot.playerIconResId = (int) colLong(c, KEY_PLAYER_ICON);
                 snapshot.duration = colLong(c, "duration_ms");
                 if (c.getColumnIndex("position_ms") >= 0) snapshot.position = colLong(c, "position_ms");
                 snapshot.positionElapsed = colLong(c, "position_elapsed_ms");
@@ -497,6 +500,7 @@ final class MediaSessionTracker {
                 true,
                 b.getLong(KEY_UPDATED_AT, 0L)
         );
+        snapshot.playerIconResId = b.getInt(KEY_PLAYER_ICON, 0);
         snapshot.duration = b.getLong("duration_ms", -1);
         snapshot.position = b.getLong("position_ms", -1);
         snapshot.positionElapsed = b.getLong("position_elapsed_ms", 0);
