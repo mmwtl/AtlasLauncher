@@ -1,5 +1,7 @@
 package com.ecarx.systemui.plugin;
 
+import android.annotation.SuppressLint;
+import android.app.Dialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
@@ -19,6 +21,8 @@ import android.os.Binder;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.InputType;
+import android.text.method.PasswordTransformationMethod;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextUtils;
@@ -32,6 +36,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -67,6 +72,10 @@ final class StatusPopupController {
     private ScrollView scroll;
     private boolean touching;
     private View popupRoot;
+    private Dialog passwordDialog;
+    private Dialog pairingDialog;
+    private BluetoothDevice pairingDevice;
+    private final Runnable pairingTimeout = this::dismissPairing;
     private LinearLayout contentContainer;
     private TextView tabWifiBtn;
     private TextView tabBtBtn;
@@ -628,6 +637,8 @@ final class StatusPopupController {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         b5Lp.leftMargin = dp(8);
         row.addView(b5, b5Lp);
+        row.addView(makeBandChip("Пароль", false, !busy, this::showHotspotPassword),
+                new LinearLayout.LayoutParams(b5Lp));
         return row;
     }
 
@@ -653,6 +664,203 @@ final class StatusPopupController {
             chip.setOnClickListener(v -> onClick.run());
         }
         return chip;
+    }
+
+    private LinearLayout dialogPanel(BarIcons.Kind kind, String title) {
+        LinearLayout panel = new LinearLayout(safeContext);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(28), dp(24), dp(28), dp(26));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(surface);
+        bg.setCornerRadius(dp(30));
+        bg.setStroke(dp(1), lightStyle ? 0x15000000 : 0x1CFFFFFF);
+        panel.setBackground(bg);
+
+        TextView heading = new TextView(safeContext);
+        heading.setText(title);
+        heading.setTextSize(25);
+        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        heading.setTextColor(primaryTextColor());
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        BarIcons.IconDrawable icon = BarIcons.of(kind, primaryTextColor());
+        icon.setSignalState(true, 4, false, 0);
+        icon.setBounds(0, 0, dp(42), dp(42));
+        heading.setCompoundDrawables(icon, null, null, null);
+        heading.setCompoundDrawablePadding(dp(12));
+        panel.addView(heading);
+        return panel;
+    }
+
+    private boolean showSystemDialog(Dialog dialog, LinearLayout panel, String action,
+                                     Runnable cancel, Runnable confirm) {
+        LinearLayout buttons = new LinearLayout(safeContext);
+        buttons.addView(makeFooterButton("Отмена", cancel), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView ok = makeBandChip(action, true, true, confirm);
+        ok.setTextSize(22);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+        lp.leftMargin = dp(14);
+        buttons.addView(ok, lp);
+        addWithTopMargin(panel, buttons, dp(22));
+
+        // Keep the keyboard in a focusable window independent of periodic popup refreshes.
+        android.view.Window window = dialog.getWindow();
+        window.requestFeature(android.view.Window.FEATURE_NO_TITLE);
+        window.setBackgroundDrawableResource(android.R.color.transparent);
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        window.setDimAmount(.5f);
+        boolean systemUi = "com.android.systemui".equals(safeContext.getPackageName());
+        window.setType(systemUi ? NavBarController.TYPE_OEM_DOCK : WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+        ScrollView scroll = new ScrollView(safeContext);
+        scroll.addView(panel);
+        dialog.setContentView(scroll);
+        int width = Math.min(dp(660), safeContext.getResources().getDisplayMetrics().widthPixels - dp(48));
+        window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        try {
+            dialog.show();
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(SystemActions.TAG, "Unable to show connectivity dialog", e);
+            return false;
+        }
+    }
+
+    static boolean validHotspotPassword(String password) {
+        return password.matches("[ -~]{8,63}");
+    }
+
+    private void showHotspotPassword() {
+        if (passwordDialog != null) return;
+        String password = ConnectivityHelper.hotspotPassword(safeContext);
+        if (password == null || "*".equals(password)) {
+            SystemActions.toast(safeContext, "ГУ не предоставило пароль точки доступа");
+            return;
+        }
+        Dialog dialog = new Dialog(safeContext);
+        LinearLayout panel = dialogPanel(BarIcons.Kind.HOTSPOT, "Пароль точки доступа");
+        LinearLayout field = new LinearLayout(safeContext);
+        field.setBackground(makeTileBackground(false));
+        field.setGravity(Gravity.CENTER_VERTICAL);
+        field.setPadding(dp(18), dp(10), dp(10), dp(10));
+        EditText input = new EditText(safeContext);
+        input.setSingleLine();
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        input.setSaveEnabled(false);
+        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        input.setTextColor(primaryTextColor());
+        input.setHintTextColor(mutedTextColor());
+        input.setBackground(null);
+        input.setTextSize(23);
+        input.setHint("Сейчас без пароля");
+        input.setContentDescription("Пароль точки доступа");
+        input.setText(password);
+        input.setSelectAllOnFocus(true);
+        field.addView(input, new LinearLayout.LayoutParams(0, dp(58), 1));
+        TextView reveal = makeBandChip("Показать", false, true, null);
+        reveal.setOnClickListener(v -> {
+            boolean hidden = input.getTransformationMethod() instanceof PasswordTransformationMethod;
+            input.setTransformationMethod(hidden ? null : PasswordTransformationMethod.getInstance());
+            reveal.setText(hidden ? "Скрыть" : "Показать");
+            input.setSelection(input.length());
+        });
+        field.addView(reveal);
+        addWithTopMargin(panel, field, dp(20));
+        String requirements = "8–63 символа: латинские буквы, цифры, пробелы и знаки.";
+        TextView info = makeEmptyHint(requirements
+                + " После смены пароля активная точка перезапустится. Подключите устройства заново.");
+        info.setPadding(dp(4), dp(14), dp(4), 0);
+        panel.addView(info);
+        dialog.setOnDismissListener(d -> passwordDialog = null);
+        boolean shown = showSystemDialog(dialog, panel, "Сохранить", dialog::dismiss, () -> {
+            String next = input.getText().toString();
+            if (next.equals(password)) {
+                dialog.dismiss();
+                return;
+            }
+            if (!validHotspotPassword(next)) {
+                info.setTextColor(errColor());
+                info.setText(requirements);
+                return;
+            }
+            if (!ConnectivityHelper.changeHotspotPassword(safeContext, next,
+                    () -> SystemActions.toast(safeContext, "Не удалось перезапустить точку доступа"))) {
+                info.setTextColor(errColor());
+                info.setText("ГУ не подтвердило смену пароля");
+                return;
+            }
+            dialog.dismiss();
+            SystemActions.toast(safeContext, "Пароль точки доступа изменён");
+            scheduleRefresh();
+        });
+        if (shown) passwordDialog = dialog;
+        else SystemActions.toast(safeContext, "Не удалось открыть настройки пароля");
+    }
+
+    static String pairingCode(int variant, int key) {
+        if (variant != BluetoothDevice.PAIRING_VARIANT_PASSKEY_CONFIRMATION || key < 0 || key > 999999) return null;
+        return String.format(Locale.ROOT, "%06d", key);
+    }
+
+    @SuppressLint("MissingPermission")
+    boolean showPairingRequest(Intent intent) {
+        BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+        String code = pairingCode(intent.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT, -1),
+                intent.getIntExtra(BluetoothDevice.EXTRA_PAIRING_KEY, -1));
+        if (device == null || code == null || pairingDialog != null) return false;
+        String name = device.getName();
+        Dialog dialog = new Dialog(safeContext);
+        dialog.setCancelable(false);
+        LinearLayout panel = dialogPanel(BarIcons.Kind.BLUETOOTH, "Сопряжение Bluetooth");
+        TextView prompt = makeEmptyHint("Сверьте код на устройстве «"
+                + (TextUtils.isEmpty(name) ? device.getAddress() : name) + "»");
+        prompt.setMaxLines(2);
+        prompt.setEllipsize(TextUtils.TruncateAt.END);
+        panel.addView(prompt);
+        TextView digits = new TextView(safeContext);
+        digits.setText(code);
+        digits.setTextColor(primaryTextColor());
+        digits.setTextSize(48);
+        digits.setTypeface(Typeface.MONOSPACE);
+        digits.setLetterSpacing(.15f);
+        digits.setGravity(Gravity.CENTER);
+        digits.setBackground(makeTileBackground(false));
+        digits.setPadding(0, dp(14), 0, dp(14));
+        panel.addView(digits);
+        if (!showSystemDialog(dialog, panel, "Подтвердить",
+                () -> confirmPairing(device, false), () -> confirmPairing(device, true))) return false;
+        pairingDevice = device;
+        pairingDialog = dialog;
+        handler.postDelayed(pairingTimeout, 30000);
+        return true;
+    }
+
+    @SuppressLint("MissingPermission")
+    private void confirmPairing(BluetoothDevice device, boolean accept) {
+        if (!device.equals(pairingDevice)) return;
+        dismissPairing();
+        try {
+            if (device.setPairingConfirmation(accept)) return;
+        } catch (RuntimeException ignored) {
+        }
+        SystemActions.toast(safeContext, "Не удалось ответить на запрос сопряжения");
+    }
+
+    void onBondStateChanged(Intent intent) {
+        BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+        int state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR);
+        if (device != null && device.equals(pairingDevice) && state != BluetoothDevice.BOND_BONDING) dismissPairing();
+    }
+
+    private void dismissPairing() {
+        handler.removeCallbacks(pairingTimeout);
+        if (pairingDialog != null) pairingDialog.dismiss();
+        pairingDialog = null;
+        pairingDevice = null;
+    }
+
+    void dismissDialogs() {
+        dismissPairing();
+        if (passwordDialog != null) passwordDialog.dismiss();
     }
 
     // ---- Bluetooth Tab ----

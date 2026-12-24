@@ -585,6 +585,49 @@ final class ConnectivityHelper {
         return "";
     }
 
+    // OneOS exposes WifiConfiguration.preSharedKey. Read a fresh config before writing
+    // so a password change leaves the SSID, band and security mode untouched.
+    private static WifiConfiguration hotspotConfig(WifiManager wifi) throws ReflectiveOperationException {
+        return (WifiConfiguration) WifiManager.class.getMethod("getWifiApConfiguration").invoke(wifi);
+    }
+
+    static String hotspotPassword(Context context) {
+        try {
+            WifiConfiguration config = hotspotConfig(context.getSystemService(WifiManager.class));
+            if (config == null) return null;
+            if (config.allowedKeyManagement.get(WifiConfiguration.KeyMgmt.NONE)) return "";
+            return config.preSharedKey;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    static boolean changeHotspotPassword(Context context, String password, Runnable onRestartFailure) {
+        HotspotState state = readHotspotState(context);
+        if (state.isBusy()) return false;
+        try {
+            WifiManager wifi = context.getSystemService(WifiManager.class);
+            WifiConfiguration config = hotspotConfig(wifi);
+            if (config == null) return false;
+            if (config.allowedKeyManagement.get(WifiConfiguration.KeyMgmt.NONE)) {
+                config.allowedKeyManagement.clear();
+                config.allowedKeyManagement.set(4); // OneOS WPA2_PSK
+            }
+            config.preSharedKey = password;
+            if (!Boolean.TRUE.equals(WifiManager.class.getMethod("setWifiApConfiguration", WifiConfiguration.class)
+                    .invoke(wifi, config)) || !password.equals(hotspotPassword(context))) return false;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return false;
+        }
+        if (state.isOn()) restartHotspot(context, onRestartFailure);
+        return true;
+    }
+
+    private static void restartHotspot(Context context, Runnable onFailure) {
+        setHotspotEnabled(context, false, onFailure);
+        MAIN.postDelayed(() -> setHotspotEnabled(context, true, onFailure), 800L);
+    }
+
     /** Returns true if SoftAP is configured for 5 GHz, false for 2.4 GHz. */
     static boolean isHotspotBand5Ghz(Context context) {
         try {
@@ -649,10 +692,7 @@ final class ConnectivityHelper {
                     Log.e(SystemActions.TAG, "setWifiApConfiguration apBand failed", t);
                 }
             }
-            if (updated && restartIfOn) {
-                setHotspotEnabled(context, false, null);
-                MAIN.postDelayed(() -> setHotspotEnabled(context, true, onRestartFailure), 800L);
-            }
+            if (updated && restartIfOn) restartHotspot(context, onRestartFailure);
         } catch (Throwable t) {
             Log.e(SystemActions.TAG, "setHotspotBand5Ghz failed", t);
         }

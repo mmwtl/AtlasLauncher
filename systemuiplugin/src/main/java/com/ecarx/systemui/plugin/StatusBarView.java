@@ -304,6 +304,13 @@ final class StatusBarView extends FrameLayout {
         public void onReceive(Context context, Intent intent) {
             try {
                 String action = intent != null ? intent.getAction() : null;
+                if (BluetoothDevice.ACTION_PAIRING_REQUEST.equals(action)) {
+                    if (isOrderedBroadcast() && popupController.showPairingRequest(intent)) abortBroadcast();
+                    return;
+                }
+                if (BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(action)) {
+                    popupController.onBondStateChanged(intent);
+                }
                 if (BarConfig.ACTION_HOME_VISIBILITY_CHANGED.equals(action)) {
                     launcherHomeVisible = intent.getBooleanExtra(BarConfig.EXTRA_ON_HOME, false);
                     applyHomeVisibility();
@@ -1052,6 +1059,7 @@ final class StatusBarView extends FrameLayout {
         hostStatusBar = null;
         hostStatusBarWindowStateField = null;
         hostStatusBarLookupDone = false;
+        popupController.dismissDialogs();
         popupController.dismiss();
         carVolume.stop();
         calls.stop();
@@ -1165,6 +1173,7 @@ final class StatusBarView extends FrameLayout {
                 filter.addAction(ConnectivityHelper.WIFI_AP_STATE_CHANGED);
                 filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
                 filter.addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED);
+                filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
                 filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
                 filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
                 filter.addAction(LocationManager.PROVIDERS_CHANGED_ACTION);
@@ -1179,6 +1188,16 @@ final class StatusBarView extends FrameLayout {
                     safeContext.registerReceiver(statusReceiver, filter);
                 }
                 receiverRegistered = true;
+                if (safeContext.checkSelfPermission("android.permission.BLUETOOTH_PRIVILEGED")
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    IntentFilter pairing = new IntentFilter(BluetoothDevice.ACTION_PAIRING_REQUEST);
+                    pairing.setPriority(IntentFilter.SYSTEM_HIGH_PRIORITY);
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        safeContext.registerReceiver(statusReceiver, pairing, Context.RECEIVER_EXPORTED);
+                    } else {
+                        safeContext.registerReceiver(statusReceiver, pairing);
+                    }
+                }
             } catch (Throwable t) {
                 Log.w(SystemActions.TAG, "Failed to register StatusBar receiver", t);
             }
