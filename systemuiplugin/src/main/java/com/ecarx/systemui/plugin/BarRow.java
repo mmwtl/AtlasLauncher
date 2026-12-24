@@ -2,6 +2,7 @@ package com.ecarx.systemui.plugin;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -191,20 +192,28 @@ final class BarRow extends LinearLayout {
     private void drawBackdrops(Canvas canvas) {
         Backdrop active = null;
         int left = 0, right = 0, activeZone = -1, height = 0;
+        float activeAlpha = 1f;
         for (int i = 0; i <= getChildCount(); i++) {
             View child = getChildAt(i);
-            if (child != null && child.getVisibility() == GONE) continue;
+            if (child != null && (child.getVisibility() == GONE || child.getAlpha() <= 0.01f)) continue;
             Object tag = child != null && child.getVisibility() == VISIBLE ? child.getTag() : null;
             Backdrop next = tag instanceof Backdrop ? (Backdrop) tag : null;
-            if (next != active || zone(i) != activeZone) {
+            float nextAlpha = child != null ? child.getAlpha() : 1f;
+            boolean sameAlpha = Math.abs(nextAlpha - activeAlpha) < 0.01f;
+            if (next != active || zone(i) != activeZone || !sameAlpha) {
                 if (active != null && backdropColors[active.ordinal()] != 0) {
-                    zonePaint.setColor(backdropColors[active.ordinal()]);
-                    int top = (getHeight() - height) / 2;
-                    float radius = BarOptions.backdropRadius(height, rounding);
-                    canvas.drawRoundRect(left, top, right, top + height, radius, radius, zonePaint);
+                    int base = backdropColors[active.ordinal()];
+                    int alpha = Math.round(Color.alpha(base) * activeAlpha);
+                    if (alpha > 0) {
+                        zonePaint.setColor((base & 0x00FFFFFF) | (alpha << 24));
+                        int top = (getHeight() - height) / 2;
+                        float radius = BarOptions.backdropRadius(height, rounding);
+                        canvas.drawRoundRect(left, top, right, top + height, radius, radius, zonePaint);
+                    }
                 }
                 active = next;
                 activeZone = zone(i);
+                activeAlpha = nextAlpha;
                 if (active != null) {
                     left = child.getLeft() - ((LayoutParams) child.getLayoutParams()).leftMargin * 3 / 4;
                     boolean stacked = (active == Backdrop.TIME || active == Backdrop.TEMP)

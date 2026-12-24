@@ -1740,7 +1740,31 @@ final class StatusBarView extends FrameLayout {
             volumeOverlay.setVisibility(View.GONE);
         }
         volumeOverlay.setAlpha(0f);
-        mediaPill.setAlpha(1f);
+        applyVolumeOverlayFade(0f);
+    }
+
+    private void applyVolumeOverlayFade(float progress) {
+        int pad = dp(4);
+        int ovLeft = volumeOverlay.getLeft();
+        int ovRight = volumeOverlay.getRight();
+        boolean active = progress > 0f && volumeOverlay.getVisibility() == View.VISIBLE && ovRight > ovLeft;
+        boolean needBarRowRedraw = false;
+        for (int i = 0; i < barRow.getChildCount(); i++) {
+            View item = barRow.getChildAt(i);
+            boolean overlaps = active && (item == mediaPill
+                    || (item.getVisibility() == View.VISIBLE
+                        && overlapsHorizontally(item.getLeft(), item.getRight(), ovLeft, ovRight, pad)));
+            float target = overlaps ? (1f - progress) : 1f;
+            if (item.getAlpha() != target) {
+                item.setAlpha(target);
+                if (item.getTag() instanceof Backdrop) needBarRowRedraw = true;
+            }
+        }
+        if (needBarRowRedraw) barRow.invalidate();
+    }
+
+    static boolean overlapsHorizontally(int itemLeft, int itemRight, int ovLeft, int ovRight, int pad) {
+        return itemRight > ovLeft - pad && itemLeft < ovRight + pad;
     }
 
     private void animateVolumeOverlay(float endProgress, long durationMs, boolean hideOnEnd) {
@@ -1756,7 +1780,7 @@ final class StatusBarView extends FrameLayout {
             float p = (float) a.getAnimatedValue();
             volumeOverlay.setAlpha(p);
             volumeOverlay.updateTransition();
-            mediaPill.setAlpha(1f - p);
+            applyVolumeOverlayFade(p);
         });
         anim.addListener(new AnimatorListenerAdapter() {
             private boolean cancelled;
@@ -1774,7 +1798,7 @@ final class StatusBarView extends FrameLayout {
                 if (cancelled) return;
                 if (hideOnEnd) {
                     volumeOverlay.setVisibility(View.GONE);
-                    mediaPill.setAlpha(1f);
+                    applyVolumeOverlayFade(0f);
                 }
             }
         });
@@ -2029,9 +2053,8 @@ final class StatusBarView extends FrameLayout {
         }
         int min = dp(Math.round(230 * currentBarScale));
         int preferred = Math.max(dp(Math.round(420 * currentBarScale)), anchored ? mediaPill.getWidth() : 0);
-        // A packed bar still needs a usable slider. Mask controls beneath it in this case.
-        volumeOverlay.maskControls = end - start < min;
-        if (volumeOverlay.maskControls) {
+        // A packed bar still needs a usable slider. Overlapping controls fade out beneath it.
+        if (end - start < min) {
             start = barRow.getPaddingLeft();
             end = getWidth() - barRow.getPaddingRight();
             preferred = min;
@@ -2044,6 +2067,7 @@ final class StatusBarView extends FrameLayout {
                 MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
         volumeOverlay.layout(x, y, x + w, y + h);
         volumeOverlay.updateTransition();
+        applyVolumeOverlayFade(volumeOverlay.getAlpha());
     }
 
     private final class VolumePillLayout extends LinearLayout {
@@ -2058,7 +2082,6 @@ final class StatusBarView extends FrameLayout {
         private int pillColor;
         private int foreground;
         private int surfaceColor;
-        private boolean maskControls;
         private float fraction = 0f;
 
         VolumePillLayout(Context context, boolean floating) {
@@ -2215,7 +2238,7 @@ final class StatusBarView extends FrameLayout {
                 float right = getWidth() + textView.getTranslationX();
                 float radius = mediaPillBg.getCornerRadius();
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(maskControls ? surfaceColor : pillColor);
+                paint.setColor(Color.alpha(pillColor) >= 0x40 ? pillColor : surfaceColor);
                 canvas.drawRoundRect(left, 0, right, getHeight(), radius, radius, paint);
             }
 

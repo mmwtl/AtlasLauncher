@@ -42,4 +42,12 @@ public class NavBarHideDelayTest {
         // Returning to Home or AtlasLauncher always clears temporary reveal state.
         assertFalse(NavBarController.shouldKeepRevealed(true, false, true, true, 5_000L, true));
     }
+
+    @Test
+    public void detectsVolumeOverlayHorizontalOverlapWithPadding() {
+        assertTrue(StatusBarView.overlapsHorizontally(400, 520, 500, 760, 4));
+        assertTrue(StatusBarView.overlapsHorizontally(762, 840, 500, 760, 4));
+        assertFalse(StatusBarView.overlapsHorizontally(300, 496, 500, 760, 4));
+        assertFalse(StatusBarView.overlapsHorizontally(764, 900, 500, 760, 4));
+    }
 }
