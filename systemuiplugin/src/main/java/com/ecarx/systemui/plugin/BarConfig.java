@@ -371,6 +371,7 @@ final class BarConfig {
             if (index >= 0) options.putFloat(key, c.getFloat(index));
         }
         options.putBoolean(BarOptions.ONLINE_APP_ICON, colBool(c, BarOptions.ONLINE_APP_ICON, false));
+        options.putBoolean(BarOptions.HEAT_STACK, colBool(c, BarOptions.HEAT_STACK, false));
         options.putBoolean(BarOptions.HEAT_BACKGROUND, colBool(c, BarOptions.HEAT_BACKGROUND, false));
         options.putBoolean(BarOptions.GPS_COUNT, colBool(c, BarOptions.GPS_COUNT, false));
         options.putBoolean(BarOptions.SPACES, colBool(c, BarOptions.SPACES, false));

@@ -85,6 +85,11 @@ public class SystemUiBarsConfigTest {
         assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.vehicle(BarOptions.FUEL)));
         assertTrue(SystemUiBarsConfig.isEnabled(prefs, BarOptions.TEMP_ICONS));
         assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.TEMP_STACK));
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(BarOptions.HEAT_STACK));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.HEAT_STACK));
+        values.put(BarOptions.HEAT_STACK, true);
+        assertTrue(SystemUiBarsConfig.isEnabled(prefs, BarOptions.HEAT_STACK));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.HEAT_BACKGROUND));
         assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.TIME_STACK));
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.CLOCK_TEXT));
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.DATE_TEXT));
