@@ -378,6 +378,7 @@ final class BarConfig {
         }
         options.putBoolean(BarOptions.ONLINE_APP_ICON, colBool(c, BarOptions.ONLINE_APP_ICON, false));
         options.putBoolean(BarOptions.HEAT_STACK, colBool(c, BarOptions.HEAT_STACK, false));
+        options.putBoolean(BarOptions.AA_NO_UI, colBool(c, BarOptions.AA_NO_UI, false));
         options.putBoolean(BarOptions.WPC_PIN, colBool(c, BarOptions.WPC_PIN, false));
         options.putBoolean(BarOptions.GPS_COUNT, colBool(c, BarOptions.GPS_COUNT, false));
         options.putBoolean(BarOptions.SPACES, colBool(c, BarOptions.SPACES, false));

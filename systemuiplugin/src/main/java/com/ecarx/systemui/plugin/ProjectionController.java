@@ -114,6 +114,7 @@ final class ProjectionController {
     private String usbName = "";
     private int usbDeviceId = -1;
     private boolean carPlayUsbAuto;
+    private boolean androidAutoNoUi;
     private final Runnable cancelSwitch = this::expireSwitch;
     private boolean carPlayTimerRunning;
     private final Runnable checkStart = () -> {
@@ -596,6 +597,10 @@ final class ProjectionController {
     }
 
     // ---- OpenHeadUnit (Android Auto) actions ----
+
+    void setAndroidAutoNoUi(boolean enabled) {
+        androidAutoNoUi = enabled;
+    }
 
     boolean handleAndroidAutoTap(ConnectivityHelper.BtDeviceItem deviceItem) {
         String pkg = findOpenHeadUnitPackage();
@@ -1187,6 +1192,9 @@ final class ProjectionController {
                 Intent broadcast = new Intent(action);
                 broadcast.setComponent(new ComponentName(pkg, receiverClass));
                 broadcast.addFlags(Intent.FLAG_RECEIVER_FOREGROUND | Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+                if (androidAutoNoUi && (OHU_ACTION_START_WIRELESS.equals(action) || OHU_ACTION_CONNECT.equals(action))) {
+                    broadcast.putExtra("no_ui", true);
+                }
                 if (deviceItem != null && OHU_ACTION_CONNECT.equals(action)) {
                     if (deviceItem.address != null && !deviceItem.address.isEmpty()) {
                         broadcast.putExtra("mac", deviceItem.address);

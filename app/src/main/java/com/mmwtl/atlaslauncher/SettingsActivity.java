@@ -2745,6 +2745,9 @@ public final class SettingsActivity extends ScaledActivity {
                     }
                     break;
                 case "android_auto":
+                    toggle(box, "Подключать без открытия проекции", BarOptions.AA_NO_UI, false, notify);
+                    box.addView(hint("Android Auto подключится в фоне. Чтобы открыть проекцию, нажмите значок Android Auto в верхнем баре или плитку в панели Bluetooth."));
+                    break;
                 case "hotspot":
                 case "wifi":
                 case "bluetooth":
@@ -4847,6 +4850,9 @@ public final class SettingsActivity extends ScaledActivity {
                         extra.add(new SettingsSearch.Entry(barsTab, "Количество спутников GPS", itemPath,
                                 "спутники навигация подложка подключений прозрачность",
                                 true, target, expList, openGear));
+                    } else if ("android_auto".equals(id)) {
+                        extra.add(new SettingsSearch.Entry(barsTab, "Подключать без открытия проекции", itemPath,
+                                "Android Auto Open Headunit AA в фоне", true, target, expList, openGear));
                     } else if ("carplay".equals(id)) {
                         extra.add(new SettingsSearch.Entry(barsTab, "Автоподключение CarPlay по USB", itemPath,
                                 "iphone usb проекция подложка carplay android auto прозрачность",

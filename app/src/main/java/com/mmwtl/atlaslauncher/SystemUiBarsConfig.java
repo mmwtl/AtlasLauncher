@@ -176,7 +176,7 @@ final class SystemUiBarsConfig {
             TOP_KEEP_SPACE,
             TOP_APP_CHIP,
             TOP_MEDIA, MEDIA_COVER, MEDIA_TWO_LINES, MEDIA_CENTER, MEDIA_MARQUEE,
-            TOP_CARPLAY, CARPLAY_USB_AUTO,
+            TOP_CARPLAY, CARPLAY_USB_AUTO, BarOptions.AA_NO_UI,
             TOP_ANDROID_AUTO,
             TOP_VOLUME,
             TOP_WPC,
@@ -277,7 +277,7 @@ final class SystemUiBarsConfig {
                 || BarOptions.vehicle(BarOptions.HEATING).equals(key) || BarOptions.HEAT_STACK.equals(key)
                 || BarOptions.HEAT_BACKGROUND.equals(key)) return false;
         return !(BarOptions.ONLINE_APP_ICON.equals(key) || BarOptions.WPC_PIN.equals(key) || BarOptions.GPS_COUNT.equals(key) || BarOptions.SPACES.equals(key) || MEDIA_COVER.equals(key) || MEDIA_TWO_LINES.equals(key) || MEDIA_CENTER.equals(key)
-                || MEDIA_MARQUEE.equals(key) || CARPLAY_USB_AUTO.equals(key)
+                || MEDIA_MARQUEE.equals(key) || CARPLAY_USB_AUTO.equals(key) || BarOptions.AA_NO_UI.equals(key)
                 || TOP_HIDE_CLOCK_ON_HOME.equals(key)
                 || TOP_HIDE_APP_ON_HOME.equals(key)
                 || TOP_HIDE_MEDIA_ON_HOME.equals(key)

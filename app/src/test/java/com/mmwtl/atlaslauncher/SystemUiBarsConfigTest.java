@@ -211,6 +211,16 @@ public class SystemUiBarsConfigTest {
     }
 
     @Test
+    public void androidAutoNoUiIsOptInAndIndependentOfIcon() {
+        String key = BarOptions.AA_NO_UI;
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(key));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, key));
+        values.put(key, true);
+        values.put(SystemUiBarsConfig.TOP_ANDROID_AUTO, false);
+        assertTrue(SystemUiBarsConfig.isEnabled(prefs, key));
+    }
+
+    @Test
     public void carPlayUsbAutoIsOptInAndIndependentOfIcon() {
         String key = SystemUiBarsConfig.CARPLAY_USB_AUTO;
         assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(key));
