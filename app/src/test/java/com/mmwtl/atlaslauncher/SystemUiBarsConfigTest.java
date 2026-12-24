@@ -90,6 +90,15 @@ public class SystemUiBarsConfigTest {
         values.put(BarOptions.HEAT_STACK, true);
         assertTrue(SystemUiBarsConfig.isEnabled(prefs, BarOptions.HEAT_STACK));
         assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.HEAT_BACKGROUND));
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.INT_KEYS).contains(BarOptions.HEAT_COLOR));
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_COLOR));
+        for (int choice = 1; choice <= 3; choice++) {
+            values.put(BarOptions.HEAT_COLOR, choice);
+            assertEquals(choice, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_COLOR));
+        }
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.COLORS));
+        values.put(BarOptions.HEAT_COLOR, 4);
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_COLOR));
         assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.TIME_STACK));
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.CLOCK_TEXT));
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.DATE_TEXT));

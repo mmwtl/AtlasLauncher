@@ -2647,6 +2647,8 @@ public final class SettingsActivity extends ScaledActivity {
                         toggle(box, "В две строки", BarOptions.HEAT_STACK, false, notify);
                         box.addView(hint("Сверху — обдув и обогревы стёкол, снизу — руль и сиденья."));
                         toggle(box, "Общая подложка", BarOptions.HEAT_BACKGROUND, false, notify);
+                        barChoice(box, "Цвет индикаторов", BarOptions.HEAT_COLOR,
+                                new String[]{"Как в верхнем баре", "Монохромные", "Акцент темы", "Цветные"}, notify);
                         barChoice(box, "Обогрев лобового стекла", BarOptions.GLASS,
                                 new String[]{"Atlas", "Preface", "Cityray", "Atlas 2026"}, notify);
                     }

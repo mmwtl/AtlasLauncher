@@ -78,7 +78,7 @@ final class AccessoryStatus {
     AccessoryStatus(Context context, ImageView wpc, View usb, Map<String, View> elements) {
         temperatures = group(wpc.getContext());
         heating = group(wpc.getContext());
-        heating.setGravity(Gravity.CENTER);
+        heating.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         glassRow = group(wpc.getContext());
         seatRow = group(wpc.getContext());
         heating.addView(glassRow);
@@ -185,9 +185,14 @@ final class AccessoryStatus {
                 label.setGravity(stacked ? Gravity.END | Gravity.CENTER_VERTICAL : Gravity.CENTER);
                 if (stacked) side = Math.min(Math.round(size * .7f), height / 2);
                 fitRow(label, stacked ? height / 2 : height);
-            } else if (heatStack) {
-                side = Math.min(size, heatHeight);
-                fitRow(label, heatHeight);
+            } else {
+                if (heatStack) {
+                    side = Math.min(size, heatHeight);
+                    fitRow(label, heatHeight);
+                }
+                // Reserve the same digit slot for the glass icons as for the heating levels.
+                int digit = (int) Math.ceil(label.getPaint().measureText("0"));
+                label.setMinWidth(heatStack ? side + 2 * gap + digit : 0);
             }
             icons[i].setBounds(0, 0, side, side);
             label.setCompoundDrawables(temperature && !showIcons ? null : icons[i], null, null, null);

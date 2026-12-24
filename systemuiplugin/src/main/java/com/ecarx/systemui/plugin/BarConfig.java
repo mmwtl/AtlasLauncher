@@ -376,7 +376,7 @@ final class BarConfig {
         options.putBoolean(BarOptions.GPS_COUNT, colBool(c, BarOptions.GPS_COUNT, false));
         options.putBoolean(BarOptions.SPACES, colBool(c, BarOptions.SPACES, false));
         for (String key : new String[]{BarOptions.CLOCK_TEXT, BarOptions.DATE_TEXT, BarOptions.TEMP_TEXT, BarOptions.FUEL_TEXT,
-                BarOptions.FUEL_COLOR, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON,
+                BarOptions.FUEL_COLOR, BarOptions.HEAT_COLOR, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON,
                 BarOptions.MEDIA_TRANSPARENCY, BarOptions.ZONES, BarOptions.GLASS}) {
             if (c.getColumnIndex(key) >= 0) options.putInt(key, colInt(c, key, 0));
         }
