@@ -281,6 +281,7 @@ final class AccessoryStatus {
                 label.setMinWidth(side + 2 * gap + digit);
             } else {
                 side = Math.min(side, heatHeight);
+                fitRow(label, heatHeight);
                 label.setMinWidth(0);
             }
             icons[i].setBounds(0, 0, side, side);

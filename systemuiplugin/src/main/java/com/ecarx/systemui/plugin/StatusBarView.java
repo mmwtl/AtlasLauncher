@@ -668,9 +668,9 @@ final class StatusBarView extends FrameLayout {
     }
 
     private void applyHeightScale(int heightDp, int scalePct) {
-        float heightScale = Math.max(0.78f, Math.min(1.25f, heightDp / (float) BarConfig.DEFAULT_TOP_HEIGHT_DP));
+        float heightScale = heightDp / (float) BarConfig.DEFAULT_TOP_HEIGHT_DP;
         float contentScale = Math.max(0.75f, Math.min(1.50f, scalePct / 100f));
-        float scale = heightScale * contentScale;
+        float scale = Math.max(0.78f, Math.min(1.25f, heightScale)) * contentScale;
         currentBarScale = scale;
         float textScale = scale * Math.max(75, Math.min(150, config.options.getInt(BarOptions.TEXT, 100))) / 100f;
         satelliteCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * textScale);
@@ -681,11 +681,12 @@ final class StatusBarView extends FrameLayout {
 
         int barContentHeight = dp(heightDp) - 2 * padV;
         int pillPadV = dp(Math.max(2, Math.round(5 * heightScale)));
-        int single = Math.min(barContentHeight, dp(Math.round(47 * scale)));
-        int doubled = Math.min(barContentHeight, dp(Math.round(70 * scale)));
+        // Preserve the 56/84 dp backgrounds of the 96 dp bar at every content scale.
+        int single = Math.min(barContentHeight, dp(Math.round(56 * heightScale)));
+        int doubled = Math.min(barContentHeight, dp(Math.round(84 * heightScale)));
         barRow.singleHeight = single;
         barRow.doubleHeight = doubled;
-        barRow.backdropRadius = dp(Math.max(14, Math.round(20 * scale)));
+        barRow.backdropRadius = dp(Math.round(24 * heightScale));
         accessories.resize(dp(Math.round(38 * scale)), 21f * textScale, barContentHeight,
                 single, doubled, pillPadV, barRow.backdropRadius, config.options);
         clockView.setTextSize(32f * textScale * config.options.getInt(BarOptions.CLOCK_TEXT, 100) / 100f);
@@ -708,17 +709,17 @@ final class StatusBarView extends FrameLayout {
         appChipView.setGravity(Gravity.CENTER);
         int chipPadH = dp(Math.max(10, Math.round(14 * scale)));
         appChipView.setPadding(chipPadH, pillPadV, chipPadH, pillPadV);
-        appChipBg.setCornerRadius(dp(Math.max(12, Math.round(18 * scale))));
+        appChipBg.setCornerRadius(dp(Math.round(22 * heightScale)));
 
         volumePill.getLayoutParams().height = single;
         volumePill.setPadding(dp(Math.max(12, Math.round(16 * scale))), pillPadV,
                 dp(Math.max(14, Math.round(18 * scale))), pillPadV);
         volumePillBg.setCornerRadius(barRow.backdropRadius);
-        int volIconPx = single - 2 * pillPadV;
-        resizeSquare(volumeIconView, volIconPx);
+        int available = single - 2 * pillPadV;
+        resizeSquare(volumeIconView, Math.min(available, dp(Math.round(38 * scale))));
         volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * textScale);
 
-        AccessoryStatus.fitRow(volumeTextView, volIconPx);
+        AccessoryStatus.fitRow(volumeTextView, available);
         volumeTextView.setMinWidth((int) Math.ceil(volumeTextView.getPaint().measureText("100%")));
 
         int overlayIconPx = Math.min(dp(heightDp) - 2 * (padV + pillPadV),
@@ -726,14 +727,13 @@ final class StatusBarView extends FrameLayout {
 
         mediaPill.setPadding(dp(Math.max(14, Math.round(18 * scale))), pillPadV,
                 dp(Math.max(10, Math.round(12 * scale))), pillPadV);
-        mediaPillBg.setCornerRadius(dp(Math.max(16, Math.round(22 * scale))));
+        mediaPillBg.setCornerRadius(dp(Math.round(26 * heightScale)));
         volumeOverlay.applyMetrics(scale, overlayIconPx,
                 mediaPill.getPaddingLeft(), pillPadV, mediaPill.getPaddingRight(), pillPadV);
         int floatPadH = dp(Math.max(18, Math.round(22 * scale)));
         int floatPadV = dp(Math.max(6, Math.round(8 * heightScale)));
         floatingVolumeOverlay.applyMetrics(scale, overlayIconPx, floatPadH, floatPadV, floatPadH, floatPadV);
         updateFloatingVolumeWindowLayout();
-        int available = single - 2 * pillPadV;
         callPill.getLayoutParams().height = single;
         callPill.setPadding(dp(12), pillPadV, dp(18), pillPadV);
         callBackground.setCornerRadius(dp(heightDp));
@@ -751,18 +751,23 @@ final class StatusBarView extends FrameLayout {
         int iconPad = dp(Math.max(2, Math.round(6 * heightScale)));
         int maxStatusIcon = Math.max(dp(30), maxInnerPx - iconPad * 2);
         int iconSize = Math.min(maxStatusIcon, dp(Math.max(32, Math.round(48 * scale))));
-        resizeStatusIcon(carPlayView, iconSize, iconPad);
-        resizeStatusIcon(androidAutoView, iconSize, iconPad);
+        int projectionSize = hasBackdrop(Backdrop.PROJECTION) ? Math.min(single, iconSize) : iconSize;
+        resizeStatusIcon(carPlayView, projectionSize, iconPad);
+        resizeStatusIcon(androidAutoView, projectionSize, iconPad);
         resizeStatusIcon(wpcView, iconSize, iconPad);
         resizeStatusIcon(usbView, iconSize, iconPad);
-        resizeStatusIcon(gpsView, iconSize, iconPad);
-        resizeStatusIcon(hotspotView, iconSize, iconPad);
-        resizeStatusIcon(wifiView, iconSize, iconPad);
-        resizeStatusIcon(btView, iconSize, iconPad);
+        int connectionHeight = hasBackdrop(Backdrop.CONNECTIONS) ? single : maxInnerPx;
+        int connectionSize = Math.min(connectionHeight, iconSize);
+        resizeStatusIcon(gpsView, connectionSize, iconPad);
+        resizeStatusIcon(hotspotView, connectionSize, iconPad);
+        resizeStatusIcon(wifiView, connectionSize, iconPad);
+        resizeStatusIcon(btView, connectionSize, iconPad);
         resizeStatusIcon(settingsView, iconSize, iconPad);
 
-        resizeSquare(netImgView, Math.min(maxInnerPx, dp(Math.max(26, Math.round(38 * scale)))));
+        resizeSquare(netImgView, Math.min(connectionHeight, dp(Math.max(26, Math.round(38 * scale)))));
         netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * textScale);
+        AccessoryStatus.fitRow(netLabelView, connectionHeight);
+        AccessoryStatus.fitRow(satelliteCount, connectionHeight);
         netLabelView.setMinWidth((int) Math.ceil(netLabelView.getPaint().measureText("Без инета")));
     }
 
