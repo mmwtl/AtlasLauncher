@@ -85,8 +85,6 @@ final class ProjectionController {
             "com.andrerinas.headunitrevived",
             "com.andrerinas.openheadunit"
     };
-    private static final String OHU_AUTOMATION_RECEIVER = "com.andrerinas.openheadunit.automation.AutomationReceiver";
-    private static final String OHU_AUTOMATION_ACTIVITY = "com.andrerinas.openheadunit.main.AutomationActivity";
     private static final String OHU_PROJECTION_ACTIVITY = "com.andrerinas.openheadunit.aap.AapProjectionActivity";
     private static final String OHU_ACTION_START_WIRELESS = "com.andrerinas.openheadunit.ACTION_START_WIRELESS";
     private static final String OHU_ACTION_CONNECT = "com.andrerinas.openheadunit.ACTION_CONNECT";
@@ -490,7 +488,7 @@ final class ProjectionController {
     private void connectCarPlay(String id) {
         disconnectAutoDo();
         if (transactDcmString(TX_DCM_CONNECT_BY_ID, id)) {
-            cp.beginConnection();
+            cp.beginConnection(id, id.equals(usbId) ? CarPlayState.USB : CarPlayState.WIRELESS);
             notifyStateChanged();
         } else {
             SystemActions.toast(context, "Не удалось запустить подключение CarPlay");
@@ -641,9 +639,9 @@ final class ProjectionController {
         }
         // AapService owns the connection and raises the projection itself after the handshake;
         // opening Open Headunit's main screen here only added a flash before projection.
-        boolean startedWireless = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_START_WIRELESS, null);
+        sendOpenHeadUnitAutomation(pkg, OHU_ACTION_START_WIRELESS, null);
         boolean connected = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_CONNECT, deviceItem);
-        if (startedWireless || connected) {
+        if (connected) {
             if (aaQuerySupported) {
                 aaRevision++;
                 updateAndroidAuto(aa.markConnecting());
@@ -1203,18 +1201,6 @@ final class ProjectionController {
             }
         } catch (Throwable ignored) {
         }
-        try {
-            PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_RECEIVERS);
-            if (pi != null && pi.receivers != null) {
-                for (ActivityInfo ai : pi.receivers) {
-                    if (ai == null || !ai.exported || ai.name == null) continue;
-                    if (OHU_AUTOMATION_RECEIVER.equals(ai.name) || ai.name.endsWith(".AutomationReceiver")) {
-                        return ai.name;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
         return null;
     }
 
@@ -1225,18 +1211,6 @@ final class ProjectionController {
                 for (ResolveInfo ri : resolved) {
                     if (ri != null && ri.activityInfo != null && ri.activityInfo.exported) {
                         return ri.activityInfo.name;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        try {
-            PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES);
-            if (pi != null && pi.activities != null) {
-                for (ActivityInfo ai : pi.activities) {
-                    if (ai == null || !ai.exported || ai.name == null) continue;
-                    if (OHU_AUTOMATION_ACTIVITY.equals(ai.name) || ai.name.endsWith(".AutomationActivity")) {
-                        return ai.name;
                     }
                 }
             }

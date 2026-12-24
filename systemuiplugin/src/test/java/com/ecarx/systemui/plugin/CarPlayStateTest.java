@@ -38,7 +38,7 @@ public class CarPlayStateTest {
 
     @Test public void requestStaysPendingThroughDcmAndSessionUntilTimeoutOrSuccess() {
         state.update(CarPlayState.DISCONNECTED, 0);
-        state.beginConnection();
+        state.beginConnection("usb", CarPlayState.USB);
         assertTrue(state.connecting());
         state.device("usb", CarPlayState.DCM_CONNECTING, CarPlayState.USB);
         state.device("usb", CarPlayState.DCM_CONNECTED, CarPlayState.USB);
@@ -48,11 +48,37 @@ public class CarPlayStateTest {
         state.fail();
         state.update(CarPlayState.CONNECTING, 0);
         assertFalse(state.connecting());
-        state.beginConnection();
+        state.beginConnection("usb", CarPlayState.USB);
         assertTrue(state.connecting());
         state.update(CarPlayState.ACTIVE, CarPlayState.USB);
         assertFalse(state.connecting());
         assertTrue(state.active());
+    }
+
+    @Test public void lateProgressCannotRenewTimedOutRequest() {
+        state.update(CarPlayState.DISCONNECTED, 0);
+        state.beginConnection("usb", CarPlayState.USB);
+        state.fail();
+        assertFalse(state.device("usb", CarPlayState.DCM_CONNECTING, CarPlayState.USB));
+        state.update(CarPlayState.CONNECTING, 0);
+        assertFalse(state.connecting());
+        state.beginConnection("usb", CarPlayState.USB);
+        assertTrue(state.usbConnecting());
+        state.fail();
+        assertFalse(state.device("usb", CarPlayState.DCM_CONNECTING, CarPlayState.USB));
+        assertFalse(state.connecting());
+        assertTrue(state.device("other", CarPlayState.DCM_CONNECTING, CarPlayState.WIRELESS));
+        assertTrue(state.connecting());
+    }
+
+    @Test public void unplugBeforeFirstDcmReplyEndsPendingUsbRequest() {
+        state.beginConnection("phone", CarPlayState.USB);
+        assertTrue(state.usbConnecting());
+        assertFalse(state.device("other", CarPlayState.DCM_DISCONNECTED, 0));
+        assertTrue(state.device("phone", CarPlayState.DCM_DISCONNECTED, 0));
+        assertFalse(state.connecting());
+        state.beginConnection("phone", CarPlayState.USB);
+        assertTrue(state.usbConnecting());
     }
 
     @Test public void failedSessionStaysHiddenUntilRetry() {

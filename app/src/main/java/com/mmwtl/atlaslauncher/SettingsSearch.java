@@ -225,6 +225,8 @@ final class SettingsSearch {
             if (expanderHeaders.contains(child)) continue;
 
             Expander expander = expanders == null ? null : expanders.get(child);
+            // Collapsed sections can be opened by a result. Conditional controls cannot.
+            if (expander == null && child.getVisibility() != View.VISIBLE) continue;
             if (expander != null) {
                 List<Runnable> nextExpanders = new ArrayList<>(activeExpanders);
                 nextExpanders.add(expander.open);
@@ -314,12 +316,12 @@ final class SettingsSearch {
     private static boolean isChoiceHeading(ViewGroup parent, int index, TextView tv) {
         if (index + 1 >= parent.getChildCount()) return false;
         View next = parent.getChildAt(index + 1);
-        if (!(next instanceof ViewGroup)) return false;
+        if (!(next instanceof ViewGroup) || next.getVisibility() != View.VISIBLE) return false;
         ViewGroup row = (ViewGroup) next;
         int clickableTexts = 0;
         for (int i = 0; i < row.getChildCount(); i++) {
             View v = row.getChildAt(i);
-            if (v instanceof TextView && !(v instanceof Button) && v.isClickable()) clickableTexts++;
+            if (v.getVisibility() == View.VISIBLE && v instanceof TextView && !(v instanceof Button) && v.isClickable()) clickableTexts++;
         }
         return clickableTexts >= 2 && !tv.isClickable();
     }
@@ -332,7 +334,7 @@ final class SettingsSearch {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < row.getChildCount(); i++) {
             View c = row.getChildAt(i);
-            if (c instanceof TextView) {
+            if (c.getVisibility() == View.VISIBLE && c instanceof TextView) {
                 CharSequence t = ((TextView) c).getText();
                 if (t != null && t.length() > 0) {
                     if (sb.length() > 0) sb.append(' ');
@@ -346,7 +348,7 @@ final class SettingsSearch {
     private static String adjacentHint(ViewGroup parent, int index) {
         if (index + 1 >= parent.getChildCount()) return "";
         View next = parent.getChildAt(index + 1);
-        if (next instanceof TextView && !(next instanceof Button) && !(next instanceof Switch)
+        if (next.getVisibility() == View.VISIBLE && next instanceof TextView && !(next instanceof Button) && !(next instanceof Switch)
                 && !next.isClickable()) {
             CharSequence t = ((TextView) next).getText();
             return t == null ? "" : t.toString();
@@ -358,7 +360,7 @@ final class SettingsSearch {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < group.getChildCount(); i++) {
             View c = group.getChildAt(i);
-            if (c instanceof TextView && !(c instanceof Button) && !(c instanceof Switch) && !c.isClickable()) {
+            if (c.getVisibility() == View.VISIBLE && c instanceof TextView && !(c instanceof Button) && !(c instanceof Switch) && !c.isClickable()) {
                 CharSequence t = ((TextView) c).getText();
                 if (t != null && t.length() > 0) {
                     if (sb.length() > 0) sb.append(' ');

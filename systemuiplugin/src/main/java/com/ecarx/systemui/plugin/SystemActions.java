@@ -353,37 +353,36 @@ final class SystemActions {
         openSettings(context, Settings.ACTION_SETTINGS);
     }
 
-    static String targetPackage(String target) {
-        if (target == null || target.isEmpty()) return null;
-        String appPayload = stripPrefixIgnoreCase(target, APP_PREFIX);
-        if (appPayload != null) {
-            int slash = appPayload.indexOf('/');
-            return slash > 0 ? appPayload.substring(0, slash) : null;
-        }
-        String actPayload = stripPrefixIgnoreCase(target, ACTIVITY_PREFIX);
-        if (actPayload != null) {
-            int slash = actPayload.indexOf('/');
-            return slash > 0 ? actPayload.substring(0, slash) : null;
-        }
-        Intent intent = parseTargetIntent(target);
-        if (intent == null) return null;
-        ComponentName cn = intent.getComponent();
-        if (cn != null && !cn.getPackageName().isEmpty()) return cn.getPackageName();
-        String pkg = intent.getPackage();
-        return (pkg != null && !pkg.isEmpty()) ? pkg : null;
-    }
-
     static boolean isTargetVisible(WindowState lastWindowState, String target) {
-        String pkg = targetPackage(target);
-        if (pkg == null || pkg.isEmpty()) return false;
+        if (target == null || target.isEmpty()) return false;
+        String component = stripPrefixIgnoreCase(target, APP_PREFIX);
+        boolean wholeApp = component != null;
+        if (!wholeApp) component = stripPrefixIgnoreCase(target, ACTIVITY_PREFIX);
+        if (component == null) {
+            Intent intent = parseTargetIntent(target);
+            // A deep link can open different content in the same activity.
+            if (intent == null || intent.getComponent() == null || intent.getData() != null
+                    || intent.getExtras() != null
+                    || (intent.getAction() != null && !Intent.ACTION_MAIN.equals(intent.getAction()))) return false;
+            component = intent.getComponent().flattenToString();
+        }
+        int slash = component.indexOf('/');
+        if (slash <= 0 || slash == component.length() - 1) return false;
+        String pkg = component.substring(0, slash);
+        String cls = component.substring(slash + 1);
+        if (cls.startsWith(".")) cls = pkg + cls;
         if (lastWindowState != null && pkg.equals(lastWindowState.packageName)) {
-            return true;
+            String title = lastWindowState.title;
+            if (wholeApp || cls.equals(title) || (pkg + "/" + cls).equals(title)
+                    || (cls.startsWith(pkg + ".") && (pkg + "/" + cls.substring(pkg.length())).equals(title))) {
+                return true;
+            }
         }
         try {
             Class<?> glySystem = Class.forName("com.geely.os.system.GlySystem");
             Object top = glySystem.getMethod("getTopActivityByDisplayId", int.class).invoke(null, Display.DEFAULT_DISPLAY);
-            if (top instanceof ComponentName) {
-                return pkg.equals(((ComponentName) top).getPackageName());
+            if (top instanceof ComponentName cn) {
+                return pkg.equals(cn.getPackageName()) && (wholeApp || cls.equals(cn.getClassName()));
             }
         } catch (Throwable ignored) {
         }

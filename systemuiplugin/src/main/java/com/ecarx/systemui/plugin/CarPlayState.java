@@ -23,15 +23,15 @@ final class CarPlayState {
         return !failed && !active() && (session == CONNECTING || starting);
     }
 
-    void beginConnection() {
-        starting = true;
+    void beginConnection(String deviceId, int type) {
         failed = false;
+        device(deviceId, DCM_CONNECTING, type);
     }
 
     boolean update(int status, int type) {
         boolean changed = session != status;
         if (status != session) {
-            if (status == CONNECTING || status == ACTIVE) failed = false;
+            if (status == ACTIVE || (status == CONNECTING && id.isEmpty())) failed = false;
             starting = false;
         }
         session = status;
@@ -52,14 +52,18 @@ final class CarPlayState {
                 transport = 0;
             }
         } else if (state == DCM_CONNECTING || state == DCM_CONNECTED) {
+            if (failed && id.equals(deviceId) && transport == type && state == DCM_CONNECTING) {
+                return false; // A late progress report cannot restart a failed attempt.
+            }
             if (!id.equals(deviceId) || transport != type) {
+                failed = false;
                 switchTo = null;
                 address = deviceId;
                 name = "";
             }
             id = deviceId;
             transport = type;
-            if (state == DCM_CONNECTING) beginConnection();
+            if (state == DCM_CONNECTING) starting = true;
         } else {
             return false;
         }
