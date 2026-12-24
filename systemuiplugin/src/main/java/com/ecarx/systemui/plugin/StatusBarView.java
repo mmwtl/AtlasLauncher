@@ -681,34 +681,44 @@ final class StatusBarView extends FrameLayout {
 
         int barContentHeight = dp(heightDp) - 2 * padV;
         int pillPadV = dp(Math.max(2, Math.round(5 * heightScale)));
-        barRow.backdropPad = pillPadV;
+        int single = Math.min(barContentHeight, dp(Math.round(47 * scale)));
+        int doubled = Math.min(barContentHeight, dp(Math.round(70 * scale)));
+        barRow.singleHeight = single;
+        barRow.doubleHeight = doubled;
         barRow.backdropRadius = dp(Math.max(14, Math.round(20 * scale)));
         accessories.resize(dp(Math.round(38 * scale)), 21f * textScale, barContentHeight,
-                pillPadV, barRow.backdropRadius, config.options);
+                single, doubled, pillPadV, barRow.backdropRadius, config.options);
         clockView.setTextSize(32f * textScale * config.options.getInt(BarOptions.CLOCK_TEXT, 100) / 100f);
         dateView.setTextSize(21f * textScale * config.options.getInt(BarOptions.DATE_TEXT, 100) / 100f);
         if (stackTime()) {
-            float fit = (barContentHeight - 2f) / (clockView.getLineHeight() + dateView.getLineHeight());
+            int limit = hasBackdrop(Backdrop.TIME) ? doubled : barContentHeight;
+            float fit = (limit - 2f) / (clockView.getLineHeight() + dateView.getLineHeight());
             if (fit < 1f) {
                 clockView.setTextSize(TypedValue.COMPLEX_UNIT_PX, clockView.getTextSize() * fit);
                 dateView.setTextSize(TypedValue.COMPLEX_UNIT_PX, dateView.getTextSize() * fit);
             }
+        } else {
+            if (hasBackdrop(Backdrop.TIME)) AccessoryStatus.fitRow(clockView, single - 2);
+            if (hasBackdrop(Backdrop.DATE)) AccessoryStatus.fitRow(dateView, single - 2);
         }
+        appChipView.getLayoutParams().height = single;
         appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * textScale);
+        AccessoryStatus.fitRow(appChipView, single - 2 * pillPadV);
         appChipView.setWidth(dp(Math.round(180 * scale)));
         appChipView.setGravity(Gravity.CENTER);
         int chipPadH = dp(Math.max(10, Math.round(14 * scale)));
         appChipView.setPadding(chipPadH, pillPadV, chipPadH, pillPadV);
         appChipBg.setCornerRadius(dp(Math.max(12, Math.round(18 * scale))));
 
+        volumePill.getLayoutParams().height = single;
         volumePill.setPadding(dp(Math.max(12, Math.round(16 * scale))), pillPadV,
                 dp(Math.max(14, Math.round(18 * scale))), pillPadV);
         volumePillBg.setCornerRadius(barRow.backdropRadius);
-        int volIconPx = Math.min(maxInnerPx - pillPadV * 2, dp(Math.max(28, Math.round(38 * scale))));
-        barRow.iconContentHeight = volIconPx;
+        int volIconPx = single - 2 * pillPadV;
         resizeSquare(volumeIconView, volIconPx);
         volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * textScale);
 
+        AccessoryStatus.fitRow(volumeTextView, volIconPx);
         volumeTextView.setMinWidth((int) Math.ceil(volumeTextView.getPaint().measureText("100%")));
 
         int overlayIconPx = Math.min(dp(heightDp) - 2 * (padV + pillPadV),
@@ -723,7 +733,8 @@ final class StatusBarView extends FrameLayout {
         int floatPadV = dp(Math.max(6, Math.round(8 * heightScale)));
         floatingVolumeOverlay.applyMetrics(scale, overlayIconPx, floatPadH, floatPadV, floatPadH, floatPadV);
         updateFloatingVolumeWindowLayout();
-        int available = dp(heightDp) - 2 * (padV + pillPadV);
+        int available = single - 2 * pillPadV;
+        callPill.getLayoutParams().height = single;
         callPill.setPadding(dp(12), pillPadV, dp(18), pillPadV);
         callBackground.setCornerRadius(dp(heightDp));
         resizeSquare(callIcon, Math.min(available, dp(Math.round(38 * scale))));
@@ -735,19 +746,7 @@ final class StatusBarView extends FrameLayout {
                 + (int) Math.ceil(callTimer.getPaint().measureText("0:00:00")));
         mediaNoteView.setVisibility(config.mediaIcon == 3 ? GONE : VISIBLE);
         ((LinearLayout.LayoutParams) mediaCaptions.getLayoutParams()).leftMargin = config.mediaIcon == 3 ? 0 : dp(10);
-        int iconDp = config.mediaCover ? 60 : 40;
-        resizeSquare(mediaNoteView, Math.min(available, dp(Math.max(30, Math.round(iconDp * scale)))));
-        mediaCaptions.setHorizontalGravity(config.mediaTwoLines && config.mediaCenter
-                ? Gravity.CENTER_HORIZONTAL : Gravity.START);
-        float textSp = Math.max(20f, 25f * textScale) * config.mediaTextPct / 100f;
-        mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
-        mediaArtistView.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp * 0.8f);
-        int needed = mediaTitleView.getLineHeight() + (config.mediaTwoLines ? mediaArtistView.getLineHeight() : 0);
-        if (needed > available) {
-            float fit = (available - 2f) / needed;
-            mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, mediaTitleView.getTextSize() * fit);
-            mediaArtistView.setTextSize(TypedValue.COMPLEX_UNIT_PX, mediaArtistView.getTextSize() * fit);
-        }
+        sizeMedia(config.mediaTwoLines && mediaArtistView.getVisibility() == VISIBLE);
 
         int iconPad = dp(Math.max(2, Math.round(6 * heightScale)));
         int maxStatusIcon = Math.max(dp(30), maxInnerPx - iconPad * 2);
@@ -765,6 +764,30 @@ final class StatusBarView extends FrameLayout {
         resizeSquare(netImgView, Math.min(maxInnerPx, dp(Math.max(26, Math.round(38 * scale)))));
         netLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * textScale);
         netLabelView.setMinWidth((int) Math.ceil(netLabelView.getPaint().measureText("Без инета")));
+    }
+
+    private boolean hasBackdrop(Backdrop group) {
+        return config.options.getBoolean(group.enabled) && config.options.getInt(group.transparency) < 100;
+    }
+
+    private void sizeMedia(boolean twoLines) {
+        int height = twoLines ? barRow.doubleHeight : barRow.singleHeight;
+        mediaPill.getLayoutParams().height = height;
+        int available = height - mediaPill.getPaddingTop() - mediaPill.getPaddingBottom();
+        float textScale = currentBarScale * config.options.getInt(BarOptions.TEXT, 100) / 100f;
+        int iconDp = config.mediaCover ? 60 : 40;
+        resizeSquare(mediaNoteView, Math.min(available, dp(Math.max(30, Math.round(iconDp * currentBarScale)))));
+        mediaCaptions.setHorizontalGravity(twoLines && config.mediaCenter
+                ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+        float textSp = Math.max(20f, 25f * textScale) * config.mediaTextPct / 100f;
+        mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
+        mediaArtistView.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp * 0.8f);
+        int needed = mediaTitleView.getLineHeight() + (twoLines ? mediaArtistView.getLineHeight() : 0);
+        if (needed > available) {
+            float fit = (available - 2f) / needed;
+            mediaTitleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, mediaTitleView.getTextSize() * fit);
+            mediaArtistView.setTextSize(TypedValue.COMPLEX_UNIT_PX, mediaArtistView.getTextSize() * fit);
+        }
     }
 
     private static void resizeSquare(View view, int sizePx) {
@@ -1096,7 +1119,10 @@ final class StatusBarView extends FrameLayout {
                 if (!TextUtils.equals(mediaTitleView.getText(), titleText)) {
                     mediaTitleView.setText(titleText);
                 }
-                mediaArtistView.setVisibility(twoLines ? View.VISIBLE : View.GONE);
+                if (twoLines != (mediaArtistView.getVisibility() == VISIBLE)) {
+                    mediaArtistView.setVisibility(twoLines ? VISIBLE : GONE);
+                    sizeMedia(twoLines);
+                }
                 if (twoLines && !TextUtils.equals(mediaArtistView.getText(), snapshot.artist)) {
                     mediaArtistView.setText(snapshot.artist);
                 }

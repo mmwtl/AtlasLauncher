@@ -184,7 +184,8 @@ final class AccessoryStatus {
         return row;
     }
 
-    void resize(int size, float textSp, int height, int pillPadV, float radius, Bundle options) {
+    void resize(int size, float textSp, int height, int single, int doubled,
+                int pillPadV, float radius, Bundle options) {
         boolean stacked = options.getBoolean(BarOptions.TEMP_STACK)
                 && options.getBoolean(BarOptions.vehicle("ambient")) && options.getBoolean(BarOptions.vehicle("indoor"));
         boolean showIcons = options.getBoolean(BarOptions.TEMP_ICONS, true);
@@ -201,7 +202,8 @@ final class AccessoryStatus {
         fuelByLevel = options.getInt(BarOptions.FUEL_COLOR) == 3;
         fuel.setBackground(backdrop ? fuelBackground : null);
         remaining.setBackground(backdrop ? fillBackground : null);
-        int rowHeight = onlyRemaining ? height : height / 2;
+        int fuelHeight = backdrop ? (onlyRemaining ? single : doubled) : height;
+        int rowHeight = onlyRemaining ? fuelHeight : fuelHeight / 2;
         int padV = backdrop ? (onlyRemaining ? pillPadV : pillPadV / 2) : 0;
         int pumpSize = Math.min(onlyRemaining ? size : Math.round(size * .7f), rowHeight - 2 * padV);
         pump.setBounds(0, 0, pumpSize, pumpSize);
@@ -215,6 +217,9 @@ final class AccessoryStatus {
         float temperatureSp = textSp * options.getInt(BarOptions.TEMP_TEXT, 100) / 100f;
         int pad = backdrop ? size / 3 : size / 12;
         for (TextView row : new TextView[]{free, remaining}) {
+            row.getLayoutParams().height = backdrop
+                    ? (row == free ? rowHeight : fuelHeight - (onlyRemaining ? 0 : rowHeight))
+                    : LinearLayout.LayoutParams.WRAP_CONTENT;
             row.setPadding(pad, padV, pad, padV);
             row.setTextSize(fuelSp);
             fitRow(row, rowHeight - 2 * padV);
@@ -244,10 +249,15 @@ final class AccessoryStatus {
         int inset = background ? size / 3 : 0;
         int heatPad = background ? pillPadV : 0;
         heating.setPadding(inset, heatPad, inset, heatPad);
-        int heatHeight = (height - 2 * heatPad) / (heatStack ? 2 : 1);
+        int heatBlock = heatStack || showDiagram ? doubled : single;
+        heating.getLayoutParams().height = background ? heatBlock : LinearLayout.LayoutParams.WRAP_CONTENT;
+        int heatHeight = ((background ? heatBlock : height) - 2 * heatPad) / (heatStack ? 2 : 1);
         diagramHeight = Math.min(heatHeight, Math.round(size * (background ? 1.6f : 2.4f)));
         updateHeatVisibility();
         heatBackground.setCornerRadius(radius);
+        int tempHeight = options.getBoolean(BarOptions.Backdrop.TEMP.enabled)
+                && options.getInt(BarOptions.Backdrop.TEMP.transparency) < 100
+                ? (stacked ? doubled : single) - 2 : height;
         for (int i = 0; i < indicators.length; i++) {
             TextView label = indicators[i];
             boolean temperature = label.getParent() == temperatures;
@@ -261,8 +271,8 @@ final class AccessoryStatus {
                 lp.width = stacked ? LinearLayout.LayoutParams.MATCH_PARENT : LinearLayout.LayoutParams.WRAP_CONTENT;
                 label.setLayoutParams(lp);
                 label.setGravity(stacked ? Gravity.END | Gravity.CENTER_VERTICAL : Gravity.CENTER);
-                if (stacked) side = Math.min(Math.round(size * .7f), height / 2);
-                fitRow(label, stacked ? height / 2 : height);
+                side = Math.min(stacked ? Math.round(size * .7f) : size, stacked ? tempHeight / 2 : tempHeight);
+                fitRow(label, stacked ? tempHeight / 2 : tempHeight);
             } else if (heatStack) {
                 side = Math.min(size, heatHeight);
                 fitRow(label, heatHeight);
@@ -270,6 +280,7 @@ final class AccessoryStatus {
                 int digit = (int) Math.ceil(label.getPaint().measureText("0"));
                 label.setMinWidth(side + 2 * gap + digit);
             } else {
+                side = Math.min(side, heatHeight);
                 label.setMinWidth(0);
             }
             icons[i].setBounds(0, 0, side, side);
@@ -313,7 +324,7 @@ final class AccessoryStatus {
                 : "Свободно " + free.getText() + ", в баке " + remaining.getText());
     }
 
-    private static void fitRow(TextView row, int height) {
+    static void fitRow(TextView row, int height) {
         if (row.getLineHeight() > height) {
             row.setTextSize(TypedValue.COMPLEX_UNIT_PX, row.getTextSize() * (height - 1) / row.getLineHeight());
         }
