@@ -2,13 +2,21 @@ package com.ecarx.systemui.plugin;
 
 import android.accessibilityservice.AccessibilityService;
 import android.annotation.SuppressLint;
+import android.os.Build;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityEvent;
 
 /** Android 11 emulator host. No access to other apps' window contents is needed. */
-public final class EmulatorBarsService extends AccessibilityService {
+public final class EmulatorBarsService extends AccessibilityService implements AccessoryStatus.Preview {
     private float downY;
+
+    @Override
+    public String[] vehicleReadings() {
+        if (!"ranchu".equals(Build.HARDWARE) && !"goldfish".equals(Build.HARDWARE)) return null;
+        // BarOptions.VEHICLE order. Empty text shows just the active glass icon.
+        return new String[]{"−12°", "23°", "", "", "", "2", "3", "1"};
+    }
 
     @Override
     @SuppressLint("ClickableViewAccessibility") // Swipe only on empty space. Child buttons handle clicks.

@@ -24,6 +24,10 @@ import java.util.concurrent.TimeUnit;
 
 /** Keep storage and car service calls off the SystemUI thread. */
 final class AccessoryStatus {
+    interface Preview {
+        String[] vehicleReadings();
+    }
+
     // ECarX IWpc
     private static final int WORK_MODE = 637600000;
     private static final int AUTO = 637600001;
@@ -101,6 +105,7 @@ final class AccessoryStatus {
         glass = model;
         for (TextView indicator : indicators) indicator.setVisibility(View.GONE);
         final int requested = mask;
+        String[] preview = wpc.getContext() instanceof Preview host ? host.vehicleReadings() : null;
         showWpc = charge;
         showUsb = storage;
         if (worker != null) worker.shutdownNow();
@@ -121,7 +126,7 @@ final class AccessoryStatus {
             public void run() {
                 boolean mounted = storage && hasStorage();
                 BarIcons.Kind charging = charge ? readCharge() : null;
-                String[] readings = requested == 0 ? null : vehicle.read(requested);
+                String[] readings = requested == 0 ? null : preview != null ? preview : vehicle.read(requested);
                 main.post(() -> {
                     if (worker != active) return;
                     usb.setVisibility(mounted ? View.VISIBLE : View.GONE);
@@ -129,7 +134,7 @@ final class AccessoryStatus {
                     if (readings != null) {
                         for (int i = 0; i < indicators.length; i++) {
                             TextView label = indicators[i];
-                            String value = readings[i];
+                            String value = (requested & (1 << i)) != 0 ? readings[i] : null;
                             label.setVisibility(value == null ? View.GONE : View.VISIBLE);
                             if (value == null || value.contentEquals(label.getText()) && label.getContentDescription() != null) continue;
                             label.setText(value);
