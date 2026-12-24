@@ -43,6 +43,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -74,6 +75,7 @@ final class StatusPopupController {
     private View popupRoot;
     private Dialog passwordDialog;
     private Dialog pairingDialog;
+    private Dialog phoneDialog;
     private BluetoothDevice pairingDevice;
     private final Runnable pairingTimeout = this::dismissPairing;
     private LinearLayout contentContainer;
@@ -678,13 +680,15 @@ final class StatusPopupController {
 
         TextView heading = new TextView(safeContext);
         heading.setText(title);
-        heading.setTextSize(25);
+        boolean carPlay = kind == BarIcons.Kind.CARPLAY;
+        heading.setTextSize(carPlay ? 32 : 25);
         heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         heading.setTextColor(primaryTextColor());
         heading.setGravity(Gravity.CENTER_VERTICAL);
         BarIcons.IconDrawable icon = BarIcons.of(kind, primaryTextColor());
         icon.setSignalState(true, 4, false, 0);
-        icon.setBounds(0, 0, dp(42), dp(42));
+        int size = dp(carPlay ? 56 : 42);
+        icon.setBounds(0, 0, size, size);
         heading.setCompoundDrawables(icon, null, null, null);
         heading.setCompoundDrawablePadding(dp(12));
         panel.addView(heading);
@@ -702,18 +706,22 @@ final class StatusPopupController {
         buttons.addView(ok, lp);
         addWithTopMargin(panel, buttons, dp(22));
 
-        // Keep the keyboard in a focusable window independent of periodic popup refreshes.
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        return showSystemDialog(dialog, panel, 660);
+    }
+
+    private boolean showSystemDialog(Dialog dialog, LinearLayout panel, int widthDp) {
+        // Keep dialogs independent of periodic popup refreshes.
         android.view.Window window = dialog.getWindow();
         window.requestFeature(android.view.Window.FEATURE_NO_TITLE);
         window.setBackgroundDrawableResource(android.R.color.transparent);
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         window.setDimAmount(.5f);
         boolean systemUi = "com.android.systemui".equals(safeContext.getPackageName());
         window.setType(systemUi ? NavBarController.TYPE_OEM_DOCK : WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
         ScrollView scroll = new ScrollView(safeContext);
         scroll.addView(panel);
         dialog.setContentView(scroll);
-        int width = Math.min(dp(660), safeContext.getResources().getDisplayMetrics().widthPixels - dp(48));
+        int width = Math.min(dp(widthDp), safeContext.getResources().getDisplayMetrics().widthPixels - dp(48));
         window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
         try {
             dialog.show();
@@ -861,6 +869,7 @@ final class StatusPopupController {
     void dismissDialogs() {
         dismissPairing();
         if (passwordDialog != null) passwordDialog.dismiss();
+        if (phoneDialog != null) phoneDialog.dismiss();
     }
 
     // ---- Bluetooth Tab ----
@@ -1077,6 +1086,63 @@ final class StatusPopupController {
         return row;
     }
 
+    private void handleCarPlayTile() {
+        if (projectionController.isCarPlayConnecting() || phoneDialog != null) return;
+        if (projectionController.isCarPlayActive() || !projectionController.usbLabel().isEmpty()) {
+            projectionController.handleCarPlayTap(null);
+            return;
+        }
+        List<ConnectivityHelper.BtDeviceItem> phones = new ArrayList<>();
+        for (ConnectivityHelper.BtDeviceItem item : ConnectivityHelper.listBondedBluetoothDevices()) {
+            if (projectionController.getBluetoothCapability(item.device) == ProjectionController.BT_CAP_IPHONE) {
+                phones.add(item);
+            }
+        }
+        if (phones.isEmpty()) {
+            SystemActions.toast(safeContext, "Нет сопряжённых iPhone с поддержкой CarPlay");
+            return;
+        }
+        if (phones.size() == 1) {
+            projectionController.handleCarPlayTap(phones.get(0));
+            return;
+        }
+
+        Dialog dialog = new Dialog(safeContext);
+        LinearLayout panel = dialogPanel(BarIcons.Kind.CARPLAY, "Выберите iPhone для CarPlay");
+        panel.setPadding(dp(36), dp(32), dp(36), dp(34));
+        for (ConnectivityHelper.BtDeviceItem phone : phones) {
+            LinearLayout row = new LinearLayout(safeContext);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(26), dp(25), dp(26), dp(25));
+            row.setBackground(makeTileBackground(false));
+            TextView name = new TextView(safeContext);
+            name.setText(phone.name);
+            name.setTextColor(primaryTextColor());
+            name.setTextSize(30);
+            name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView suffix = new TextView(safeContext);
+            suffix.setText(phone.address.substring(12));
+            suffix.setTextColor(mutedTextColor());
+            suffix.setTextSize(24);
+            suffix.setPadding(dp(12), 0, 0, 0);
+            row.addView(suffix);
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                projectionController.handleCarPlayTap(phone);
+                scheduleRefresh();
+            });
+            addWithTopMargin(panel, row, dp(panel.getChildCount() == 1 ? 28 : 14));
+        }
+        TextView cancel = makeFooterButton("Отмена", dialog::dismiss);
+        cancel.setTextSize(28);
+        cancel.setPadding(dp(26), dp(24), dp(26), dp(24));
+        addWithTopMargin(panel, cancel, dp(28));
+        dialog.setOnDismissListener(d -> phoneDialog = null);
+        if (showSystemDialog(dialog, panel, 880)) phoneDialog = dialog;
+        else SystemActions.toast(safeContext, "Выберите iPhone в панели Bluetooth");
+    }
+
     private View makeProjectionQuickRow() {
         LinearLayout row = new LinearLayout(safeContext);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1087,7 +1153,7 @@ final class StatusPopupController {
         View cpTile = makeProjectionTile(BarIcons.Kind.CARPLAY, "CarPlay", cpSub, cpActive, projectionController.isCarPlayConnecting(),
                 () -> {
                     boolean wasActive = projectionController.isCarPlayActive();
-                    projectionController.handleCarPlayTile();
+                    handleCarPlayTile();
                     if (wasActive) dismiss();
                     else scheduleRefresh();
                 },
