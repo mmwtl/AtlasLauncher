@@ -165,6 +165,7 @@ final class SystemUiBarsConfig {
             BarOptions.vehicle("ambient"), BarOptions.vehicle("indoor"), BarOptions.vehicle("front_air"),
             BarOptions.vehicle("windshield"), BarOptions.vehicle("rear_heat"), BarOptions.vehicle("wheel_heat"),
             BarOptions.vehicle("driver_heat"), BarOptions.vehicle("passenger_heat"),
+            BarOptions.vehicle("rear_left_heat"), BarOptions.vehicle("rear_right_heat"),
             TOP_CLOCK,
             TOP_DATE,
             TOP_HIDE_CLOCK_ON_HOME,

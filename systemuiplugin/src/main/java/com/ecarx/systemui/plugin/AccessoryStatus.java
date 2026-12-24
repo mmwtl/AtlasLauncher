@@ -68,9 +68,13 @@ final class AccessoryStatus {
     private boolean showFuel;
     private float multiplier;
     private float offset;
+    // Each column pairs a glass indicator with a cabin indicator, then the two rear seats.
+    private static final int[] HEAT_TOP = {2, 3, 4, 8};
+    private static final int[] HEAT_BOTTOM = {5, 6, 7, 9};
+    private int activeHeat;
     private final LinearLayout heating;
-    private final LinearLayout glassRow;
-    private final LinearLayout seatRow;
+    private final LinearLayout topHeatRow;
+    private final LinearLayout bottomHeatRow;
     private final GradientDrawable heatBackground = new GradientDrawable();
     private int enabled;
     private int glass;
@@ -79,10 +83,10 @@ final class AccessoryStatus {
         temperatures = group(wpc.getContext());
         heating = group(wpc.getContext());
         heating.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        glassRow = group(wpc.getContext());
-        seatRow = group(wpc.getContext());
-        heating.addView(glassRow);
-        heating.addView(seatRow);
+        topHeatRow = group(wpc.getContext());
+        bottomHeatRow = group(wpc.getContext());
+        heating.addView(topHeatRow);
+        heating.addView(bottomHeatRow);
         fuel = group(wpc.getContext());
         fuel.setOrientation(LinearLayout.VERTICAL);
         free = fuelRow();
@@ -92,7 +96,8 @@ final class AccessoryStatus {
         elements.put(BarOptions.HEATING, heating);
         BarIcons.Kind[] kinds = {BarIcons.Kind.OUTSIDE, BarIcons.Kind.CABIN, BarIcons.Kind.FRONT_AIR,
                 BarIcons.Kind.WINDSHIELD, BarIcons.Kind.REAR_HEAT, BarIcons.Kind.WHEEL,
-                BarIcons.Kind.DRIVER_HEAT, BarIcons.Kind.PASSENGER_HEAT};
+                BarIcons.Kind.DRIVER_HEAT, BarIcons.Kind.PASSENGER_HEAT,
+                BarIcons.Kind.REAR_LEFT_HEAT, BarIcons.Kind.REAR_RIGHT_HEAT};
         for (int i = 0; i < indicators.length; i++) {
             TextView label = new TextView(wpc.getContext());
             label.setSingleLine();
@@ -103,7 +108,7 @@ final class AccessoryStatus {
             label.setCompoundDrawables(icons[i], null, null, null);
             label.setVisibility(View.GONE);
             indicators[i] = label;
-            (i < 2 ? temperatures : i < 5 ? glassRow : seatRow).addView(label);
+            (i < 2 ? temperatures : topHeatRow).addView(label);
         }
         this.context = context;
         this.wpc = wpc;
@@ -164,7 +169,18 @@ final class AccessoryStatus {
         }
         boolean heatStack = options.getBoolean(BarOptions.HEAT_STACK);
         boolean background = options.getBoolean(BarOptions.HEAT_BACKGROUND);
-        heating.setOrientation(heatStack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        if (heatStack != (heating.getOrientation() == LinearLayout.VERTICAL)) {
+            heating.setOrientation(heatStack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+            topHeatRow.removeAllViews();
+            bottomHeatRow.removeAllViews();
+            if (heatStack) {
+                for (int index : HEAT_TOP) topHeatRow.addView(indicators[index]);
+                for (int index : HEAT_BOTTOM) bottomHeatRow.addView(indicators[index]);
+            } else {
+                for (int i = 2; i < indicators.length; i++) topHeatRow.addView(indicators[i]);
+            }
+            updateHeatVisibility();
+        }
         heating.setBackground(background ? heatBackground : null);
         int inset = background ? Math.round(6 * heating.getResources().getDisplayMetrics().density) : 0;
         heating.setPadding(inset, inset / 2, inset, inset / 2);
@@ -185,18 +201,38 @@ final class AccessoryStatus {
                 label.setGravity(stacked ? Gravity.END | Gravity.CENTER_VERTICAL : Gravity.CENTER);
                 if (stacked) side = Math.min(Math.round(size * .7f), height / 2);
                 fitRow(label, stacked ? height / 2 : height);
-            } else {
-                if (heatStack) {
-                    side = Math.min(size, heatHeight);
-                    fitRow(label, heatHeight);
-                }
+            } else if (heatStack) {
+                side = Math.min(size, heatHeight);
+                fitRow(label, heatHeight);
                 // Reserve the same digit slot for the glass icons as for the heating levels.
                 int digit = (int) Math.ceil(label.getPaint().measureText("0"));
-                label.setMinWidth(heatStack ? side + 2 * gap + digit : 0);
+                label.setMinWidth(side + 2 * gap + digit);
+            } else {
+                label.setMinWidth(0);
             }
             icons[i].setBounds(0, 0, side, side);
             label.setCompoundDrawables(temperature && !showIcons ? null : icons[i], null, null, null);
         }
+    }
+
+    private void updateHeatVisibility() {
+        boolean stacked = heating.getOrientation() == LinearLayout.VERTICAL;
+        boolean top = false;
+        boolean bottom = false;
+        for (int column = 0; column < HEAT_TOP.length; column++) {
+            int a = HEAT_TOP[column];
+            int b = HEAT_BOTTOM[column];
+            boolean upper = (activeHeat & (1 << a)) != 0;
+            boolean lower = (activeHeat & (1 << b)) != 0;
+            top |= upper;
+            bottom |= lower;
+            int empty = stacked && (upper || lower) ? View.INVISIBLE : View.GONE;
+            indicators[a].setVisibility(upper ? View.VISIBLE : empty);
+            indicators[b].setVisibility(lower ? View.VISIBLE : empty);
+        }
+        topHeatRow.setVisibility(top || (!stacked && bottom) ? View.VISIBLE : View.GONE);
+        bottomHeatRow.setVisibility(stacked && bottom ? View.VISIBLE : View.GONE);
+        heating.setVisibility(top || bottom ? View.VISIBLE : View.GONE);
     }
 
     private void updateFuelDescription() {
@@ -308,24 +344,20 @@ final class AccessoryStatus {
                     fuel.setVisibility(level == null ? View.GONE : View.VISIBLE);
                     if (requested != 0) {
                         boolean hasTemperature = false;
-                        boolean hasGlass = false;
-                        boolean hasSeats = false;
+                        activeHeat = 0;
                         for (int i = 0; i < indicators.length; i++) {
                             TextView label = indicators[i];
                             String value = (requested & (1 << i)) != 0 ? values[i] : null;
-                            label.setVisibility(value == null ? View.GONE : View.VISIBLE);
+                            if (i < 2) label.setVisibility(value == null ? View.GONE : View.VISIBLE);
                             if (value == null) continue;
                             if (i < 2) hasTemperature = true;
-                            else if (label.getParent() == glassRow) hasGlass = true;
-                            else hasSeats = true;
+                            else activeHeat |= 1 << i;
                             if (value.contentEquals(label.getText()) && label.getContentDescription() != null) continue;
                             label.setText(value);
                             label.setContentDescription(BarOptions.LABELS[i] + " " + value);
                         }
                         temperatures.setVisibility(hasTemperature ? View.VISIBLE : View.GONE);
-                        glassRow.setVisibility(hasGlass ? View.VISIBLE : View.GONE);
-                        seatRow.setVisibility(hasSeats ? View.VISIBLE : View.GONE);
-                        heating.setVisibility(hasGlass || hasSeats ? View.VISIBLE : View.GONE);
+                        updateHeatVisibility();
                     }
                 });
             }

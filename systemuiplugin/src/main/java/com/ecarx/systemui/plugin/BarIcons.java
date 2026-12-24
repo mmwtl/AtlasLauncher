@@ -160,6 +160,7 @@ final class BarIcons {
         USB,
         GPS,
         OUTSIDE, CABIN, FRONT_AIR, WINDSHIELD, REAR_HEAT, DRIVER_HEAT, PASSENGER_HEAT,
+        REAR_LEFT_HEAT, REAR_RIGHT_HEAT,
         BLUETOOTH,
         NETWORK,
         SETTINGS,
@@ -1001,6 +1002,22 @@ final class BarIcons {
                 case CABIN:
                     canvas.scale(u, u);
                     canvas.drawPath(kind == Kind.CABIN ? CAR_SEAT : PARTLY_CLOUDY, fillPaint);
+                    break;
+                case REAR_LEFT_HEAT:
+                case REAR_RIGHT_HEAT:
+                    if (kind == Kind.REAR_RIGHT_HEAT) canvas.scale(-1, 1, 12 * u, 12 * u);
+                    strokePaint.setStrokeWidth(1.55f * u);
+                    canvas.drawRoundRect(2*u, 6*u, 22*u, 20*u, 2.5f*u, 2.5f*u, strokePaint);
+                    canvas.drawRoundRect(4*u, 2.5f*u, 10*u, 6*u, u, u, fillPaint);
+                    canvas.drawRoundRect(14*u, 2.5f*u, 20*u, 6*u, u, u, fillPaint);
+                    canvas.drawLine(2*u, 16.5f*u, 22*u, 16.5f*u, strokePaint);
+                    canvas.drawLine(12*u, 6*u, 12*u, 16.5f*u, strokePaint);
+                    for (int x = 5; x <= 9; x += 4) {
+                        path.reset();
+                        path.moveTo(x*u, 14*u);
+                        path.cubicTo((x+2.5f)*u, 12*u, (x-2.5f)*u, 10.5f*u, x*u, 8.5f*u);
+                        canvas.drawPath(path, strokePaint);
+                    }
                     break;
                 case DRIVER_HEAT:
                 case PASSENGER_HEAT:

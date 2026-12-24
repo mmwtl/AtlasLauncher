@@ -2645,7 +2645,7 @@ public final class SettingsActivity extends ScaledActivity {
                     } else {
                         box.addView(hint("В баре видны только работающие обогревы и обдув."));
                         toggle(box, "В две строки", BarOptions.HEAT_STACK, false, notify);
-                        box.addView(hint("Сверху — обдув и обогревы стёкол, снизу — руль и сиденья."));
+                        box.addView(hint("Сверху — стёкла, снизу — руль и передние сиденья. Справа — задний диван. Волны показывают сторону обогрева."));
                         toggle(box, "Общая подложка", BarOptions.HEAT_BACKGROUND, false, notify);
                         barChoice(box, "Цвет индикаторов", BarOptions.HEAT_COLOR,
                                 new String[]{"Как в верхнем баре", "Монохромные", "Акцент темы", "Цветные"}, notify);

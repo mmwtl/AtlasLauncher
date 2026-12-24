@@ -24,9 +24,10 @@ public final class BarOptions {
     public static final String HEAT_STACK = "sysui_bar_heating_stack";
     public static final String HEAT_BACKGROUND = "sysui_bar_heating_background";
     public static final String[] VEHICLE = {"ambient", "indoor", "front_air", "windshield",
-            "rear_heat", "wheel_heat", "driver_heat", "passenger_heat"};
+            "rear_heat", "wheel_heat", "driver_heat", "passenger_heat", "rear_left_heat", "rear_right_heat"};
     public static final String[] LABELS = {"На улице", "В салоне", "Обдув лобового", "Обогрев лобового",
-            "Обогрев заднего стекла", "Обогрев руля", "Обогрев сиденья водителя", "Обогрев сиденья пассажира"};
+            "Обогрев заднего стекла", "Обогрев руля", "Обогрев сиденья водителя", "Обогрев сиденья пассажира",
+            "Обогрев заднего левого сиденья", "Обогрев заднего правого сиденья"};
     public static final String[] ACTIONS = {"back", "home", "recents", "all_apps", "car_settings", "climate"};
     public static final String GPS_COUNT = "sysui_bar_gps_count";
     public static final String TEXT = "sysui_bar_top_text_pct";

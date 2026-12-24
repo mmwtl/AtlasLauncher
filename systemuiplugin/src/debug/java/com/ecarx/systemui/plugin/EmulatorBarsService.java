@@ -20,7 +20,7 @@ public final class EmulatorBarsService extends AccessibilityService implements A
     public String[] vehicleReadings() {
         if (!"ranchu".equals(Build.HARDWARE) && !"goldfish".equals(Build.HARDWARE)) return null;
         // BarOptions.VEHICLE order. Empty text shows just the active glass icon.
-        return new String[]{"−12°", "23°", "", "", "", "2", "3", "1"};
+        return new String[]{"−12°", "23°", "", "", "", "2", "3", "1", "2", "1"};
     }
 
     @Override

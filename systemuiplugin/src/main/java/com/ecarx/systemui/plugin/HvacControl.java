@@ -19,6 +19,8 @@ final class HvacControl {
     static final int FUNC_POWER = 268501248;
     static final int AREA_DRIVER = 1;
     static final int AREA_PASSENGER = 4;
+    static final int AREA_REAR_LEFT = 16;
+    static final int AREA_REAR_RIGHT = 64;
     static final int AREA_GLOBAL = Integer.MIN_VALUE;
     static final int POWER_ON = 1;
     static final int POWER_OFF = 0;

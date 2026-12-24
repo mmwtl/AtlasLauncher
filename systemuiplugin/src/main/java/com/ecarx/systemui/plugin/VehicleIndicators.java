@@ -7,7 +7,11 @@ import java.lang.reflect.Method;
 /** Read-only ECarX properties, polled by AccessoryStatus off the UI thread. */
 final class VehicleIndicators {
     private static final int[] WINDSHIELD = {269027328, 269753088, 269755136, 268697856};
-    private final int[] ids = {1051392, 1051648, 268698112, 0, 268698368, 269025536, 268763648, 268763648};
+    private static final int SEAT_HEATING = 268763648;
+    private static final int[] SEAT_AREAS = {HvacControl.AREA_DRIVER, HvacControl.AREA_PASSENGER,
+            HvacControl.AREA_REAR_LEFT, HvacControl.AREA_REAR_RIGHT};
+    private final int[] ids = {1051392, 1051648, 268698112, 0, 268698368, 269025536,
+            SEAT_HEATING, SEAT_HEATING, SEAT_HEATING, SEAT_HEATING};
     private final Context context;
     private Object car;
     private Object sensors;
@@ -64,7 +68,7 @@ final class VehicleIndicators {
                             functions = api.getMethod("getICarFunction").invoke(car);
                         }
                         if (functions == null) continue;
-                        int area = i == 6 ? HvacControl.AREA_DRIVER : i == 7 ? HvacControl.AREA_PASSENGER : HvacControl.AREA_GLOBAL;
+                        int area = i >= 6 ? SEAT_AREAS[i - 6] : HvacControl.AREA_GLOBAL;
                         int value = (int) state.invoke(functions, ids[i], area);
                         if (i < 5 && value == 1) result[i] = "";
                         if (i >= 5 && value > ids[i] && value <= ids[i] + 3) result[i] = String.valueOf(value - ids[i]);
