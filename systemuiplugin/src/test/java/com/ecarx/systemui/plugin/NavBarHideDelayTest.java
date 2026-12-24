@@ -1,11 +1,29 @@
 package com.ecarx.systemui.plugin;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
 public class NavBarHideDelayTest {
+    @Test
+    public void detectsCustomClimateAndAllAppsTargetVisibility() {
+        String target = "app:com.atlasclimatefix/com.atlasclimatefix.MainActivity";
+        assertEquals("com.atlasclimatefix", SystemActions.targetPackage(target));
+        assertEquals("com.salat.gbinder",
+                SystemActions.targetPackage("activity:com.salat.gbinder/.AppLauncher"));
+        assertNull(SystemActions.targetPackage(""));
+        assertNull(SystemActions.targetPackage("app:invalid"));
+
+        WindowState climate = new WindowState(0, 0, "com.atlasclimatefix", "Main", 0);
+        WindowState home = new WindowState(0, 0, "com.geely.atlaslauncher", "Home", 0);
+        assertTrue(SystemActions.isTargetVisible(climate, target));
+        assertFalse(SystemActions.isTargetVisible(home, target));
+        assertFalse(SystemActions.isTargetVisible(null, target));
+    }
+
     @Test
     public void immediateModeCollapsesOnWindowChangeOrNonAutoHide() {
         assertTrue(NavBarController.shouldKeepRevealed(true, true, false, false, 0L, false));

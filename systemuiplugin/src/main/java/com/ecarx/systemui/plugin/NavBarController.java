@@ -815,11 +815,7 @@ final class NavBarController {
         int climateIconDp = scaledDp(64);
         // Primary navigation buttons: Back, Home, Recents, All Apps, Car Settings
         View back = addNavButton(context, row, BarIcons.Kind.BACK, "Назад", 0.82f, navIconDp, bindLiveRefs,
-                v -> {
-                    if (safeContext instanceof AccessibilityService service) {
-                        service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
-                    } else SystemActions.pressBack();
-                }, null);
+                v -> performBack(), null);
         View home = addNavButton(context, row, BarIcons.Kind.HOME, "Домой", 0.82f, navIconDp, bindLiveRefs,
                 v -> SystemActions.goHome(safeContext),
                 v -> {
@@ -837,9 +833,7 @@ final class NavBarController {
         View carSettings = addNavButton(context, row, BarIcons.Kind.CAR_SETTINGS, "Настройки авто", 0.82f, navIconDp, bindLiveRefs,
                 v -> {
                     if (SystemActions.isCarSettingsVisible(lastWindowState)) {
-                        if (safeContext instanceof AccessibilityService service) {
-                            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
-                        } else SystemActions.pressBack();
+                        performBack();
                     } else {
                         SystemActions.openCarSettings(safeContext);
                     }
@@ -1007,9 +1001,21 @@ final class NavBarController {
         return root;
     }
 
+    private void performBack() {
+        if (safeContext instanceof AccessibilityService service) {
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        } else {
+            SystemActions.pressBack();
+        }
+    }
+
     private void triggerAllAppsAction() {
         if (config != null && !config.bottomAllAppsTarget.isEmpty()) {
-            SystemActions.launchTarget(safeContext, config.bottomAllAppsTarget);
+            if (SystemActions.isTargetVisible(lastWindowState, config.bottomAllAppsTarget)) {
+                performBack();
+            } else {
+                SystemActions.launchTarget(safeContext, config.bottomAllAppsTarget);
+            }
         } else {
             SystemActions.openAllApps(safeContext);
         }
@@ -1017,7 +1023,11 @@ final class NavBarController {
 
     private void triggerClimateAction() {
         if (config != null && !config.bottomClimateTarget.isEmpty()) {
-            SystemActions.launchTarget(safeContext, config.bottomClimateTarget);
+            if (SystemActions.isTargetVisible(lastWindowState, config.bottomClimateTarget)) {
+                performBack();
+            } else {
+                SystemActions.launchTarget(safeContext, config.bottomClimateTarget);
+            }
         } else {
             SystemActions.toggleClimate(safeContext, lastWindowState);
         }

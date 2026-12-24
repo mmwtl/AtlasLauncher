@@ -48,7 +48,7 @@ final class SystemActions {
     static final String APP_PREFIX = "app:";
     static final String ACTIVITY_PREFIX = "activity:";
     static final String SHORTCUT_PREFIX = "shortcut:";
-    private static final Uri HVAC_QUERY_URI = Uri.parse("content://com.geely.hvac/hvac/query");
+    private static final String HVAC_QUERY_URI = "content://com.geely.hvac/hvac/query";
     private static final String ACTION_GESTURE_HVAC = "com.geely.screengestureservice.GESTURE_HVAC";
     static final String CAR_VOLUME_GROUP_PREFIX = "android.car.VOLUME_GROUP/";
     static final String CAR_VOLUME_MUTE_PREFIX = "android.car.VOLUME_GROUP_MUTE/";
@@ -237,7 +237,7 @@ final class SystemActions {
     static void closeClimate(Context context) {
         if (context == null) return;
         try (Cursor ignored = context.getContentResolver().query(
-                HVAC_QUERY_URI, new String[]{"close", "0"}, null, null, null)) {
+                Uri.parse(HVAC_QUERY_URI), new String[]{"close", "0"}, null, null, null)) {
             return;
         } catch (Throwable t) {
             Log.w(TAG, "HVAC close query failed, falling back to BACK", t);
@@ -351,6 +351,43 @@ final class SystemActions {
             }
         }
         openSettings(context, Settings.ACTION_SETTINGS);
+    }
+
+    static String targetPackage(String target) {
+        if (target == null || target.isEmpty()) return null;
+        String appPayload = stripPrefixIgnoreCase(target, APP_PREFIX);
+        if (appPayload != null) {
+            int slash = appPayload.indexOf('/');
+            return slash > 0 ? appPayload.substring(0, slash) : null;
+        }
+        String actPayload = stripPrefixIgnoreCase(target, ACTIVITY_PREFIX);
+        if (actPayload != null) {
+            int slash = actPayload.indexOf('/');
+            return slash > 0 ? actPayload.substring(0, slash) : null;
+        }
+        Intent intent = parseTargetIntent(target);
+        if (intent == null) return null;
+        ComponentName cn = intent.getComponent();
+        if (cn != null && !cn.getPackageName().isEmpty()) return cn.getPackageName();
+        String pkg = intent.getPackage();
+        return (pkg != null && !pkg.isEmpty()) ? pkg : null;
+    }
+
+    static boolean isTargetVisible(WindowState lastWindowState, String target) {
+        String pkg = targetPackage(target);
+        if (pkg == null || pkg.isEmpty()) return false;
+        if (lastWindowState != null && pkg.equals(lastWindowState.packageName)) {
+            return true;
+        }
+        try {
+            Class<?> glySystem = Class.forName("com.geely.os.system.GlySystem");
+            Object top = glySystem.getMethod("getTopActivityByDisplayId", int.class).invoke(null, Display.DEFAULT_DISPLAY);
+            if (top instanceof ComponentName) {
+                return pkg.equals(((ComponentName) top).getPackageName());
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     static boolean launchTarget(Context context, String target) {

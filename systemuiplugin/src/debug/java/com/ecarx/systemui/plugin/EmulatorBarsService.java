@@ -3,8 +3,10 @@ package com.ecarx.systemui.plugin;
 import android.accessibilityservice.AccessibilityService;
 import android.annotation.SuppressLint;
 import android.os.Build;
+import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 
 /** Android 11 emulator host. No access to other apps' window contents is needed. */
@@ -48,7 +50,21 @@ public final class EmulatorBarsService extends AccessibilityService implements A
     }
 
     @Override
-    public void onAccessibilityEvent(AccessibilityEvent event) {}
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        CharSequence pkgSeq = event.getPackageName();
+        if (pkgSeq == null || pkgSeq.length() == 0) return;
+        String pkg = pkgSeq.toString();
+        if ("com.google.android.inputmethod.latin".equals(pkg)) return;
+        CharSequence clsSeq = event.getClassName();
+        String cls = clsSeq == null ? "" : clsSeq.toString();
+        Bundle bundle = new Bundle(4);
+        bundle.putInt("displayId", 0);
+        bundle.putString("packageName", pkg);
+        bundle.putString("title", cls);
+        bundle.putInt("type", WindowManager.LayoutParams.TYPE_BASE_APPLICATION);
+        MainActivity.onWindowChange(bundle);
+    }
 
     @Override
     public void onInterrupt() {}
