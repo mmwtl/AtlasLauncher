@@ -144,7 +144,6 @@ final class StatusBarView extends FrameLayout {
     private final VolumePillLayout floatingVolumeOverlay;
     private final CarVolumeBridge carVolume;
 
-    private final BarIcons.IconDrawable wpcIcon;
     private final BarIcons.IconDrawable usbIcon;
     private final BarIcons.IconDrawable gpsIcon;
     private final ImageView wpcView;
@@ -504,8 +503,7 @@ final class StatusBarView extends FrameLayout {
         volPillLp.rightMargin = dp(16);
         barRow.addView(volumePill, volPillLp);
 
-        wpcIcon = BarIcons.of(BarIcons.Kind.WPC, Color.WHITE);
-        wpcView = addStatusIcon(wpcIcon, dp(48), dp(8), null, null);
+        wpcView = addStatusIcon(BarIcons.of(BarIcons.Kind.WPC, Color.WHITE), dp(48), dp(8), null, null);
         wpcView.setContentDescription("Беспроводная зарядка");
         wpcView.setVisibility(GONE);
         usbIcon = BarIcons.of(BarIcons.Kind.USB, Color.WHITE);
@@ -992,9 +990,8 @@ final class StatusBarView extends FrameLayout {
         int heatChoice = config.options.getInt(BarOptions.HEAT_COLOR);
         int heatMode = heatChoice == 0 ? mode : heatChoice - 1;
         int heat = heatMode == 2 ? orange : heatMode == 1 ? callAccent : primary;
-        accessories.tint(primary, heat, accentFuel ? callAccent : primary, pillFill, light);
+        accessories.tint(primary, heat, accentFuel ? callAccent : primary, pillFill, light, mode == 2 ? green : active);
         satelliteCount.setTextColor(mode == 2 ? green : active);
-        wpcIcon.setIconColor(mode == 2 ? green : active);
         usbIcon.setIconColor(mode == 2 ? blue : active);
         gpsIcon.setIconColor(mode == 2 ? green : active);
         hotspotIcon.setIconColor(mode == 2 ? orange : active);

@@ -52,6 +52,7 @@ final class AccessoryStatus {
     private ScheduledExecutorService worker;
     private boolean showWpc;
     private boolean pinWpc;
+    private int wpcTint;
     private boolean showUsb;
 
     private final TextView[] indicators = new TextView[BarOptions.VEHICLE.length];
@@ -337,8 +338,10 @@ final class AccessoryStatus {
         pump.setIconColor(foreground);
     }
 
-    void tint(int primary, int heat, int fuelFill, int pillFill, boolean light) {
+    void tint(int primary, int heat, int fuelFill, int pillFill, boolean light, int chargingColor) {
         lightTheme = light;
+        wpcTint = chargingColor;
+        updateChargeTint();
         fuelTint = fuelFill;
         fuelBackground.setColor(pillFill);
         free.setTextColor(primary);
@@ -457,22 +460,22 @@ final class AccessoryStatus {
             }
 
             private void toggleCharge() {
-                boolean confirmed;
+                Boolean confirmed;
                 try {
-                    confirmed = functions != null && toggleWorkMode(functions, read);
+                    confirmed = functions == null ? null : toggleWorkMode(functions, read);
                 } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-                    confirmed = false;
+                    confirmed = null;
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return;
                 }
                 BarIcons.Kind charging = readCharge();
-                boolean success = confirmed;
+                String message = BarOptions.chargingMessage(confirmed);
                 main.post(() -> {
                     if (worker != active) return;
                     wpc.setEnabled(true);
                     showCharge(pinned && charging == null ? BarIcons.Kind.WPC_IDLE : charging);
-                    if (!success) SystemActions.toast(context, "ГУ не подтвердило переключение зарядки");
+                    SystemActions.toast(context, message);
                 });
             }
 
@@ -514,18 +517,18 @@ final class AccessoryStatus {
     }
 
     // Read the global mode at tap time. An idle icon alone does not tell us the mode.
-    static boolean toggleWorkMode(Object functions, Method read)
+    static Boolean toggleWorkMode(Object functions, Method read)
             throws ReflectiveOperationException, InterruptedException {
         int mode = (int) read.invoke(functions, WORK_MODE);
-        if (mode != 0 && mode != AUTO) return false;
+        if (mode != 0 && mode != AUTO) return null;
         int target = mode == AUTO ? 0 : AUTO;
         Method write = read.getDeclaringClass().getMethod("setFunctionValue", int.class, int.class);
-        if (!Boolean.TRUE.equals(write.invoke(functions, WORK_MODE, target))) return false;
+        if (!Boolean.TRUE.equals(write.invoke(functions, WORK_MODE, target))) return null;
         for (int attempt = 0; attempt <= 5; attempt++) {
             if (attempt > 0) Thread.sleep(200);
-            if ((int) read.invoke(functions, WORK_MODE) == target) return true;
+            if ((int) read.invoke(functions, WORK_MODE) == target) return target == AUTO;
         }
-        return false;
+        return null;
     }
 
     static BarIcons.Kind chargeIcon(int state) {
@@ -543,6 +546,11 @@ final class AccessoryStatus {
         }
     }
 
+    private void updateChargeTint() {
+        int gray = lightTheme ? 0xFF686868 : 0xFF999999;
+        ((BarIcons.IconDrawable) wpc.getDrawable()).setIconColor(current == BarIcons.Kind.WPC_OFF ? gray : wpcTint);
+    }
+
     private void showCharge(BarIcons.Kind kind) {
         if (current == kind) return;
         current = kind;
@@ -552,6 +560,7 @@ final class AccessoryStatus {
             return;
         }
         ((BarIcons.IconDrawable) wpc.getDrawable()).setKind(kind);
+        updateChargeTint();
         String label;
         switch (kind) {
             case WPC_OFF: label = "Беспроводная зарядка выключена"; break;

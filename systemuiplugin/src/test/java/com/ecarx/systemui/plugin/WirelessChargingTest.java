@@ -21,25 +21,25 @@ public class WirelessChargingTest {
         return accepted;
     }
 
-    private boolean tap() throws Exception {
+    private Boolean tap() throws Exception {
         return AccessoryStatus.toggleWorkMode(this, getClass().getMethod("getFunctionValue", int.class));
     }
 
     @Test public void togglesGlobalModeInBothDirections() throws Exception {
-        assertTrue(tap());
+        assertEquals(Boolean.TRUE, tap());
         assertEquals(637600001, mode);
-        assertTrue(tap());
+        assertEquals(Boolean.FALSE, tap());
         assertEquals(0, mode);
         assertEquals(2, writes);
     }
 
     @Test public void skipsUnknownModeAndReportsRejectedCommand() throws Exception {
         mode = -1;
-        assertFalse(tap());
+        assertNull(tap());
         assertEquals(0, writes);
         mode = 637600001;
         accepted = false;
-        assertFalse(tap());
+        assertNull(tap());
         assertEquals(1, writes);
         assertEquals(637600001, mode);
     }

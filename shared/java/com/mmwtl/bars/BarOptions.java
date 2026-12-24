@@ -85,6 +85,11 @@ public final class BarOptions {
         return choice == 1 ? 0 : choice == 2 ? 2 : indicators;
     }
 
+    public static String chargingMessage(Boolean enabled) {
+        if (enabled == null) return "ГУ не подтвердило переключение зарядки";
+        return enabled ? "Беспроводная зарядка включена" : "Беспроводная зарядка выключена";
+    }
+
     public static String group(int index) { return index < 2 ? TEMPERATURE : HEATING; }
     public static String vehicle(String id) { return "sysui_bar_top_" + id; }
     public static String icon(String id) { return "sysui_bar_bottom_" + id + "_icon"; }

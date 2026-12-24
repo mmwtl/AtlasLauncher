@@ -2814,15 +2814,16 @@ public final class SettingsActivity extends ScaledActivity {
             }
             Boolean actual = state;
             runOnUiThread(() -> {
+                if (requested != null) {
+                    String message = BarOptions.chargingMessage(requested.equals(actual) ? actual : null);
+                    Toast.makeText(getApplicationContext(), message, Toast.LENGTH_SHORT).show();
+                }
                 if (!view.isAttachedToWindow()) return;
                 view.setOnCheckedChangeListener(null);
                 view.setChecked(Boolean.TRUE.equals(actual));
                 view.setEnabled(actual != null);
                 view.setText(actual == null ? "Беспроводная зарядка недоступна" : "Беспроводная зарядка");
                 view.setOnCheckedChangeListener((button, on) -> updateWirelessCharging(view, on));
-                if (requested != null && !requested.equals(actual)) {
-                    Toast.makeText(this, "ГУ не подтвердило переключение зарядки", Toast.LENGTH_SHORT).show();
-                }
             });
         });
     }
