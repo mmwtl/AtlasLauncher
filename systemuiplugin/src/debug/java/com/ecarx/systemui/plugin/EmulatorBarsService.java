@@ -12,6 +12,11 @@ public final class EmulatorBarsService extends AccessibilityService implements A
     private float downY;
 
     @Override
+    public double fuelPercent() {
+        return 68;
+    }
+
+    @Override
     public String[] vehicleReadings() {
         if (!"ranchu".equals(Build.HARDWARE) && !"goldfish".equals(Build.HARDWARE)) return null;
         // BarOptions.VEHICLE order. Empty text shows just the active glass icon.

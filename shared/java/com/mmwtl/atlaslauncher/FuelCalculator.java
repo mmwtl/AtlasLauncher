@@ -7,9 +7,9 @@ import java.util.Locale;
  * AtlasClimateWidget: {@code liters = value * multiplier + offset}. Default formula is
  * {@code 0.5 * value + 4} (54 L tank); at 0 the real level is below the offset so bounds are shown.
  */
-final class FuelCalculator {
-    static final float DEFAULT_MULTIPLIER = 0.5f;
-    static final float DEFAULT_OFFSET = 4f;
+public final class FuelCalculator {
+    public static final float DEFAULT_MULTIPLIER = 0.5f;
+    public static final float DEFAULT_OFFSET = 4f;
     static final float API_MIN = 0f;
     static final float API_MAX = 100f;
     static final float MULTIPLIER_LIMIT = 100f;
@@ -29,7 +29,7 @@ final class FuelCalculator {
         this.atFloor = atFloor;
     }
 
-    static FuelCalculator of(Double sensorValue, float multiplier, float offset) {
+    public static FuelCalculator of(Double sensorValue, float multiplier, float offset) {
         if (sensorValue == null || !Double.isFinite(sensorValue) || !isValid(multiplier, offset)) {
             return null;
         }
@@ -66,11 +66,11 @@ final class FuelCalculator {
         return text.replaceAll("0+$", "").replaceAll("\\.$", "");
     }
 
-    String litersText() {
+    public String litersText() {
         return (atFloor ? "<" : "") + liters + " л";
     }
 
-    String freeText() {
+    public String freeText() {
         return (atFloor ? ">" : "") + freeLiters + " л";
     }
 }

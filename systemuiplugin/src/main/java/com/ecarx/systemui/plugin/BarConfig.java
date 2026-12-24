@@ -92,7 +92,7 @@ final class BarConfig {
             "clock", "date", "app_chip", "media",
             "carplay", "android_auto",
             "volume", "wpc", "usb", "gps", "hotspot", "wifi", "bluetooth", "network", "settings",
-            BarOptions.TEMPERATURE, BarOptions.HEATING
+            BarOptions.TEMPERATURE, BarOptions.HEATING, BarOptions.FUEL
     };
 
     static final String[] DEFAULT_BOTTOM_ORDER = {
@@ -361,11 +361,19 @@ final class BarConfig {
             String key = BarOptions.icon(id);
             options.putString(key, colStr(c, key));
         }
+        for (String key : new String[]{BarOptions.TEMP_STACK, BarOptions.TIME_STACK, BarOptions.vehicle(BarOptions.FUEL)}) {
+            options.putBoolean(key, colBool(c, key, false));
+        }
+        options.putBoolean(BarOptions.TEMP_ICONS, colBool(c, BarOptions.TEMP_ICONS, true));
+        for (String key : new String[]{BarOptions.FUEL_MULTIPLIER, BarOptions.FUEL_OFFSET}) {
+            int index = c.getColumnIndex(key);
+            if (index >= 0) options.putFloat(key, c.getFloat(index));
+        }
         options.putBoolean(BarOptions.ONLINE_APP_ICON, colBool(c, BarOptions.ONLINE_APP_ICON, false));
         options.putBoolean(BarOptions.HEAT_BACKGROUND, colBool(c, BarOptions.HEAT_BACKGROUND, false));
         options.putBoolean(BarOptions.GPS_COUNT, colBool(c, BarOptions.GPS_COUNT, false));
         options.putBoolean(BarOptions.SPACES, colBool(c, BarOptions.SPACES, false));
-        for (String key : new String[]{BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON,
+        for (String key : new String[]{BarOptions.CLOCK_TEXT, BarOptions.DATE_TEXT, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON,
                 BarOptions.MEDIA_TRANSPARENCY, BarOptions.ZONES, BarOptions.GLASS}) {
             if (c.getColumnIndex(key) >= 0) options.putInt(key, colInt(c, key, 0));
         }

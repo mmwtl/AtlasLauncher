@@ -2628,7 +2628,11 @@ public final class SettingsActivity extends ScaledActivity {
                         if (!id.equals(BarOptions.group(i))) continue;
                         toggle(box, BarOptions.LABELS[i], BarOptions.vehicle(BarOptions.VEHICLE[i]), true, notify);
                     }
-                    if (BarOptions.HEATING.equals(id)) {
+                    if (BarOptions.TEMPERATURE.equals(id)) {
+                        toggle(box, "В две строки", BarOptions.TEMP_STACK, false, notify);
+                        toggle(box, "Показывать иконки", BarOptions.TEMP_ICONS, true, notify);
+                        box.addView(hint("В первой строке — на улице, во второй — в салоне."));
+                    } else {
                         box.addView(hint("В баре видны только работающие обогревы и обдув."));
                         toggle(box, "Общая подложка", BarOptions.HEAT_BACKGROUND, false, notify);
                         barChoice(box, "Обогрев лобового стекла", BarOptions.GLASS,
@@ -2637,6 +2641,12 @@ public final class SettingsActivity extends ScaledActivity {
                     break;
                 default:
                     boolean app = "app_chip".equals(id);
+                    if (!app) {
+                        addBarSlider(box, "Размер текста", "clock".equals(id) ? BarOptions.CLOCK_TEXT
+                                : BarOptions.DATE_TEXT, 75, 150, notify);
+                        toggle(box, "Часы и дата в две строки", BarOptions.TIME_STACK, false, notify);
+                        box.addView(hint("Если включены оба блока, дата появится под временем на месте часов."));
+                    }
                     toggle(box, app ? "Скрывать на домашнем экране" : "Скрывать часы и дату на домашнем экране",
                             app ? SystemUiBarsConfig.TOP_HIDE_APP_ON_HOME : SystemUiBarsConfig.TOP_HIDE_CLOCK_ON_HOME,
                             false, notify);
@@ -2810,6 +2820,7 @@ public final class SettingsActivity extends ScaledActivity {
                 case "bluetooth": return "Bluetooth";
                 case "network": return "Сеть (4G / LAN / Офлайн)";
                 case "settings": return "Настройки";
+                case BarOptions.FUEL: return "Топливо";
                 case BarOptions.TEMPERATURE: return "Температура";
                 case BarOptions.HEATING: return "Обогревы";
                 default: return null;
@@ -3516,6 +3527,7 @@ public final class SettingsActivity extends ScaledActivity {
                 .setNeutralButton("Сбросить", (d, w) -> {
                     prefs.edit().remove(TelemetryHub.KEY_FUEL_MULTIPLIER)
                             .remove(TelemetryHub.KEY_FUEL_OFFSET).apply();
+                    SystemUiBarsConfig.notifyChanged(this);
                     onSaved.run();
                 })
                 .setNegativeButton("Отмена", null)
@@ -3528,6 +3540,7 @@ public final class SettingsActivity extends ScaledActivity {
                 if (!FuelCalculator.isValid(m, o)) throw new NumberFormatException();
                 prefs.edit().putFloat(TelemetryHub.KEY_FUEL_MULTIPLIER, m)
                         .putFloat(TelemetryHub.KEY_FUEL_OFFSET, o).apply();
+                SystemUiBarsConfig.notifyChanged(this);
                 onSaved.run();
                 dialog.dismiss();
             } catch (NumberFormatException e) {

@@ -49,6 +49,7 @@ public final class BarOrder {
         List<String> indicators = new ArrayList<>();
         if (remaining.remove(BarOptions.TEMPERATURE)) indicators.add(BarOptions.TEMPERATURE);
         if (remaining.remove(BarOptions.HEATING)) indicators.add(BarOptions.HEATING);
+        if (remaining.remove(BarOptions.FUEL)) indicators.add(BarOptions.FUEL);
         order.addAll(remaining);
         if (order.contains(CENTER) && order.indexOf(RIGHT) > order.indexOf(CENTER)) {
             order.addAll(order.indexOf(CENTER), indicators);

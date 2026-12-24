@@ -5,6 +5,14 @@ public final class BarOptions {
     private BarOptions() {}
 
     public static final String TEMPERATURE = "temperature";
+    public static final String FUEL = "fuel";
+    public static final String FUEL_MULTIPLIER = "telemetry_fuel_multiplier";
+    public static final String FUEL_OFFSET = "telemetry_fuel_offset";
+    public static final String TEMP_STACK = "sysui_bar_temperature_stack";
+    public static final String TEMP_ICONS = "sysui_bar_temperature_icons";
+    public static final String TIME_STACK = "sysui_bar_time_stack";
+    public static final String CLOCK_TEXT = "sysui_bar_clock_text_pct";
+    public static final String DATE_TEXT = "sysui_bar_date_text_pct";
     public static final String HEATING = "heating";
     public static final String HEAT_BACKGROUND = "sysui_bar_heating_background";
     public static final String[] VEHICLE = {"ambient", "indoor", "front_air", "windshield",

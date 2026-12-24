@@ -105,6 +105,7 @@ final class StatusBarView extends FrameLayout {
     private final ProjectionController projectionController;
 
     private final BarRow barRow;
+    private final LinearLayout timeGroup;
     private final TextView clockView;
     private final TextView dateView;
     private final TextView appChipView;
@@ -362,6 +363,10 @@ final class StatusBarView extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Left: Clock + Date + Active App pill
+        timeGroup = new LinearLayout(context);
+        timeGroup.setOrientation(LinearLayout.VERTICAL);
+        timeGroup.setGravity(Gravity.CENTER);
+        timeGroup.setLayoutParams(wrapParams());
         clockView = new TextView(context);
         clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
         clockView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -668,14 +673,22 @@ final class StatusBarView extends FrameLayout {
         currentBarScale = scale;
         float textScale = scale * Math.max(75, Math.min(150, config.options.getInt(BarOptions.TEXT, 100))) / 100f;
         satelliteCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * textScale);
-        accessories.resize(dp(Math.round(38 * scale)), 21f * textScale);
 
         int padV = dp(Math.max(1, Math.round(4 * heightScale)));
         barRow.setPadding(dp(28), padV, dp(24), padV);
         int maxInnerPx = dp(Math.max(40, heightDp - 4));
 
-        clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f * textScale);
-        dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f * textScale);
+        int barContentHeight = dp(heightDp) - 2 * padV;
+        accessories.resize(dp(Math.round(38 * scale)), 21f * textScale, barContentHeight, config.options);
+        clockView.setTextSize(32f * textScale * config.options.getInt(BarOptions.CLOCK_TEXT, 100) / 100f);
+        dateView.setTextSize(21f * textScale * config.options.getInt(BarOptions.DATE_TEXT, 100) / 100f);
+        if (stackTime()) {
+            float fit = (barContentHeight - 2f) / (clockView.getLineHeight() + dateView.getLineHeight());
+            if (fit < 1f) {
+                clockView.setTextSize(TypedValue.COMPLEX_UNIT_PX, clockView.getTextSize() * fit);
+                dateView.setTextSize(TypedValue.COMPLEX_UNIT_PX, dateView.getTextSize() * fit);
+            }
+        }
         appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * textScale);
         appChipView.setWidth(dp(Math.round(180 * scale)));
         appChipView.setGravity(Gravity.CENTER);
@@ -782,9 +795,19 @@ final class StatusBarView extends FrameLayout {
         settingsView.setVisibility(config.topSettings ? View.VISIBLE : View.GONE);
     }
 
+    private boolean stackTime() {
+        return config.topClock && config.topDate && config.options.getBoolean(BarOptions.TIME_STACK);
+    }
+
     private void applyElementOrder() {
         if (topElements.isEmpty()) return;
         barRow.removeAllViews();
+        timeGroup.removeAllViews();
+        boolean stacked = stackTime();
+        if (stacked) {
+            timeGroup.addView(clockView, wrapParams());
+            timeGroup.addView(dateView, wrapParams());
+        }
         barRow.percent = config.topWidths;
         for (String id : config.topOrder) {
             if (BarOrder.CENTER.equals(id)) {
@@ -799,7 +822,8 @@ final class StatusBarView extends FrameLayout {
                 lp.leftMargin = lp.rightMargin = dp(6);
                 barRow.addView(line, lp);
             } else {
-                View view = topElements.get(id);
+                if (stacked && "date".equals(id)) continue;
+                View view = stacked && "clock".equals(id) ? timeGroup : topElements.get(id);
                 int gap = dp(topGapDp(id)) / 2;
                 setHorizontalMargins(view, gap, gap);
                 barRow.addView(view);
@@ -918,7 +942,7 @@ final class StatusBarView extends FrameLayout {
         int green = green(light);
         int blue = blue(light);
         int orange = orange(light);
-        accessories.tint(primary, mode == 2 ? orange : active);
+        accessories.tint(primary, mode == 2 ? orange : active, callAccent, pillFill);
         satelliteCount.setTextColor(mode == 2 ? green : active);
         wpcIcon.setIconColor(mode == 2 ? green : active);
         usbIcon.setIconColor(mode == 2 ? blue : active);
@@ -1314,6 +1338,7 @@ final class StatusBarView extends FrameLayout {
                 || (lastWindowState != null && lastWindowState.isHomeScreen());
         int hidden = config.topKeepSpace ? View.INVISIBLE : View.GONE;
         int time = config.topHideClockOnHome && onHome ? hidden : View.VISIBLE;
+        timeGroup.setVisibility(time);
         clockView.setVisibility(config.topClock ? time : View.GONE);
         dateView.setVisibility(config.topDate ? time : View.GONE);
         appChipView.setVisibility(!config.topAppChip ? View.GONE

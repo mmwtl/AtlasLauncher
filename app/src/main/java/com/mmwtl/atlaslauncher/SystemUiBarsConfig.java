@@ -100,7 +100,7 @@ final class SystemUiBarsConfig {
             "clock", "date", "app_chip", "media",
             "carplay", "android_auto",
             "volume", "wpc", "usb", "gps", "hotspot", "wifi", "bluetooth", "network", "settings",
-            BarOptions.TEMPERATURE, BarOptions.HEATING
+            BarOptions.TEMPERATURE, BarOptions.HEATING, BarOptions.FUEL
     };
 
     static final String[] DEFAULT_BOTTOM_ORDER = {
@@ -158,6 +158,7 @@ final class SystemUiBarsConfig {
     static final int SCALE_STEP_PCT = 5;
 
     static final String[] BOOL_KEYS = {
+            BarOptions.TEMP_STACK, BarOptions.TEMP_ICONS, BarOptions.TIME_STACK, BarOptions.vehicle(BarOptions.FUEL),
             BarOptions.GPS_COUNT, BarOptions.SPACES, BarOptions.HEAT_BACKGROUND, BarOptions.ONLINE_APP_ICON,
             BarOptions.vehicle(BarOptions.TEMPERATURE), BarOptions.vehicle(BarOptions.HEATING),
             BarOptions.vehicle("ambient"), BarOptions.vehicle("indoor"), BarOptions.vehicle("front_air"),
@@ -223,7 +224,7 @@ final class SystemUiBarsConfig {
     };
 
     static final String[] INT_KEYS = {
-            BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON, BarOptions.MEDIA_TRANSPARENCY,
+            BarOptions.CLOCK_TEXT, BarOptions.DATE_TEXT, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON, BarOptions.MEDIA_TRANSPARENCY,
             BarOptions.ZONES, BarOptions.GLASS,
             TOP_HEIGHT_DP,
             BOTTOM_HEIGHT_DP,
@@ -243,7 +244,8 @@ final class SystemUiBarsConfig {
             COL_NIGHT_SURFACE,
             COL_NIGHT_TEXT,
             COL_NIGHT_MUTED,
-            ThemeProvider.COL_THEME_MODE, COL_DAY_ACCENT, COL_NIGHT_ACCENT, BOTTOM_FIXED
+            ThemeProvider.COL_THEME_MODE, COL_DAY_ACCENT, COL_NIGHT_ACCENT, BOTTOM_FIXED,
+            BarOptions.FUEL_MULTIPLIER, BarOptions.FUEL_OFFSET
     };
 
     private static final String[] CURSOR_COLUMNS;
@@ -260,6 +262,8 @@ final class SystemUiBarsConfig {
     }
 
     static boolean defaultBool(String key) {
+        if (BarOptions.TIME_STACK.equals(key) || BarOptions.TEMP_STACK.equals(key)
+                || BarOptions.vehicle(BarOptions.FUEL).equals(key)) return false;
         if (BarOptions.vehicle(BarOptions.TEMPERATURE).equals(key)
                 || BarOptions.vehicle(BarOptions.HEATING).equals(key) || BarOptions.HEAT_BACKGROUND.equals(key)) return false;
         return !(BarOptions.ONLINE_APP_ICON.equals(key) || BarOptions.GPS_COUNT.equals(key) || BarOptions.SPACES.equals(key) || MEDIA_COVER.equals(key) || MEDIA_TWO_LINES.equals(key) || MEDIA_CENTER.equals(key)
@@ -344,7 +348,7 @@ final class SystemUiBarsConfig {
     }
 
     static int defaultInt(String key) {
-        if (BarOptions.TEXT.equals(key) || BarOptions.ZONES.equals(key)) return 100;
+        if (BarOptions.CLOCK_TEXT.equals(key) || BarOptions.DATE_TEXT.equals(key) || BarOptions.TEXT.equals(key) || BarOptions.ZONES.equals(key)) return 100;
         if (BarOptions.MEDIA_TRANSPARENCY.equals(key)) return 85;
         if (TOP_TRANSPARENCY.equals(key) || BOTTOM_TRANSPARENCY.equals(key)) return 60;
         if (TOP_HEIGHT_DP.equals(key)) return DEFAULT_TOP_HEIGHT_DP;
@@ -425,7 +429,7 @@ final class SystemUiBarsConfig {
         if (TOP_HEIGHT_DP.equals(key)) return clampTopHeightDp(raw);
         if (BOTTOM_HEIGHT_DP.equals(key)) return clampBottomHeightDp(raw);
         if (MEDIA_TEXT_PCT.equals(key) || TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return clampScalePct(raw);
-        if (BarOptions.TEXT.equals(key)) return clampScalePct(raw);
+        if (BarOptions.CLOCK_TEXT.equals(key) || BarOptions.DATE_TEXT.equals(key) || BarOptions.TEXT.equals(key)) return clampScalePct(raw);
         if (BarOptions.MEDIA_TRANSPARENCY.equals(key) || BarOptions.ZONES.equals(key)) return Math.max(0, Math.min(100, raw));
         if (BarOptions.MEDIA_COLOR.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
         if (BarOptions.COLORS.equals(key)) return Math.max(0, Math.min(2, raw));
@@ -451,6 +455,8 @@ final class SystemUiBarsConfig {
         for (String key : INT_KEYS) {
             bundle.putInt(key, getInt(prefs, key));
         }
+        bundle.putFloat(BarOptions.FUEL_MULTIPLIER, TelemetryHub.fuelMultiplier(prefs));
+        bundle.putFloat(BarOptions.FUEL_OFFSET, TelemetryHub.fuelOffset(prefs));
         int fixedBottom = SystemUiBarsController.fixedBottomDp(context);
         bundle.putInt(BOTTOM_FIXED, fixedBottom > 0 ? 1 : 0);
         if (fixedBottom > 0) {
@@ -486,7 +492,7 @@ final class SystemUiBarsConfig {
             String key = CURSOR_COLUMNS[i];
             if (i < BOOL_KEYS.length) row[i] = values.getBoolean(key) ? 1 : 0;
             else if (i < BOOL_KEYS.length + STRING_KEYS.length) row[i] = values.getString(key);
-            else row[i] = values.getInt(key);
+            else row[i] = values.get(key);
         }
         cursor.addRow(row);
         return cursor;

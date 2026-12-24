@@ -1,6 +1,10 @@
 package com.ecarx.systemui.plugin;
 
 import com.mmwtl.bars.BarOptions;
+import com.mmwtl.atlaslauncher.FuelCalculator;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.util.TypedValue;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
@@ -28,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 final class AccessoryStatus {
     interface Preview {
         String[] vehicleReadings();
+        double fuelPercent();
     }
 
     // ECarX IWpc
@@ -48,7 +53,16 @@ final class AccessoryStatus {
     private boolean showUsb;
 
     private final TextView[] indicators = new TextView[BarOptions.VEHICLE.length];
+    private final BarIcons.IconDrawable[] icons = new BarIcons.IconDrawable[indicators.length];
     private final LinearLayout temperatures;
+    private final LinearLayout fuel;
+    private final TextView free;
+    private final TextView remaining;
+    private final GradientDrawable fuelBackground = new GradientDrawable();
+    private final GradientDrawable fillBackground = new GradientDrawable();
+    private boolean showFuel;
+    private float multiplier;
+    private float offset;
     private final LinearLayout heating;
     private final GradientDrawable heatBackground = new GradientDrawable();
     private int enabled;
@@ -57,6 +71,13 @@ final class AccessoryStatus {
     AccessoryStatus(Context context, ImageView wpc, View usb, Map<String, View> elements) {
         temperatures = group(wpc.getContext());
         heating = group(wpc.getContext());
+        fuel = group(wpc.getContext());
+        fuel.setOrientation(LinearLayout.VERTICAL);
+        fuel.setBackground(fuelBackground);
+        free = fuelRow();
+        remaining = fuelRow();
+        remaining.setBackground(fillBackground);
+        elements.put(BarOptions.FUEL, fuel);
         elements.put(BarOptions.TEMPERATURE, temperatures);
         elements.put(BarOptions.HEATING, heating);
         BarIcons.Kind[] kinds = {BarIcons.Kind.OUTSIDE, BarIcons.Kind.CABIN, BarIcons.Kind.FRONT_AIR,
@@ -67,7 +88,9 @@ final class AccessoryStatus {
             label.setSingleLine();
             label.setGravity(android.view.Gravity.CENTER);
             label.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
-            label.setCompoundDrawables(BarIcons.of(kinds[i], android.graphics.Color.WHITE), null, null, null);
+            icons[i] = BarIcons.of(kinds[i], Color.WHITE);
+            label.setIncludeFontPadding(false);
+            label.setCompoundDrawables(icons[i], null, null, null);
             label.setVisibility(View.GONE);
             indicators[i] = label;
             (i < 2 ? temperatures : heating).addView(label);
@@ -91,26 +114,64 @@ final class AccessoryStatus {
         return row;
     }
 
-    void resize(int size, float textSp) {
+    private TextView fuelRow() {
+        TextView row = new TextView(fuel.getContext());
+        row.setGravity(Gravity.CENTER);
+        row.setIncludeFontPadding(false);
+        row.setSingleLine();
+        fuel.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        return row;
+    }
+
+    void resize(int size, float textSp, int height, Bundle options) {
+        boolean stacked = options.getBoolean(BarOptions.TEMP_STACK)
+                && options.getBoolean(BarOptions.vehicle("ambient")) && options.getBoolean(BarOptions.vehicle("indoor"));
+        boolean showIcons = options.getBoolean(BarOptions.TEMP_ICONS, true);
+        temperatures.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        temperatures.setGravity(Gravity.CENTER);
+        float radius = size * .24f;
+        fuelBackground.setCornerRadius(radius);
+        fillBackground.setCornerRadii(new float[]{0, 0, 0, 0, radius, radius, radius, radius});
+        int pad = size / 5;
+        for (TextView row : new TextView[]{free, remaining}) {
+            row.setPadding(pad, 0, pad, 0);
+            row.setTextSize(textSp);
+            fitRow(row, height / 2);
+        }
         heatBackground.setCornerRadius(size * .45f);
-        for (TextView label : indicators) {
+        for (int i = 0; i < indicators.length; i++) {
+            TextView label = indicators[i];
             boolean temperature = label.getParent() == temperatures;
             int gap = Math.round(size * (temperature ? .10f : .03f));
             label.setPadding(gap, 0, gap, 0);
             label.setCompoundDrawablePadding(temperature ? gap : 0);
             label.setTextSize(temperature ? textSp : textSp * .84f);
-            android.graphics.drawable.Drawable icon = label.getCompoundDrawables()[0];
-            icon.setBounds(0, 0, size, size);
-            label.setCompoundDrawables(icon, null, null, null);
+            int side = size;
+            if (temperature && stacked) {
+                side = Math.min(Math.round(size * .7f), height / 2);
+                fitRow(label, height / 2);
+            }
+            icons[i].setBounds(0, 0, side, side);
+            label.setCompoundDrawables(temperature && !showIcons ? null : icons[i], null, null, null);
         }
     }
 
-    void tint(int primary, int heat) {
+    private static void fitRow(TextView row, int height) {
+        if (row.getLineHeight() > height) {
+            row.setTextSize(TypedValue.COMPLEX_UNIT_PX, row.getTextSize() * (height - 1) / row.getLineHeight());
+        }
+    }
+
+    void tint(int primary, int heat, int accent, int pillFill) {
+        fuelBackground.setColor(pillFill);
+        fillBackground.setColor(accent);
+        free.setTextColor(primary);
+        remaining.setTextColor(Color.luminance(accent) > .18f ? Color.BLACK : Color.WHITE);
         heatBackground.setColor((heat & 0x00FFFFFF) | 0x26000000);
         for (int i = 0; i < indicators.length; i++) {
             int color = i < 2 ? primary : heat;
             indicators[i].setTextColor(color);
-            ((BarIcons.IconDrawable) indicators[i].getCompoundDrawables()[0]).setIconColor(color);
+            icons[i].setIconColor(color);
         }
     }
 
@@ -128,20 +189,29 @@ final class AccessoryStatus {
             }
         }
         int model = config == null ? 0 : config.options.getInt(BarOptions.GLASS);
-        if (showWpc == charge && showUsb == storage && enabled == mask && glass == model) return;
+        boolean tank = config != null && config.options.getBoolean(BarOptions.vehicle(BarOptions.FUEL));
+        float mult = tank ? config.options.getFloat(BarOptions.FUEL_MULTIPLIER, FuelCalculator.DEFAULT_MULTIPLIER) : 0;
+        float add = tank ? config.options.getFloat(BarOptions.FUEL_OFFSET, FuelCalculator.DEFAULT_OFFSET) : 0;
+        if (showWpc == charge && showUsb == storage && enabled == mask && glass == model
+                && showFuel == tank && multiplier == mult && offset == add) return;
+        showFuel = tank;
+        multiplier = mult;
+        offset = add;
+        fuel.setVisibility(View.GONE);
         enabled = mask;
         glass = model;
         temperatures.setVisibility(View.GONE);
         heating.setVisibility(View.GONE);
         final int requested = mask;
-        String[] preview = wpc.getContext() instanceof Preview host ? host.vehicleReadings() : null;
+        Preview host = wpc.getContext() instanceof Preview p ? p : null;
+        String[] preview = host == null ? null : host.vehicleReadings();
         showWpc = charge;
         showUsb = storage;
         if (worker != null) worker.shutdownNow();
         worker = null;
         if (!charge) showCharge(null);
         if (!storage) usb.setVisibility(View.GONE);
-        if (!charge && !storage && requested == 0) return;
+        if (!charge && !storage && !tank && requested == 0) return;
 
         ScheduledExecutorService active = Executors.newSingleThreadScheduledExecutor();
         worker = active;
@@ -155,17 +225,28 @@ final class AccessoryStatus {
             public void run() {
                 boolean mounted = storage && hasStorage();
                 BarIcons.Kind charging = charge ? readCharge() : null;
-                String[] readings = requested == 0 ? null : preview != null ? preview : vehicle.read(requested);
+                String[] readings = preview;
+                if (readings == null && (requested != 0 || tank)) readings = vehicle.read(requested, tank);
+                Double percent = preview != null ? Double.valueOf(host.fuelPercent()) : vehicle.fuelPercent;
+                FuelCalculator level = tank ? FuelCalculator.of(percent, mult, add) : null;
+                String[] values = readings;
                 main.post(() -> {
                     if (worker != active) return;
                     usb.setVisibility(mounted ? View.VISIBLE : View.GONE);
                     showCharge(charging);
-                    if (readings != null) {
+                    if (level != null && (!level.freeText().contentEquals(free.getText())
+                            || !level.litersText().contentEquals(remaining.getText()))) {
+                        free.setText(level.freeText());
+                        remaining.setText(level.litersText());
+                        fuel.setContentDescription("Свободно " + level.freeText() + ", в баке " + level.litersText());
+                    }
+                    fuel.setVisibility(level == null ? View.GONE : View.VISIBLE);
+                    if (requested != 0) {
                         boolean hasTemperature = false;
                         boolean hasHeat = false;
                         for (int i = 0; i < indicators.length; i++) {
                             TextView label = indicators[i];
-                            String value = (requested & (1 << i)) != 0 ? readings[i] : null;
+                            String value = (requested & (1 << i)) != 0 ? values[i] : null;
                             label.setVisibility(value == null ? View.GONE : View.VISIBLE);
                             if (value == null) continue;
                             if (i < 2) hasTemperature = true;

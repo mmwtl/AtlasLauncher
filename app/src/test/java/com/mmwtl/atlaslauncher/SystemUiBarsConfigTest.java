@@ -57,7 +57,13 @@ public class SystemUiBarsConfigTest {
         SystemUiBarsConfig.migrateVehicleGroups(prefs);
         java.util.List<String> order = SystemUiBarsConfig.getOrder(prefs, SystemUiBarsConfig.TOP_ORDER,
                 SystemUiBarsConfig.DEFAULT_TOP_ORDER);
-        assertEquals("clock,temperature,heating,@center", String.join(",", order.subList(0, 4)));
+        assertEquals("clock,temperature,heating,fuel,@center", String.join(",", order.subList(0, 5)));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.vehicle(BarOptions.FUEL)));
+        assertTrue(SystemUiBarsConfig.isEnabled(prefs, BarOptions.TEMP_ICONS));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.TEMP_STACK));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.TIME_STACK));
+        assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.CLOCK_TEXT));
+        assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.DATE_TEXT));
         assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.vehicle("temperature")));
         assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.vehicle("heating")));
         for (String id : BarOptions.VEHICLE) {

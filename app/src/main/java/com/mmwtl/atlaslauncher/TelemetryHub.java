@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.BroadcastReceiver;
 import android.content.Context;
+import com.mmwtl.bars.BarOptions;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
@@ -95,8 +96,8 @@ final class TelemetryHub {
     static final String KEY_ADB_HOST = "telemetry_adb_host";
     static final String KEY_ADB_PORT = "telemetry_adb_port";
     static final String KEY_ADB_POLL_MS = "telemetry_adb_poll_ms";
-    static final String KEY_FUEL_MULTIPLIER = "telemetry_fuel_multiplier";
-    static final String KEY_FUEL_OFFSET = "telemetry_fuel_offset";
+    static final String KEY_FUEL_MULTIPLIER = BarOptions.FUEL_MULTIPLIER;
+    static final String KEY_FUEL_OFFSET = BarOptions.FUEL_OFFSET;
     static final String KEY_DRIVE_MODE_PROP_ID = "telemetry_drive_mode_prop_id";
     static final String KEY_DRIVE_MODE_AREA = "telemetry_drive_mode_area";
     static final String KEY_DRIVE_MODE_LABELS = "telemetry_drive_mode_labels";
