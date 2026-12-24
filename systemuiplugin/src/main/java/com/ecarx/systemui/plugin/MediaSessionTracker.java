@@ -137,6 +137,37 @@ final class MediaSessionTracker {
             this.updatedAt = updatedAt;
         }
 
+        // AtlasMediaWidget publishes a display label, not a MediaSource.Id. Android
+        // players use the app name in place of the Online label.
+        BarIcons.Kind sourceIcon() {
+            switch (packageName) {
+                case "com.geely.headunitrevived":
+                case "com.andrerinas.headunitrevived.geely":
+                case "com.andrerinas.headunitrevived":
+                case "com.andrerinas.openheadunit":
+                    return BarIcons.Kind.SOURCE_PROJECTION;
+            }
+            switch (source.toUpperCase(java.util.Locale.ROOT)) {
+                case "BT":
+                case "BLUETOOTH": return BarIcons.Kind.SOURCE_BT;
+                case "AM":
+                case "FM":
+                case "RADIO":
+                case "РАДИО": return BarIcons.Kind.SOURCE_RADIO;
+                case "USB": return BarIcons.Kind.SOURCE_USB;
+                case "CPAA":
+                case "CARPLAY":
+                case "ANDROID AUTO":
+                case "CARPLAY / ANDROID AUTO": return BarIcons.Kind.SOURCE_PROJECTION;
+                case "OTHER":
+                case "ДРУГОЕ":
+                case "UNKNOWN":
+                case "НЕИЗВЕСТНО": return BarIcons.Kind.MUSIC;
+                default: return source.isEmpty() && packageName.isEmpty()
+                        ? BarIcons.Kind.MUSIC : BarIcons.Kind.SOURCE_ONLINE;
+            }
+        }
+
         String displayLabel() {
             if (!artist.isEmpty() && !title.isEmpty()) {
                 return artist + " — " + title;

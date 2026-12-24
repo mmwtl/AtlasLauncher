@@ -1027,11 +1027,9 @@ final class StatusBarView extends FrameLayout {
                     mediaArtistView.setSelected(twoLines);
                 }
             }
-            if (config.topMedia && config.mediaIcon == 2 && mediaAvailable) {
-                mediaCover.showSource(snapshot.packageName);
-            } else {
-                mediaCover.update(config.topMedia && config.mediaCover && mediaAvailable ? snapshot : null);
-            }
+            mediaNoteIcon.setKind(config.mediaIcon == 2 && mediaAvailable
+                    ? snapshot.sourceIcon() : BarIcons.Kind.MUSIC);
+            mediaCover.update(config.topMedia && config.mediaCover && mediaAvailable ? snapshot : null);
             applyHomeVisibility();
         } catch (Throwable t) {
             Log.w(SystemActions.TAG, "applyMediaSnapshot failed", t);

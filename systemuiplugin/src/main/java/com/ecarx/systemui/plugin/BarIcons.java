@@ -118,6 +118,7 @@ final class BarIcons {
         CAR_SETTINGS,
         NAV,
         MUSIC,
+        SOURCE_BT, SOURCE_RADIO, SOURCE_USB, SOURCE_ONLINE, SOURCE_PROJECTION,
         SHORTCUT,
         PHONE,
         RADIO,
@@ -420,6 +421,77 @@ final class BarIcons {
                     canvas.drawPath(path, strokePaint);
                     break;
 
+                // AtlasMediaWidget SourceGlyphView, using the same square viewport.
+                case SOURCE_BT: {
+                    float centerX = size / 2f;
+                    float top = size * 0.16f;
+                    float bottom = size * 0.84f;
+                    float right = size * 0.78f;
+                    strokePaint.setStrokeWidth(Math.max(2f, size * 0.1f));
+                    path.reset();
+                    path.moveTo(centerX, top);
+                    path.lineTo(right, size * 0.36f);
+                    path.lineTo(centerX, size * 0.5f);
+                    path.lineTo(right, size * 0.68f);
+                    path.lineTo(centerX, bottom);
+                    path.close();
+                    canvas.drawPath(path, strokePaint);
+                    canvas.drawLine(size * 0.23f, size * 0.31f, right, size * 0.68f, strokePaint);
+                    canvas.drawLine(size * 0.23f, size * 0.69f, right, size * 0.36f, strokePaint);
+                    break;
+                }
+                case SOURCE_RADIO: {
+                    strokePaint.setStrokeWidth(Math.max(2f, size * 0.085f));
+                    canvas.drawRoundRect(size * 0.13f, size * 0.34f, size * 0.87f, size * 0.84f,
+                            size * 0.1f, size * 0.1f, strokePaint);
+                    canvas.drawLine(size * 0.28f, size * 0.34f, size * 0.72f, size * 0.09f, strokePaint);
+                    canvas.drawCircle(size * 0.35f, size * 0.59f, size * 0.12f, fillPaint);
+                    canvas.drawRoundRect(size * 0.55f, size * 0.52f, size * 0.76f, size * 0.58f,
+                            size * 0.03f, size * 0.03f, fillPaint);
+                    canvas.drawRoundRect(size * 0.55f, size * 0.65f, size * 0.76f, size * 0.71f,
+                            size * 0.03f, size * 0.03f, fillPaint);
+                    break;
+                }
+                case SOURCE_ONLINE: {
+                    float centerX = size * 0.5f;
+                    float centerY = size * 0.54f;
+                    strokePaint.setStrokeWidth(Math.max(2f, size * 0.075f));
+                    canvas.drawCircle(centerX, centerY, size * 0.34f, strokePaint);
+                    canvas.drawOval(size * 0.34f, size * 0.2f, size * 0.66f, size * 0.88f, strokePaint);
+                    canvas.drawLine(size * 0.18f, centerY, size * 0.82f, centerY, strokePaint);
+                    canvas.drawArc(size * 0.2f, size * 0.32f, size * 0.8f, size * 0.76f, 200f, 140f, false, strokePaint);
+                    canvas.drawArc(size * 0.2f, size * 0.32f, size * 0.8f, size * 0.76f, 20f, 140f, false, strokePaint);
+                    break;
+                }
+                case SOURCE_PROJECTION: {
+                    strokePaint.setStrokeWidth(Math.max(2f, size * 0.075f));
+                    canvas.drawRoundRect(size * 0.18f, size * 0.09f, size * 0.64f, size * 0.91f,
+                            size * 0.09f, size * 0.09f, strokePaint);
+                    canvas.drawLine(size * 0.35f, size * 0.18f, size * 0.47f, size * 0.18f, strokePaint);
+                    canvas.drawCircle(size * 0.41f, size * 0.8f, size * 0.025f, strokePaint);
+                    canvas.drawArc(size * 0.48f, size * 0.27f, size * 0.83f, size * 0.67f,
+                            -70f, 140f, false, strokePaint);
+                    canvas.drawArc(size * 0.55f, size * 0.35f, size * 0.75f, size * 0.59f,
+                            -70f, 140f, false, strokePaint);
+                    break;
+                }
+                case SOURCE_USB:
+                    // AtlasMediaWidget ic_source_usb.xml (512 x 512).
+                    canvas.scale(size / 512f, size / 512f);
+                    path.reset();
+                    path.setFillType(Path.FillType.EVEN_ODD);
+                    path.addRoundRect(144, 16, 368, 208, 16, 16, Path.Direction.CW);
+                    path.addRect(176, 48, 336, 176, Path.Direction.CW);
+                    path.addOval(208, 96, 240, 160, Path.Direction.CW);
+                    path.addOval(272, 96, 304, 160, Path.Direction.CW);
+                    canvas.drawPath(path, fillPaint);
+                    path.reset();
+                    path.addRoundRect(96, 176, 416, 496, 48, 48, Path.Direction.CW);
+                    path.addRoundRect(128, 208, 384, 464, 32, 32, Path.Direction.CW);
+                    path.addRoundRect(144, 400, 368, 432, 16, 16, Path.Direction.CW);
+                    canvas.drawPath(path, fillPaint);
+                    path.setFillType(Path.FillType.WINDING);
+                    break;
                 case MUSIC:
                     // Beamed musical note
                     strokePaint.setStrokeWidth(Math.max(1.4f, 1.9f * u));

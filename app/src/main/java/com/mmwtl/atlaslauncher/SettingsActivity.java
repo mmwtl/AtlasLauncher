@@ -2677,7 +2677,8 @@ public final class SettingsActivity extends ScaledActivity {
         addBarSlider(media, "Размер текста", SystemUiBarsConfig.MEDIA_TEXT_PCT,
                 SystemUiBarsConfig.MIN_SCALE_PCT, SystemUiBarsConfig.MAX_SCALE_PCT, notify);
         barChoice(media, "Значок", BarOptions.MEDIA_ICON,
-                new String[]{"Нота", "Обложка", "Приложение-источник", "Без значка"}, notify);
+                new String[]{"Нота", "Обложка", "Источник", "Без значка"}, notify);
+        media.addView(hint("Источник — монохромный значок Bluetooth, радио, USB, онлайн-плеера или проекции телефона."));
         addBarSlider(media, "Прозрачность подложки", BarOptions.MEDIA_TRANSPARENCY, 0, 100, notify);
         media.addView(hint("100% — без подложки."));
         toggle(media, "Бегущая строка", SystemUiBarsConfig.MEDIA_MARQUEE, false, notify);
