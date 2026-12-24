@@ -1132,16 +1132,8 @@ final class BarIcons {
                     canvas.drawPath(path, strokePaint);
                     if (indicator && !enabled) {
                         canvas.drawLine(4f * u, 4f * u, 20f * u, 20f * u, strokePaint);
-                    } else if (indicator && active) {
-                        for (int side = -1; side <= 1; side += 2) {
-                            path.reset();
-                            path.moveTo((12 + side * 6) * u, 10 * u);
-                            path.lineTo((12 + side * 8) * u, 12 * u);
-                            path.lineTo((12 + side * 6) * u, 14 * u);
-                            canvas.drawPath(path, strokePaint);
-                        }
-                    } else if (accentBadge) {
-                        fillPaint.setColor(badgeColor);
+                    } else if (accentBadge || (indicator && active)) {
+                        fillPaint.setColor(accentBadge ? badgeColor : activeColor);
                         canvas.drawCircle(18.5f * u, 12f * u, 2.1f * u, fillPaint);
                     }
                     break;
