@@ -390,13 +390,15 @@ final class AccessoryStatus {
         showUsb = storage;
         if (worker != null) worker.shutdownNow();
         worker = null;
+        wpc.setOnClickListener(null);
+        wpc.setEnabled(true);
         if (!charge) showCharge(null);
         if (!storage) usb.setVisibility(View.GONE);
         if (!charge && !storage && !tank && requested == 0) return;
 
         ScheduledExecutorService active = Executors.newSingleThreadScheduledExecutor();
         worker = active;
-        active.scheduleWithFixedDelay(new Runnable() {
+        class Poll implements Runnable {
             private final VehicleIndicators vehicle = new VehicleIndicators(context, model);
             private Object functions;
             private Method read;
@@ -454,6 +456,26 @@ final class AccessoryStatus {
                 });
             }
 
+            private void toggleCharge() {
+                boolean confirmed;
+                try {
+                    confirmed = functions != null && toggleWorkMode(functions, read);
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                    confirmed = false;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                BarIcons.Kind charging = readCharge();
+                boolean success = confirmed;
+                main.post(() -> {
+                    if (worker != active) return;
+                    wpc.setEnabled(true);
+                    showCharge(pinned && charging == null ? BarIcons.Kind.WPC_IDLE : charging);
+                    if (!success) SystemActions.toast(context, "ГУ не подтвердило переключение зарядки");
+                });
+            }
+
             private BarIcons.Kind readCharge() {
                 if (unavailable) return null;
                 try {
@@ -480,7 +502,30 @@ final class AccessoryStatus {
                 }
                 return null;
             }
-        }, 0, 3, TimeUnit.SECONDS);
+        }
+        Poll poll = new Poll();
+        active.scheduleWithFixedDelay(poll, 0, 3, TimeUnit.SECONDS);
+        if (charge) {
+            wpc.setOnClickListener(v -> {
+                v.setEnabled(false);
+                active.execute(poll::toggleCharge);
+            });
+        }
+    }
+
+    // Read the global mode at tap time. An idle icon alone does not tell us the mode.
+    static boolean toggleWorkMode(Object functions, Method read)
+            throws ReflectiveOperationException, InterruptedException {
+        int mode = (int) read.invoke(functions, WORK_MODE);
+        if (mode != 0 && mode != AUTO) return false;
+        int target = mode == AUTO ? 0 : AUTO;
+        Method write = read.getDeclaringClass().getMethod("setFunctionValue", int.class, int.class);
+        if (!Boolean.TRUE.equals(write.invoke(functions, WORK_MODE, target))) return false;
+        for (int attempt = 0; attempt <= 5; attempt++) {
+            if (attempt > 0) Thread.sleep(200);
+            if ((int) read.invoke(functions, WORK_MODE) == target) return true;
+        }
+        return false;
     }
 
     static BarIcons.Kind chargeIcon(int state) {

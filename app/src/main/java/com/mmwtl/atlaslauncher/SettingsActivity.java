@@ -2704,7 +2704,7 @@ public final class SettingsActivity extends ScaledActivity {
                     Switch charging = toggle(box, "Беспроводная зарядка", false, on -> {});
                     charging.post(() -> updateWirelessCharging(charging, null));
                     toggle(box, "Закрепить иконку", BarOptions.WPC_PIN, false, notify);
-                    box.addView(hint("Показывать значок даже без телефона и при выключенной зарядке."));
+                    box.addView(hint("Нажатие на значок в баре переключает зарядку. Закрепите значок, чтобы включать её из бара даже без телефона."));
                     break;
                 case "gps":
                     toggle(box, "Количество спутников", BarOptions.GPS_COUNT, false, notify);
