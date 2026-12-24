@@ -165,6 +165,10 @@ final class AccessoryStatus {
             label.setTextSize(temperature ? temperatureSp : textSp * .84f);
             int side = size;
             if (temperature) {
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) label.getLayoutParams();
+                lp.width = stacked ? LinearLayout.LayoutParams.MATCH_PARENT : LinearLayout.LayoutParams.WRAP_CONTENT;
+                label.setLayoutParams(lp);
+                label.setGravity(stacked ? Gravity.END | Gravity.CENTER_VERTICAL : Gravity.CENTER);
                 if (stacked) side = Math.min(Math.round(size * .7f), height / 2);
                 fitRow(label, stacked ? height / 2 : height);
             }
