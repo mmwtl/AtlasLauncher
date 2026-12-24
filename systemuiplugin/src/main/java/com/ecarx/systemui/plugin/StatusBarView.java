@@ -358,6 +358,7 @@ final class StatusBarView extends FrameLayout {
                 this.projectionController, mediaTracker,
                 () -> triggerInternetProbe(true),
                 this::refreshAll);
+        projectionController.setCarPlayConfirmation(popupController::showCarPlayConfirmation);
 
         setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));

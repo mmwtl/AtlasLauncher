@@ -4,9 +4,8 @@ import com.mmwtl.bars.BarOptions;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.hardware.usb.UsbDevice;
-import android.view.WindowManager;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -111,7 +110,16 @@ final class ProjectionController {
     private boolean dcmBound;
 
     private CarPlayState cp = new CarPlayState();
-    private AlertDialog choice;
+    interface CarPlayConfirmation {
+        Dialog show(String message, String yes, String no, Runnable action);
+    }
+
+    private CarPlayConfirmation confirmation;
+    private Dialog choice;
+
+    void setCarPlayConfirmation(CarPlayConfirmation confirmation) {
+        this.confirmation = confirmation;
+    }
     private String usbId = "";
     private String usbName = "";
     private int usbDeviceId = -1;
@@ -528,25 +536,9 @@ final class ProjectionController {
     }
 
     private void confirm(String message, String yes, String no, Runnable action) {
-        showCarPlayDialog(new AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Apple CarPlay").setMessage(message)
-                .setPositiveButton(yes, (dialog, which) -> action.run())
-                .setNegativeButton(no, null));
-    }
-
-    private void showCarPlayDialog(AlertDialog.Builder builder) {
         if (choice != null) choice.dismiss();
-        for (int type : new int[]{NavBarController.TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}) {
-            try {
-                choice = builder.create();
-                choice.getWindow().setType(type);
-                choice.show();
-                return;
-            } catch (RuntimeException e) {
-                Log.w(SystemActions.TAG, "Cannot show CarPlay dialog on window " + type, e);
-            }
-        }
-        SystemActions.toast(context, "Выберите устройство в панели Bluetooth");
+        choice = confirmation.show(message, yes, no, action);
+        if (choice == null) SystemActions.toast(context, "Выберите устройство в панели Bluetooth");
     }
 
     private void clearUsb() {

@@ -671,7 +671,9 @@ final class StatusPopupController {
     private LinearLayout dialogPanel(BarIcons.Kind kind, String title) {
         LinearLayout panel = new LinearLayout(safeContext);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(28), dp(24), dp(28), dp(26));
+        boolean carPlay = kind == BarIcons.Kind.CARPLAY;
+        if (carPlay) panel.setPadding(dp(36), dp(32), dp(36), dp(34));
+        else panel.setPadding(dp(28), dp(24), dp(28), dp(26));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(surface);
         bg.setCornerRadius(dp(30));
@@ -680,7 +682,6 @@ final class StatusPopupController {
 
         TextView heading = new TextView(safeContext);
         heading.setText(title);
-        boolean carPlay = kind == BarIcons.Kind.CARPLAY;
         heading.setTextSize(carPlay ? 32 : 25);
         heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         heading.setTextColor(primaryTextColor());
@@ -1086,6 +1087,39 @@ final class StatusPopupController {
         return row;
     }
 
+    private TextView carPlayButton(String label, boolean primary, Runnable action) {
+        TextView button = makeFooterButton(label, action);
+        button.setTextSize(28);
+        button.setPadding(dp(26), dp(24), dp(26), dp(24));
+        if (primary) {
+            ((GradientDrawable) button.getBackground()).setColor(primaryTextColor());
+            button.setTextColor(inverseColor());
+        }
+        return button;
+    }
+
+    Dialog showCarPlayConfirmation(String message, String yes, String no, Runnable action) {
+        if (phoneDialog != null) phoneDialog.dismiss();
+        Dialog dialog = new Dialog(safeContext);
+        LinearLayout panel = dialogPanel(BarIcons.Kind.CARPLAY, "Apple CarPlay");
+        TextView question = new TextView(safeContext);
+        question.setText(message);
+        question.setTextSize(28);
+        question.setTextColor(primaryTextColor());
+        addWithTopMargin(panel, question, dp(28));
+
+        LinearLayout buttons = new LinearLayout(safeContext);
+        buttons.addView(carPlayButton(no, false, dialog::dismiss), new LinearLayout.LayoutParams(0, -1, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+        lp.leftMargin = dp(16);
+        buttons.addView(carPlayButton(yes, true, () -> {
+            dialog.dismiss();
+            action.run();
+        }), lp);
+        addWithTopMargin(panel, buttons, dp(32));
+        return showSystemDialog(dialog, panel, 880) ? dialog : null;
+    }
+
     private void handleCarPlayTile() {
         if (projectionController.isCarPlayConnecting() || phoneDialog != null) return;
         if (projectionController.isCarPlayActive() || !projectionController.usbLabel().isEmpty()) {
@@ -1109,7 +1143,6 @@ final class StatusPopupController {
 
         Dialog dialog = new Dialog(safeContext);
         LinearLayout panel = dialogPanel(BarIcons.Kind.CARPLAY, "Выберите iPhone для CarPlay");
-        panel.setPadding(dp(36), dp(32), dp(36), dp(34));
         for (ConnectivityHelper.BtDeviceItem phone : phones) {
             LinearLayout row = new LinearLayout(safeContext);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1134,10 +1167,7 @@ final class StatusPopupController {
             });
             addWithTopMargin(panel, row, dp(panel.getChildCount() == 1 ? 28 : 14));
         }
-        TextView cancel = makeFooterButton("Отмена", dialog::dismiss);
-        cancel.setTextSize(28);
-        cancel.setPadding(dp(26), dp(24), dp(26), dp(24));
-        addWithTopMargin(panel, cancel, dp(28));
+        addWithTopMargin(panel, carPlayButton("Отмена", false, dialog::dismiss), dp(28));
         dialog.setOnDismissListener(d -> phoneDialog = null);
         if (showSystemDialog(dialog, panel, 880)) phoneDialog = dialog;
         else SystemActions.toast(safeContext, "Выберите iPhone в панели Bluetooth");
