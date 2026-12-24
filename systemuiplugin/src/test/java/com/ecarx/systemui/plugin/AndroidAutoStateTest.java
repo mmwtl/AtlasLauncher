@@ -106,6 +106,16 @@ public class AndroidAutoStateTest {
         assertTrue(state.connecting());
     }
 
+    @Test public void onlySelectedOpenHeadUnitCanSupplySessionEvents() {
+        String selected = "com.geely.headunitrevived";
+        String alternate = "com.andrerinas.openheadunit";
+        assertTrue(ProjectionController.matchesOhuSender(selected, new String[]{selected}));
+        assertFalse(ProjectionController.matchesOhuSender(selected, new String[]{alternate}));
+        assertFalse(ProjectionController.matchesOhuSender(selected, new String[]{alternate, selected}));
+        assertFalse(ProjectionController.matchesOhuSender(selected, null));
+        assertFalse(ProjectionController.matchesOhuSender(null, new String[]{selected}));
+    }
+
     @Test public void recognizesGeelyAndUpstreamOpenHeadUnitPackages() {
         assertTrue(ProjectionController.isOpenHeadUnitPackage("com.geely.headunitrevived"));
         assertTrue(ProjectionController.isOpenHeadUnitPackage("com.andrerinas.headunitrevived.geely"));

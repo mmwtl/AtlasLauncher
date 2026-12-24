@@ -116,13 +116,15 @@ final class ProjectionController {
     private int usbDeviceId = -1;
     private boolean carPlayUsbAuto;
     private final Runnable cancelSwitch = this::expireSwitch;
+    private boolean carPlayTimerRunning;
     private final Runnable checkStart = () -> {
         // DCM can accept a request without CarPlayService ever starting a session.
         updateSession(queryCarPlayInt(TX_CP_GET_SESSION_STATUS));
-        if (cp.waitingForSession()) carPlayError(5);
+        if (cp.connecting()) carPlayError(5);
     };
 
     private final AndroidAutoState aa = new AndroidAutoState();
+    private String selectedOhuPackage;
     private int aaRevision;
     private boolean aaWaiting;
     private final Runnable expireAndroidAuto = () -> {
@@ -154,14 +156,12 @@ final class ProjectionController {
                 }
                 return;
             }
-            if (!isOpenHeadUnitUid(uid)) return;
+            String pkg = findOpenHeadUnitPackage();
+            if (pkg == null || !isOpenHeadUnitUid(uid, pkg)) return;
             String state = intent.getStringExtra(OHU_EXTRA_STATE);
             String transport = intent.getStringExtra(OHU_EXTRA_TRANSPORT);
             String reason = intent.getStringExtra(OHU_EXTRA_REASON);
-            handler.post(() -> {
-                if (!started) return;
-                applyAndroidAutoEvent(state, transport, reason);
-            });
+            if (started) applyAndroidAutoEvent(state, transport, reason);
         }
     };
 
@@ -277,6 +277,7 @@ final class ProjectionController {
         clearUsb();
         clearSwitch();
         cp = new CarPlayState();
+        carPlayTimerRunning = false;
         handler.removeCallbacksAndMessages(null);
         if (dcmBound) {
             try {
@@ -297,10 +298,12 @@ final class ProjectionController {
     void refreshStates() {
         updateSession(queryCarPlayInt(TX_CP_GET_SESSION_STATUS));
         boolean aaChanged = false;
-        if (aaQuerySupported) {
-            if (started) queryAndroidAutoState(false);
-        } else {
-            boolean legacyActive = queryAndroidAutoActiveLegacy();
+        String pkg = findOpenHeadUnitPackage();
+        if (started && pkg != null && (aaQuerySupported || lastAaQueryAt == 0L)) {
+            queryAndroidAutoState(false);
+        }
+        if (!aaQuerySupported) {
+            boolean legacyActive = queryAndroidAutoActiveLegacy(pkg);
             if (legacyActive != legacyAndroidAutoActive) {
                 legacyAndroidAutoActive = legacyActive;
                 aaChanged = true;
@@ -312,7 +315,6 @@ final class ProjectionController {
     private void updateSession(int status) {
         boolean active = status == CarPlayState.ACTIVE;
         if (cp.update(status, active ? queryCarPlayInt(TX_CP_GET_SESSION_TYPE) : 0)) {
-            if (!cp.waitingForSession()) handler.removeCallbacks(checkStart);
             finishSwitch();
             notifyStateChanged();
         }
@@ -373,7 +375,17 @@ final class ProjectionController {
         return findOpenHeadUnitPackage() != null;
     }
 
-    String findOpenHeadUnitPackage() {
+    private String findOpenHeadUnitPackage() {
+        String pkg = resolveOpenHeadUnitPackage();
+        if (!java.util.Objects.equals(pkg, selectedOhuPackage)) {
+            selectedOhuPackage = pkg;
+            resetAndroidAutoState();
+            if (started) notifyStateChanged();
+        }
+        return pkg;
+    }
+
+    private String resolveOpenHeadUnitPackage() {
         PackageManager pm = context.getPackageManager();
         if (pm == null) return null;
         for (String pkg : OHU_PACKAGES) {
@@ -477,7 +489,10 @@ final class ProjectionController {
 
     private void connectCarPlay(String id) {
         disconnectAutoDo();
-        if (!transactDcmString(TX_DCM_CONNECT_BY_ID, id)) {
+        if (transactDcmString(TX_DCM_CONNECT_BY_ID, id)) {
+            cp.beginConnection();
+            notifyStateChanged();
+        } else {
             SystemActions.toast(context, "Не удалось запустить подключение CarPlay");
         }
     }
@@ -584,12 +599,13 @@ final class ProjectionController {
     // ---- OpenHeadUnit (Android Auto) actions ----
 
     boolean handleAndroidAutoTap(ConnectivityHelper.BtDeviceItem deviceItem) {
+        String pkg = findOpenHeadUnitPackage();
         if (isAndroidAutoActive()) {
             openAndroidAutoUi();
             return true;
         }
         if (isAndroidAutoConnecting()) return true;
-        return connectAndroidAuto(deviceItem);
+        return connectAndroidAuto(pkg, deviceItem);
     }
 
     void openAndroidAutoUi() {
@@ -615,8 +631,7 @@ final class ProjectionController {
         }
     }
 
-    private boolean connectAndroidAuto(ConnectivityHelper.BtDeviceItem deviceItem) {
-        String pkg = findOpenHeadUnitPackage();
+    private boolean connectAndroidAuto(String pkg, ConnectivityHelper.BtDeviceItem deviceItem) {
         if (pkg == null) {
             SystemActions.toast(context, "OpenHeadUnit не установлен");
             return false;
@@ -637,6 +652,7 @@ final class ProjectionController {
             scheduleAndroidAutoSync(1800L);
             return true;
         }
+        if (launchPackage(pkg)) return true;
         SystemActions.toast(context, "Не удалось запустить OpenHeadUnit");
         return false;
     }
@@ -656,6 +672,9 @@ final class ProjectionController {
     }
 
     private void resetAndroidAutoState() {
+        handler.removeCallbacks(expireAndroidAuto);
+        handler.removeCallbacks(syncAndroidAutoState);
+        handler.removeCallbacks(verifyAndroidAuto);
         aa.reset();
         aaWaiting = false;
         aaRevision++;
@@ -703,14 +722,16 @@ final class ProjectionController {
         return false;
     }
 
-    private boolean isOpenHeadUnitUid(int uid) {
+    static boolean matchesOhuSender(String selectedPackage, String[] packages) {
+        return selectedPackage != null && packages != null && packages.length == 1
+                && selectedPackage.equals(packages[0]);
+    }
+
+    private boolean isOpenHeadUnitUid(int uid, String selectedPackage) {
         if (uid < 0) return false;
         try {
             String[] packages = context.getPackageManager().getPackagesForUid(uid);
-            if (packages == null) return false;
-            for (String pkg : packages) {
-                if (isOpenHeadUnitPackage(pkg)) return true;
-            }
+            return matchesOhuSender(selectedPackage, packages);
         } catch (Throwable ignored) {
         }
         return false;
@@ -760,10 +781,10 @@ final class ProjectionController {
         if (pkg == null) return;
         PackageManager pm = context.getPackageManager();
         if (pm == null) return;
+        lastAaQueryAt = now;
         String receiverClass = findMatchingReceiver(pm, pkg, OHU_ACTION_QUERY_STATE);
         if (receiverClass == null) return;
         int revision = ++aaRevision;
-        lastAaQueryAt = now;
         try {
             Intent query = new Intent(OHU_ACTION_QUERY_STATE);
             query.setComponent(new ComponentName(pkg, receiverClass));
@@ -771,7 +792,8 @@ final class ProjectionController {
             context.sendOrderedBroadcast(query, null, new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
-                    if (!started || revision != aaRevision || getResultCode() != 0) return;
+                    if (!started || revision != aaRevision || getResultCode() != 0
+                            || !pkg.equals(findOpenHeadUnitPackage())) return;
                     String data = getResultData();
                     if (data != null && !data.isEmpty()) applyAndroidAutoQuery(data);
                 }
@@ -978,11 +1000,7 @@ final class ProjectionController {
                 if (address != null && !address.isEmpty()) cp.address = address;
                 if (labels[2] != null && !labels[2].trim().isEmpty()) cp.name = labels[2].trim();
             }
-            handler.removeCallbacks(checkStart);
-            if (state == CarPlayState.DCM_CONNECTING) {
-                if (choice != null) choice.dismiss();
-                if (cp.waitingForSession()) handler.postDelayed(checkStart, 30000L);
-            }
+            if (state == CarPlayState.DCM_CONNECTING && choice != null) choice.dismiss();
             if (state == CarPlayState.DCM_DISCONNECTED) finishSwitch();
             notifyStateChanged();
         });
@@ -1024,8 +1042,7 @@ final class ProjectionController {
     // Fallback only for Open Headunit builds without SessionStateIntent or ACTION_QUERY_STATE.
     // The MediaSession check was removed: Open Headunit keeps its MediaSession active while the
     // service is merely running, so it reported Android Auto as connected without a session.
-    private boolean queryAndroidAutoActiveLegacy() {
-        String pkg = findOpenHeadUnitPackage();
+    private boolean queryAndroidAutoActiveLegacy(String pkg) {
         if (pkg == null) return false;
 
         // 1. Foreground projection window check
@@ -1316,6 +1333,12 @@ final class ProjectionController {
     }
 
     private void notifyStateChanged() {
+        // One deadline across the DCM request and the CarPlay session handshake.
+        if (carPlayTimerRunning != cp.connecting()) {
+            carPlayTimerRunning = cp.connecting();
+            if (carPlayTimerRunning) handler.postDelayed(checkStart, 30_000L);
+            else handler.removeCallbacks(checkStart);
+        }
         if (onStateChanged != null) {
             handler.post(onStateChanged);
         }

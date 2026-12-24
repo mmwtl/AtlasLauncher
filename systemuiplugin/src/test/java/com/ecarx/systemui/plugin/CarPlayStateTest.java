@@ -27,14 +27,32 @@ public class CarPlayStateTest {
         state.device("usb", 2, 1);
         state.update(4, 0);
         assertTrue(state.usbConnecting());
-        assertTrue(state.waitingForSession());
         state.update(1, 0);
-        assertFalse(state.waitingForSession());
+        assertTrue(state.connecting());
         assertEquals("USB • Подключение…", state.subtitle());
         state.update(2, 0);
         state.device("usb", 1, 1);
         state.name = "Phone";
         assertEquals("USB • Phone", state.subtitle());
+    }
+
+    @Test public void requestStaysPendingThroughDcmAndSessionUntilTimeoutOrSuccess() {
+        state.update(CarPlayState.DISCONNECTED, 0);
+        state.beginConnection();
+        assertTrue(state.connecting());
+        state.device("usb", CarPlayState.DCM_CONNECTING, CarPlayState.USB);
+        state.device("usb", CarPlayState.DCM_CONNECTED, CarPlayState.USB);
+        assertTrue(state.usbConnecting());
+        state.update(CarPlayState.CONNECTING, 0);
+        assertTrue(state.connecting());
+        state.fail();
+        state.update(CarPlayState.CONNECTING, 0);
+        assertFalse(state.connecting());
+        state.beginConnection();
+        assertTrue(state.connecting());
+        state.update(CarPlayState.ACTIVE, CarPlayState.USB);
+        assertFalse(state.connecting());
+        assertTrue(state.active());
     }
 
     @Test public void failedSessionStaysHiddenUntilRetry() {

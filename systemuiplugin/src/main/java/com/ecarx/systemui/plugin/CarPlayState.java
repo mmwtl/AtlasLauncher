@@ -23,8 +23,9 @@ final class CarPlayState {
         return !failed && !active() && (session == CONNECTING || starting);
     }
 
-    boolean waitingForSession() {
-        return starting && session != CONNECTING && session != ACTIVE;
+    void beginConnection() {
+        starting = true;
+        failed = false;
     }
 
     boolean update(int status, int type) {
@@ -58,8 +59,7 @@ final class CarPlayState {
             }
             id = deviceId;
             transport = type;
-            starting = state == DCM_CONNECTING;
-            if (starting) failed = false;
+            if (state == DCM_CONNECTING) beginConnection();
         } else {
             return false;
         }

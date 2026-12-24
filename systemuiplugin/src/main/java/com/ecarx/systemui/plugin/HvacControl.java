@@ -126,28 +126,20 @@ final class HvacControl {
     }
 
     void togglePower() {
-        Boolean current = powerOn;
-        Boolean optimistic = current != null ? !current : null;
-        if (optimistic != null) {
-            powerOn = optimistic;
-            notifyListener();
-        }
         worker.execute(() -> {
             if (!ensureConnected()) {
-                if (demoFallback && optimistic == null) {
-                    powerOn = Boolean.FALSE;
+                if (demoFallback) {
+                    powerOn = Boolean.FALSE.equals(powerOn);
                     notifyListener();
                 }
                 return;
             }
-            Boolean next = optimistic;
-            if (next == null) {
-                Boolean live = readPowerLocked();
-                if (live == null) return;
-                next = !live;
-            }
-            writePowerLocked(next ? POWER_ON : POWER_OFF);
-            powerOn = next;
+            Boolean live = readPowerLocked();
+            if (live == null) return;
+            writePowerLocked(live ? POWER_OFF : POWER_ON);
+            // ECarX may apply the command asynchronously. The regular poll picks up late changes.
+            Boolean confirmed = readPowerLocked();
+            powerOn = confirmed != null ? confirmed : live;
             notifyListener();
         });
     }
