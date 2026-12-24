@@ -4,6 +4,7 @@ import com.mmwtl.bars.BarOrder;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -488,6 +489,27 @@ public class SystemUiBarsControllerTest {
         assertEquals(32, BarShortcutIcons.OPTIONS.length);
         assertEquals("phone", BarShortcutIcons.normalize("nonexistent", "phone"));
         assertEquals("camera", BarShortcutIcons.normalize("", "camera"));
+
+        String uuid = "123e4567-e89b-12d3-a456-426614174000";
+        assertEquals("custom:" + uuid, BarShortcutIcons.normalize("custom:" + uuid, "star"));
+        assertEquals("Своя иконка", BarShortcutIcons.labelFor("custom:" + uuid, "star"));
+        assertEquals("star", BarShortcutIcons.normalize("custom:../escape", "star"));
+        assertEquals("star", BarShortcutIcons.normalize("custom:UPPERCASE", "star"));
+        assertEquals("star", BarShortcutIcons.normalize("custom:short", "star"));
+        assertEquals(uuid, com.mmwtl.bars.BarOptions.customIconToken("custom:" + uuid));
+        assertNull(com.mmwtl.bars.BarOptions.customIconToken("custom:../etc/passwd"));
+        assertNull(com.mmwtl.bars.BarOptions.validCustomIconToken("1234567"));
+
+        byte[] pngHeader = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        byte[] webpHeader = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P'};
+        byte[] jpegHeader = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10, 'J', 'F', 'I', 'F', 0, 1};
+        assertTrue(BarCustomIcons.isSupportedHeader(pngHeader, pngHeader.length));
+        assertTrue(BarCustomIcons.isSupportedHeader(webpHeader, webpHeader.length));
+        assertFalse(BarCustomIcons.isSupportedHeader(jpegHeader, jpegHeader.length));
+        assertFalse(BarCustomIcons.isSupportedHeader(new byte[]{1, 2, 3}, 3));
+        assertEquals("my_car", BarCustomIcons.cleanName("/storage/my_car.PNG"));
+        assertEquals("icon", BarCustomIcons.cleanName("icon.webp"));
+        assertEquals("Своя иконка", BarCustomIcons.cleanName("   .png  "));
 
         // Top bar projection toggles default to enabled and appear in normalized top order
         assertTrue(SystemUiBarsConfig.defaultBool(SystemUiBarsConfig.TOP_CARPLAY));

@@ -1,5 +1,7 @@
 package com.mmwtl.atlaslauncher;
 
+import com.mmwtl.bars.BarOptions;
+
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
@@ -11,7 +13,10 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 
+import java.io.File;
+import java.io.FileNotFoundException;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -317,7 +322,27 @@ public final class ThemeProvider extends ContentProvider {
     }
 
     @Override
+    public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        if (!"r".equals(mode)) throw new SecurityException("Read-only provider");
+        Context context = getContext();
+        if (context == null || uri == null) throw new FileNotFoundException("Missing icon");
+        List<String> segments = uri.getPathSegments();
+        if (segments == null || segments.size() != 2 || !BarOptions.CUSTOM_ICON_PATH.equals(segments.get(0))) {
+            throw new FileNotFoundException("Unknown path: " + uri);
+        }
+        File file = BarCustomIcons.file(context, segments.get(1));
+        if (file == null) throw new FileNotFoundException("Icon not found: " + uri);
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+
+    @Override
     public String getType(Uri uri) {
+        if (uri != null) {
+            List<String> segments = uri.getPathSegments();
+            if (segments != null && segments.size() == 2 && BarOptions.CUSTOM_ICON_PATH.equals(segments.get(0))) {
+                return "image/png";
+            }
+        }
         return "vnd.android.cursor.item/vnd.com.geely.atlaslauncher.theme";
     }
 

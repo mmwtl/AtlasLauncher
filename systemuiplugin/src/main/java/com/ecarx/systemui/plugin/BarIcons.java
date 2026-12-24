@@ -1,16 +1,27 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.BarOptions;
 import com.mmwtl.bars.CarShortcutIcons;
 
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.net.Uri;
+import android.util.Log;
+import android.util.LruCache;
+
+import java.io.InputStream;
 
 /**
  * Pure-Canvas geometric icons for the custom status bar and navigation bar.
@@ -172,7 +183,28 @@ final class BarIcons {
         MEDIA_NEXT
     }
 
+    private static final LruCache<String, Bitmap> CUSTOM_CACHE = new LruCache<>(16);
+
     private BarIcons() {
+    }
+
+    static Bitmap loadCustomIcon(Context context, String iconId) {
+        String token = BarOptions.customIconToken(iconId);
+        if (token == null || context == null) return null;
+        Bitmap cached = CUSTOM_CACHE.get(token);
+        if (cached != null && !cached.isRecycled()) return cached;
+        Uri uri = Uri.parse("content://" + BarConfig.AUTHORITY + "/" + BarOptions.CUSTOM_ICON_PATH + "/" + token);
+        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+            if (in == null) return null;
+            Bitmap bitmap = BitmapFactory.decodeStream(in);
+            if (bitmap != null && bitmap.getWidth() > 0 && bitmap.getHeight() > 0) {
+                CUSTOM_CACHE.put(token, bitmap);
+                return bitmap;
+            }
+        } catch (Throwable error) {
+            Log.d(SystemActions.TAG, "Custom bar icon unavailable: " + token + " (" + error.getMessage() + ")");
+        }
+        return null;
     }
 
     static IconDrawable of(Kind kind, int color) {
@@ -220,8 +252,12 @@ final class BarIcons {
 
     static final class IconDrawable extends Drawable {
         private Kind kind;
+        private Bitmap customBitmap;
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private int cachedTintColor;
+        private boolean hasCachedTint;
         private final Path path = new Path();
         private final RectF rect = new RectF();
         private int color;
@@ -250,8 +286,18 @@ final class BarIcons {
         }
 
         void setKind(Kind newKind) {
-            if (newKind != null && this.kind != newKind) {
+            if (newKind != null && (this.kind != newKind || this.customBitmap != null)) {
                 this.kind = newKind;
+                this.customBitmap = null;
+                invalidateSelf();
+            }
+        }
+
+        void setIcon(Kind newKind, Bitmap newCustomBitmap) {
+            Kind resolved = newKind != null ? newKind : this.kind;
+            if (this.kind != resolved || this.customBitmap != newCustomBitmap) {
+                this.kind = resolved;
+                this.customBitmap = newCustomBitmap;
                 invalidateSelf();
             }
         }
@@ -320,7 +366,15 @@ final class BarIcons {
             canvas.save();
             canvas.translate(cx - 12f * u, cy - 12f * u);
 
-            switch (kind) {
+            if (customBitmap != null && !customBitmap.isRecycled()) {
+                if (!hasCachedTint || cachedTintColor != activeColor) {
+                    bitmapPaint.setColorFilter(new PorterDuffColorFilter(activeColor, PorterDuff.Mode.SRC_IN));
+                    cachedTintColor = activeColor;
+                    hasCachedTint = true;
+                }
+                rect.set(3f * u, 3f * u, 21f * u, 21f * u);
+                canvas.drawBitmap(customBitmap, null, rect, bitmapPaint);
+            } else switch (kind) {
                 case BACK:
                     path.reset();
                     path.moveTo(15.5f * u, 5f * u);
@@ -1289,6 +1343,7 @@ final class BarIcons {
         public void setAlpha(int alpha) {
             strokePaint.setAlpha(alpha);
             fillPaint.setAlpha(alpha);
+            bitmapPaint.setAlpha(alpha);
             invalidateSelf();
         }
 
@@ -1296,6 +1351,8 @@ final class BarIcons {
         public void setColorFilter(ColorFilter colorFilter) {
             strokePaint.setColorFilter(colorFilter);
             fillPaint.setColorFilter(colorFilter);
+            bitmapPaint.setColorFilter(colorFilter);
+            hasCachedTint = false;
             invalidateSelf();
         }
 

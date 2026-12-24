@@ -1026,7 +1026,8 @@ final class NavBarController {
                                     String iconId, BarIcons.Kind defaultKind) {
         if (img == null) return;
         if (fallback != null) {
-            fallback.setKind(BarIcons.shortcutKind(iconId, defaultKind));
+            fallback.setIcon(BarIcons.shortcutKind(iconId, defaultKind),
+                    BarIcons.loadCustomIcon(safeContext, iconId));
         }
         Drawable appIcon = (config != null && config.bottomShortcutsMonochrome)
                 ? null
@@ -1087,8 +1088,9 @@ final class NavBarController {
             FrameLayout button = (FrameLayout) bottomElements.get(id);
             ImageView image = (ImageView) button.getChildAt(0);
             BarIcons.IconDrawable icon = (BarIcons.IconDrawable) image.getDrawable();
-            icon.setKind(BarIcons.shortcutKind(config.options.getString(BarOptions.icon(id)),
-                    (BarIcons.Kind) image.getTag()));
+            String iconId = config.options.getString(BarOptions.icon(id));
+            icon.setIcon(BarIcons.shortcutKind(iconId, (BarIcons.Kind) image.getTag()),
+                    BarIcons.loadCustomIcon(safeContext, iconId));
         }
         verticalDividers.clear();
         int dividerColor = lightStyle ? 0x22000000 : 0x26FFFFFF;

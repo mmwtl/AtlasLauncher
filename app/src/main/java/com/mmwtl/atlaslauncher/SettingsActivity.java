@@ -117,6 +117,7 @@ public final class SettingsActivity extends ScaledActivity {
     private static final String SHORTCUT_GESTURE = "shortcut_gesture";
     private static final String BAR_SHORTCUT_KEY = "bar_shortcut_key";
     private static final String BAR_SHORTCUT_TOGGLE_KEY = "bar_shortcut_toggle_key";
+    private static final String BAR_ICON_KEY = "bar_icon_key";
     private static final int[] TAB_LABELS = {R.string.settings_tab_appearance, R.string.settings_tab_desktop,
             R.string.settings_tab_bars, R.string.settings_tab_gestures, R.string.settings_tab_system};
     private static final String GIB_LAUNCHER = "com.salat.gbinder/com.salat.gbinder.AppLauncher";
@@ -143,6 +144,7 @@ public final class SettingsActivity extends ScaledActivity {
     private static final int PICK_SHORTCUT_ICON = 6;
     private static final int PICK_CLOCK_FONT = 7;
     private static final int PICK_BAR_SHORTCUT = 8;
+    private static final int PICK_BAR_ICON = 9;
     private static final int BACKUP_MAX_BYTES = 256 * 1024;
     private static final int LOCATION_PERMISSION = 4;
     private static final int BOTTOM_MARGIN_STEP_PX = 10;
@@ -183,6 +185,7 @@ public final class SettingsActivity extends ScaledActivity {
     private SystemUiBarsController.Listener barsListener;
     private String pendingBarTargetKey;
     private String pendingBarToggleKey;
+    private String pendingBarIconKey;
     private Runnable refreshBarTargets;
 
     static void open(Context context, int page) {
@@ -229,6 +232,7 @@ public final class SettingsActivity extends ScaledActivity {
             if (gesture != null) shortcutGesture = GestureMap.Gesture.valueOf(gesture);
             pendingBarTargetKey = savedInstanceState.getString(BAR_SHORTCUT_KEY);
             pendingBarToggleKey = savedInstanceState.getString(BAR_SHORTCUT_TOGGLE_KEY);
+            pendingBarIconKey = savedInstanceState.getString(BAR_ICON_KEY);
         }
 
         LinearLayout root = column();
@@ -281,6 +285,7 @@ public final class SettingsActivity extends ScaledActivity {
         if (shortcutGesture != null) state.putString(SHORTCUT_GESTURE, shortcutGesture.name());
         if (pendingBarTargetKey != null) state.putString(BAR_SHORTCUT_KEY, pendingBarTargetKey);
         if (pendingBarToggleKey != null) state.putString(BAR_SHORTCUT_TOGGLE_KEY, pendingBarToggleKey);
+        if (pendingBarIconKey != null) state.putString(BAR_ICON_KEY, pendingBarIconKey);
         if (themeDraft != null) state.putBundle(THEME_DRAFT, themeDraft.saveState());
         if (shortcutComponent != null) state.putString(EXTRA_COMPONENT, shortcutComponent);
     }
@@ -2693,8 +2698,9 @@ public final class SettingsActivity extends ScaledActivity {
             }
             String icon = BarOptions.icon(id);
             String current = prefs.getString(icon, "");
-            String name = !shortcut && current.isEmpty() ? "Стандартная"
-                    : BarShortcutIcons.labelFor(current, SystemUiBarsConfig.defaultShortcutIcon(icon));
+            boolean missingCustom = BarOptions.customIconToken(current) != null && !BarCustomIcons.exists(this, current);
+            String name = !shortcut && (current.isEmpty() || missingCustom) ? "Стандартная"
+                    : BarShortcutIcons.labelFor(this, current, SystemUiBarsConfig.defaultShortcutIcon(icon));
             action(box, "Иконка · " + name, () -> {
                 dialog.dismiss();
                 chooseBarShortcutIcon(label, icon, notify);
@@ -3383,6 +3389,53 @@ public final class SettingsActivity extends ScaledActivity {
 
         AlertDialog[] dialogRef = new AlertDialog[1];
         int cols = 4;
+        List<BarCustomIcons.Entry> custom = BarCustomIcons.list(this);
+        if (!custom.isEmpty()) {
+            TextView ownTitle = Ui.text(this, "Свои иконки · удерживайте для удаления", 14, Ui.TEXT_SECONDARY);
+            ownTitle.setPadding(dp(4), dp(2), dp(4), dp(6));
+            container.addView(ownTitle);
+            for (int rowStart = 0; rowStart < custom.size(); rowStart += cols) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                for (int c = 0; c < cols; c++) {
+                    int idx = rowStart + c;
+                    if (idx >= custom.size()) {
+                        row.addView(new View(this), new LinearLayout.LayoutParams(0, dp(1), 1f));
+                        continue;
+                    }
+                    BarCustomIcons.Entry entry = custom.get(idx);
+                    boolean selected = entry.id.equals(current);
+                    FrameLayout cell = barIconCell(entry.name, selected,
+                            BarShortcutIcons.preview(this, entry.id, selected ? Ui.ACCENT : Ui.TEXT));
+                    cell.setOnClickListener(v -> {
+                        prefs.edit().putString(iconKey, entry.id).apply();
+                        notify.run();
+                        if (refreshBarTargets != null) refreshBarTargets.run();
+                        if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    });
+                    cell.setOnLongClickListener(v -> {
+                        show(new AlertDialog.Builder(this).setTitle("Удалить иконку?")
+                                .setMessage(entry.name)
+                                .setPositiveButton("Удалить", (d, w) -> {
+                                    BarCustomIcons.delete(this, prefs, entry.token);
+                                    notify.run();
+                                    if (refreshBarTargets != null) refreshBarTargets.run();
+                                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                                    chooseBarShortcutIcon(title, iconKey, notify);
+                                })
+                                .setNegativeButton("Отмена", null));
+                        return true;
+                    });
+                    row.addView(cell, barIconCellParams());
+                }
+                container.addView(row, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            TextView builtInTitle = Ui.text(this, "Встроенные", 14, Ui.TEXT_SECONDARY);
+            builtInTitle.setPadding(dp(4), dp(10), dp(4), dp(6));
+            container.addView(builtInTitle);
+        }
+
         BarShortcutIcons.Option[] options = BarShortcutIcons.OPTIONS;
         for (int rowStart = 0; rowStart < options.length; rowStart += cols) {
             LinearLayout row = new LinearLayout(this);
@@ -3395,30 +3448,15 @@ public final class SettingsActivity extends ScaledActivity {
                 }
                 BarShortcutIcons.Option opt = options[idx];
                 boolean selected = opt.id.equals(current);
-
-                FrameLayout cell = new FrameLayout(this);
-                cell.setContentDescription(opt.label);
-                GradientDrawable bg = new GradientDrawable();
-                bg.setColor(selected ? Ui.SURFACE_RAISED : Ui.SURFACE);
-                bg.setCornerRadius(dp(12));
-                bg.setStroke(selected ? dp(2) : Math.max(1, dp(1)), selected ? Ui.ACCENT : 0x26FFFFFF);
-                cell.setBackground(bg);
-
-                ImageView icon = new ImageView(this);
-                icon.setImageDrawable(BarShortcutIcons.preview(opt.id, selected ? Ui.ACCENT : Ui.TEXT));
-                cell.addView(icon, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
-
+                FrameLayout cell = barIconCell(opt.label, selected,
+                        BarShortcutIcons.preview(opt.id, selected ? Ui.ACCENT : Ui.TEXT));
                 cell.setOnClickListener(v -> {
                     prefs.edit().putString(iconKey, opt.id).apply();
                     notify.run();
                     if (refreshBarTargets != null) refreshBarTargets.run();
                     if (dialogRef[0] != null) dialogRef[0].dismiss();
                 });
-
-                LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(0, dp(64), 1f);
-                int m = dp(4);
-                cellLp.setMargins(m, m, m, m);
-                row.addView(cell, cellLp);
+                row.addView(cell, barIconCellParams());
             }
             container.addView(row, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -3427,11 +3465,132 @@ public final class SettingsActivity extends ScaledActivity {
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(title)
                 .setView(scroller)
+                .setNeutralButton("Импорт PNG / WebP", (d, w) -> pickBarIcon(iconKey))
                 .setNegativeButton("Отмена", null)
                 .create();
         dialogRef[0] = dialog;
         dialog.show();
         sized(dialog);
+    }
+
+    private FrameLayout barIconCell(String description, boolean selected, Drawable drawable) {
+        FrameLayout cell = new FrameLayout(this);
+        cell.setContentDescription(description);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(selected ? Ui.SURFACE_RAISED : Ui.SURFACE);
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(selected ? dp(2) : Math.max(1, dp(1)), selected ? Ui.ACCENT : 0x26FFFFFF);
+        cell.setBackground(bg);
+
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(drawable);
+        cell.addView(icon, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+        return cell;
+    }
+
+    private LinearLayout.LayoutParams barIconCellParams() {
+        LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(0, dp(64), 1f);
+        int m = dp(4);
+        cellLp.setMargins(m, m, m, m);
+        return cellLp;
+    }
+
+    private void pickBarIcon(String iconKey) {
+        Intent manager = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
+        Intent system = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/png", "image/webp"});
+        List<Intent> available = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        if (manager.resolveActivity(getPackageManager()) != null) {
+            available.add(Intent.createChooser(manager, "Выбрать иконку"));
+            labels.add("Файловый менеджер");
+        }
+        if (system.resolveActivity(getPackageManager()) != null) {
+            available.add(system);
+            labels.add("Системный выбор");
+        }
+        if (available.isEmpty()) {
+            Toast.makeText(this, "Установите файловый менеджер с поддержкой выбора файлов", Toast.LENGTH_LONG).show();
+        } else if (available.size() == 1) {
+            openBarIconPicker(iconKey, available.get(0));
+        } else {
+            show(new AlertDialog.Builder(this).setTitle("Импорт иконки • PNG или WebP")
+                    .setItems(labels.toArray(new String[0]), (dialog, index) -> openBarIconPicker(iconKey, available.get(index)))
+                    .setNegativeButton("Отмена", null));
+        }
+    }
+
+    private void openBarIconPicker(String iconKey, Intent picker) {
+        pendingBarIconKey = iconKey;
+        try {
+            startActivityForResult(picker, PICK_BAR_ICON);
+        } catch (ActivityNotFoundException | SecurityException error) {
+            pendingBarIconKey = null;
+            Toast.makeText(this, "Выбор файла недоступен", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void readBarIcon(String iconKey, Uri uri) {
+        imageLoader.execute(() -> {
+            try {
+                BarCustomIcons.Imported imported = BarCustomIcons.read(this, uri);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        imported.discard();
+                        return;
+                    }
+                    LinearLayout row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER);
+                    row.setPadding(dp(20), dp(12), dp(20), dp(8));
+                    row.addView(barIconPreviewSwatch(imported.bitmap, 0xFF171A21, 0xFFFFFFFF),
+                            new LinearLayout.LayoutParams(dp(96), dp(96)));
+                    View gap = new View(this);
+                    row.addView(gap, new LinearLayout.LayoutParams(dp(16), dp(1)));
+                    row.addView(barIconPreviewSwatch(imported.bitmap, 0xFFF2F4F8, 0xFF1A1D24),
+                            new LinearLayout.LayoutParams(dp(96), dp(96)));
+
+                    AlertDialog dialog = new AlertDialog.Builder(this)
+                            .setTitle("Добавить иконку?")
+                            .setMessage(imported.name)
+                            .setView(row)
+                            .setPositiveButton("Применить", (d, which) -> {
+                                BarCustomIcons.Entry saved = BarCustomIcons.save(this, imported);
+                                if (saved != null) {
+                                    prefs.edit().putString(iconKey, saved.id).apply();
+                                    SystemUiBarsConfig.notifyChanged(this);
+                                    if (refreshBarTargets != null) refreshBarTargets.run();
+                                } else {
+                                    Toast.makeText(this, "Не удалось сохранить иконку", Toast.LENGTH_LONG).show();
+                                }
+                            })
+                            .setNegativeButton("Отмена", null)
+                            .create();
+                    dialog.setOnDismissListener(d -> imported.discard());
+                    dialog.show();
+                    sized(dialog);
+                });
+            } catch (BarCustomIcons.ImportException error) {
+                runOnUiThread(() -> Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show());
+            } catch (IOException | RuntimeException error) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Не удалось прочитать иконку. Выберите PNG или WebP с прозрачным фоном.", Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private FrameLayout barIconPreviewSwatch(Bitmap bitmap, int bgColor, int fgColor) {
+        FrameLayout tile = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(bgColor);
+        bg.setCornerRadius(dp(18));
+        bg.setStroke(Math.max(1, dp(1)), 0x26888888);
+        tile.setBackground(bg);
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(BarCustomIcons.previewBitmap(bitmap, fgColor));
+        tile.addView(icon, new FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER));
+        return tile;
     }
 
     private void chooseBarTarget(String title, String targetKey, String toggleKey, String resetLabel) {
@@ -3987,6 +4146,18 @@ public final class SettingsActivity extends ScaledActivity {
             if (targetKey != null && result == RESULT_OK && data != null) {
                 saveBarShortcut(targetKey, toggleKey, data);
             }
+            return;
+        }
+        if (request == PICK_BAR_ICON) {
+            String iconKey = pendingBarIconKey;
+            pendingBarIconKey = null;
+            if (iconKey == null || result != RESULT_OK || data == null) return;
+            Uri uri = data.getData();
+            if (uri == null && data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                uri = data.getClipData().getItemAt(0).getUri();
+            }
+            if (uri != null) readBarIcon(iconKey, uri);
+            else Toast.makeText(this, "Файловый менеджер не вернул файл", Toast.LENGTH_LONG).show();
             return;
         }
         if (result != RESULT_OK || data == null) return;

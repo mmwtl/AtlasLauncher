@@ -1,7 +1,9 @@
 package com.mmwtl.atlaslauncher;
 
+import com.mmwtl.bars.BarOptions;
 import com.mmwtl.bars.CarShortcutIcons;
 
+import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -68,6 +70,8 @@ final class BarShortcutIcons {
     static String normalize(String id, String fallback) {
         if (id != null && !id.trim().isEmpty()) {
             String trimmed = id.trim();
+            String custom = BarOptions.customIconToken(trimmed);
+            if (custom != null) return BarOptions.customIconId(custom);
             for (Option opt : OPTIONS) {
                 if (opt.id.equals(trimmed)) return trimmed;
             }
@@ -77,6 +81,20 @@ final class BarShortcutIcons {
 
     static String labelFor(String id, String fallback) {
         String normalized = normalize(id, fallback);
+        if (BarOptions.customIconToken(normalized) != null) return "Своя иконка";
+        for (Option opt : OPTIONS) {
+            if (opt.id.equals(normalized)) return opt.label;
+        }
+        return "Звезда";
+    }
+
+    static String labelFor(Context context, String id, String fallback) {
+        String normalized = normalize(id, fallback);
+        if (BarOptions.customIconToken(normalized) != null) {
+            String custom = BarCustomIcons.labelFor(context, normalized);
+            if (custom != null) return custom;
+            normalized = fallback;
+        }
         for (Option opt : OPTIONS) {
             if (opt.id.equals(normalized)) return opt.label;
         }
@@ -85,6 +103,14 @@ final class BarShortcutIcons {
 
     static Drawable preview(String iconId, int color) {
         return new PreviewDrawable(normalize(iconId, "star"), color);
+    }
+
+    static Drawable preview(Context context, String iconId, int color) {
+        if (BarOptions.customIconToken(iconId) != null) {
+            Drawable custom = BarCustomIcons.preview(context, iconId, color);
+            if (custom != null) return custom;
+        }
+        return preview(iconId, color);
     }
 
     private static final class PreviewDrawable extends Drawable {

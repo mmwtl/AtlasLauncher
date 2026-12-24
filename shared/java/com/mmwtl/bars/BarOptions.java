@@ -81,4 +81,32 @@ public final class BarOptions {
     public static String group(int index) { return index < 2 ? TEMPERATURE : HEATING; }
     public static String vehicle(String id) { return "sysui_bar_top_" + id; }
     public static String icon(String id) { return "sysui_bar_bottom_" + id + "_icon"; }
+
+    public static final String CUSTOM_ICON_PREFIX = "custom:";
+    public static final String CUSTOM_ICON_PATH = "bar_icon";
+
+    public static String customIconId(String token) {
+        String valid = validCustomIconToken(token);
+        return valid == null ? null : CUSTOM_ICON_PREFIX + valid;
+    }
+
+    public static String customIconToken(String id) {
+        if (id == null) return null;
+        String trimmed = id.trim();
+        if (!trimmed.startsWith(CUSTOM_ICON_PREFIX)) return null;
+        return validCustomIconToken(trimmed.substring(CUSTOM_ICON_PREFIX.length()));
+    }
+
+    public static String validCustomIconToken(String token) {
+        if (token == null) return null;
+        String trimmed = token.trim();
+        int len = trimmed.length();
+        if (len < 8 || len > 36) return null;
+        for (int i = 0; i < len; i++) {
+            char c = trimmed.charAt(i);
+            boolean ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == '-';
+            if (!ok) return null;
+        }
+        return trimmed;
+    }
 }
