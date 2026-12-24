@@ -1,0 +1,27 @@
+package com.ecarx.systemui.plugin;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+public class NavBarHideDelayTest {
+    @Test
+    public void immediateModeCollapsesOnWindowChangeOrNonAutoHide() {
+        assertTrue(NavBarController.shouldKeepRevealed(true, true, false, false, 0L, false));
+        assertFalse(NavBarController.shouldKeepRevealed(true, true, false, true, 0L, false));
+        assertFalse(NavBarController.shouldKeepRevealed(true, false, false, false, 0L, false));
+        assertFalse(NavBarController.shouldKeepRevealed(false, true, false, false, 0L, false));
+    }
+
+    @Test
+    public void delayedModeSurvivesWindowAndFocusChangesUntilWindowExpires() {
+        // Window or transient focus change inside delay window keeps bar revealed.
+        assertTrue(NavBarController.shouldKeepRevealed(true, true, false, true, 5_000L, true));
+        assertTrue(NavBarController.shouldKeepRevealed(true, false, false, true, 5_000L, true));
+        // Once delay window expires, bar collapses.
+        assertFalse(NavBarController.shouldKeepRevealed(true, true, false, false, 5_000L, false));
+        // Returning to Home or AtlasLauncher always clears temporary reveal state.
+        assertFalse(NavBarController.shouldKeepRevealed(true, false, true, true, 5_000L, true));
+    }
+}

@@ -232,7 +232,7 @@ final class SystemUiBarsConfig {
             BarOptions.FUEL_COLOR, BarOptions.HEAT_COLOR, BarOptions.HEAT_LAYOUT, BarOptions.ROUNDING, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON, BarOptions.MEDIA_TRANSPARENCY,
             Backdrop.TIME.transparency, Backdrop.DATE.transparency, Backdrop.TEMP.transparency, Backdrop.CONNECTIONS.transparency,
             Backdrop.PROJECTION.transparency, Backdrop.FUEL.transparency, Backdrop.HEATING.transparency,
-            BarOptions.ZONES, BarOptions.GLASS,
+            BarOptions.ZONES, BarOptions.HIDE_DELAY, BarOptions.GLASS,
             TOP_HEIGHT_DP,
             BOTTOM_HEIGHT_DP,
             MEDIA_TEXT_PCT, TOP_SCALE_PCT,
@@ -450,6 +450,7 @@ final class SystemUiBarsConfig {
         if (BarOptions.FUEL_COLOR.equals(key) || BarOptions.HEAT_COLOR.equals(key)) return raw >= 0 && raw <= 3 ? raw : 0;
         if (BarOptions.HEAT_LAYOUT.equals(key) || BarOptions.MEDIA_COLOR.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
         if (BarOptions.COLORS.equals(key)) return Math.max(0, Math.min(2, raw));
+        if (BarOptions.HIDE_DELAY.equals(key)) return BarOptions.clampHideDelay(raw);
         if (BarOptions.GLASS.equals(key) || BarOptions.MEDIA_ICON.equals(key)) return Math.max(0, Math.min(3, raw));
         return raw;
     }

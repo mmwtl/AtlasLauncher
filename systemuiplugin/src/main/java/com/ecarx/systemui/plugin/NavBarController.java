@@ -26,6 +26,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -113,6 +114,8 @@ final class NavBarController {
     private View restoreHandle;
     private boolean hiddenBySwipe;
     private boolean revealedBySwipe;
+    private boolean barTouchActive;
+    private long revealKeepOpenUntilMs;
     private boolean forceVisible = false;
     private boolean lightStyle = false;
     private WindowState lastWindowState = new WindowState(0, 0, "", "", 0);
@@ -161,6 +164,22 @@ final class NavBarController {
             }
         }
     };
+
+    private final Runnable autoCollapseTask = this::runAutoCollapse;
+
+    private void runAutoCollapse() {
+        if (!revealedBySwipe || navWindowRoot == null || forceVisible) {
+            revealKeepOpenUntilMs = 0L;
+            return;
+        }
+        if (barTouchActive || volumePopup.isShowing()) {
+            extendRevealWindow();
+            return;
+        }
+        revealKeepOpenUntilMs = 0L;
+        revealedBySwipe = false;
+        applyWindowState(lastWindowState);
+    }
 
     private final ContentObserver volumeObserver = new ContentObserver(handler) {
         @Override
@@ -365,7 +384,8 @@ final class NavBarController {
     private void detachNavBar() {
         volumePopup.dismiss();
         removeRestoreHandle();
-        hiddenBySwipe = revealedBySwipe = false;
+        clearRevealTimer();
+        hiddenBySwipe = revealedBySwipe = barTouchActive = false;
         raisedDockHeight = 0;
         publishDockHeight(0);
         if (imeObserver != null) {
@@ -518,8 +538,14 @@ final class NavBarController {
         }
         if (previous.bottomHideMode != config.bottomHideMode
                 || !previous.bottomHideApps.equals(config.bottomHideApps)) {
+            clearRevealTimer();
             revealedBySwipe = false;
             hiddenBySwipe = false;
+        }
+        if (hideDelayMs() == 0L) {
+            clearRevealTimer();
+        } else if (revealedBySwipe && revealKeepOpenUntilMs == 0L) {
+            extendRevealWindow();
         }
         if (previous.bottomHandleStyle != config.bottomHandleStyle && restoreHandle != null) {
             removeRestoreHandle();
@@ -547,16 +573,54 @@ final class NavBarController {
         return config.bottomHideApps.contains(state.packageName);
     }
 
+    private long hideDelayMs() {
+        if (config == null || config.options == null) return 0L;
+        return BarOptions.clampHideDelay(config.options.getInt(BarOptions.HIDE_DELAY, 0)) * 1_000L;
+    }
+
+    private void clearRevealTimer() {
+        revealKeepOpenUntilMs = 0L;
+        handler.removeCallbacks(autoCollapseTask);
+    }
+
+    private void extendRevealWindow() {
+        handler.removeCallbacks(autoCollapseTask);
+        long delayMs = hideDelayMs();
+        if (delayMs > 0L && revealedBySwipe && navWindowRoot != null && !forceVisible) {
+            revealKeepOpenUntilMs = SystemClock.elapsedRealtime() + delayMs;
+            handler.postDelayed(autoCollapseTask, delayMs);
+        } else {
+            revealKeepOpenUntilMs = 0L;
+        }
+    }
+
+    static boolean shouldKeepRevealed(boolean revealedBySwipe, boolean shouldAutoHide,
+                                      boolean isLauncherOrHome, boolean windowChanged,
+                                      long delayMs, boolean withinDelayWindow) {
+        if (!revealedBySwipe || isLauncherOrHome) return false;
+        if (delayMs > 0L) {
+            return withinDelayWindow;
+        }
+        return shouldAutoHide && !windowChanged;
+    }
+
     void applyWindowState(WindowState state) {
         if (state == null) return;
         boolean leftHvac = SystemActions.HVAC_PACKAGE.equals(lastWindowState.packageName)
                 && !SystemActions.HVAC_PACKAGE.equals(state.packageName);
         boolean shouldAutoHide = shouldAutoHideFor(state);
+        boolean isLauncherOrHome = state.isHomeScreen() || "com.geely.atlaslauncher".equals(state.packageName);
         // HOME refreshes its window title with a nonce even while the desktop stays visible.
-        if (!shouldAutoHide || !state.packageName.equals(lastWindowState.packageName)
+        boolean windowChanged = !state.packageName.equals(lastWindowState.packageName)
                 || (!state.title.equals(lastWindowState.title)
-                    && !(state.isHomeScreen() && lastWindowState.isHomeScreen()))) {
+                    && !(state.isHomeScreen() && lastWindowState.isHomeScreen()));
+        long delayMs = hideDelayMs();
+        boolean withinDelayWindow = barTouchActive || volumePopup.isShowing()
+                || (revealKeepOpenUntilMs > 0L && SystemClock.elapsedRealtime() < revealKeepOpenUntilMs);
+        if (!shouldKeepRevealed(revealedBySwipe, shouldAutoHide, isLauncherOrHome,
+                windowChanged, delayMs, withinDelayWindow)) {
             revealedBySwipe = false;
+            clearRevealTimer();
         }
         lastWindowState = state;
         if (leftHvac && navWindowRoot != null && hasHvacControls()) {
@@ -665,10 +729,15 @@ final class NavBarController {
                     || forceVisible) {
                 return super.dispatchTouchEvent(event);
             }
-            switch (event.getActionMasked()) {
+            int action = event.getActionMasked();
+            switch (action) {
                 case MotionEvent.ACTION_DOWN:
                     startX = event.getRawX();
                     startY = event.getRawY();
+                    if (!handle && revealedBySwipe && hideDelayMs() > 0L) {
+                        barTouchActive = true;
+                        handler.removeCallbacks(autoCollapseTask);
+                    }
                     break;
                 case MotionEvent.ACTION_POINTER_DOWN:
                     startY = Float.NaN;
@@ -678,6 +747,7 @@ final class NavBarController {
                     float dy = (event.getRawY() - startY) * (handle ? -1 : 1);
                     if (dy >= dp(28) && dy > Math.abs(event.getRawX() - startX) * 1.5f) {
                         startY = Float.NaN;
+                        barTouchActive = false;
                         // Cancel the pressed button before changing the window.
                         MotionEvent cancel = MotionEvent.obtain(event);
                         cancel.setAction(MotionEvent.ACTION_CANCEL);
@@ -686,6 +756,8 @@ final class NavBarController {
                         boolean autoTarget = shouldAutoHideFor(lastWindowState);
                         hiddenBySwipe = !handle && !(config.bottomFixed && autoTarget);
                         revealedBySwipe = handle && autoTarget;
+                        if (revealedBySwipe) extendRevealWindow();
+                        else clearRevealTimer();
                         applyWindowState(lastWindowState);
                         if (restoreHandle == null) hiddenBySwipe = false;
                         return true;
@@ -693,6 +765,12 @@ final class NavBarController {
                     break;
             }
             super.dispatchTouchEvent(event);
+            if (!handle && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+                barTouchActive = false;
+                if (revealedBySwipe && hideDelayMs() > 0L) {
+                    extendRevealWindow();
+                }
+            }
             return true; // Keep tracking swipes starting between buttons.
         }
     }

@@ -162,6 +162,14 @@ public class SystemUiBarsConfigTest {
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.ZONES));
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.TEXT));
         assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.GPS_COUNT));
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.INT_KEYS).contains(BarOptions.HIDE_DELAY));
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
+        values.put(BarOptions.HIDE_DELAY, 7);
+        assertEquals(7, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
+        values.put(BarOptions.HIDE_DELAY, 99);
+        assertEquals(BarOptions.MAX_HIDE_DELAY, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
+        values.put(BarOptions.HIDE_DELAY, -3);
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
     }
 
     @Test

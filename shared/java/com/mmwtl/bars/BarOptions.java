@@ -41,7 +41,13 @@ public final class BarOptions {
     public static final String MEDIA_TRANSPARENCY = "sysui_bar_media_transparency";
     public static final String ZONES = "sysui_bar_bottom_zone_transparency";
     public static final String SPACES = "sysui_bar_bottom_spaces";
+    public static final String HIDE_DELAY = "sysui_bar_bottom_hide_delay_sec";
+    public static final int MAX_HIDE_DELAY = 15;
     public static final String GLASS = "sysui_bar_windshield_model";
+
+    public static int clampHideDelay(int seconds) {
+        return Math.max(0, Math.min(MAX_HIDE_DELAY, seconds));
+    }
 
     public static float backdropRadius(int height, int rounding) {
         return height * (rounding / 200f);
