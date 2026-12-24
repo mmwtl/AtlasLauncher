@@ -19,6 +19,7 @@ final class MediaCover {
     private final int padding;
     private Uri coverUri;
     private String iconPackage;
+    private boolean originalIcon;
     private int iconTint;
     private MediaSessionTracker.Snapshot track;
 
@@ -64,30 +65,38 @@ final class MediaCover {
 
     void setIconTint(int color) {
         iconTint = color;
-        if (iconPackage != null && cover.getDrawable() != note) cover.getDrawable().setTint(color);
+        if (!originalIcon && iconPackage != null && cover.getDrawable() != note) {
+            cover.getDrawable().setTint(color);
+        }
     }
 
-    void showPlayerIcon(String packageName) {
-        if (packageName.equals(iconPackage)) return;
+    void showPlayerIcon(String packageName, boolean original) {
+        if (packageName.equals(iconPackage) && original == originalIcon) return;
         update(null);
-        String logo = playerLogo(packageName);
-        if (logo == null) return;
+        String logo = original ? null : playerLogo(packageName);
+        if (!original && logo == null) return;
         iconPackage = packageName;
+        originalIcon = original;
         PackageManager pm = cover.getContext().getPackageManager();
         ForkJoinPool.commonPool().execute(() -> {
             try {
-                String widget = MediaSessionTracker.MEDIA_WIDGET_PACKAGE;
-                Resources resources = pm.getResourcesForApplication(widget);
-                int id = resources.getIdentifier(logo, "drawable", widget);
-                if (id == 0) return;
-                Drawable icon = resources.getDrawable(id, null).mutate();
+                Drawable icon;
+                if (original) {
+                    icon = pm.getApplicationIcon(packageName);
+                } else {
+                    String widget = MediaSessionTracker.MEDIA_WIDGET_PACKAGE;
+                    Resources resources = pm.getResourcesForApplication(widget);
+                    int id = resources.getIdentifier(logo, "drawable", widget);
+                    if (id == 0) return;
+                    icon = resources.getDrawable(id, null).mutate();
+                }
                 cover.post(() -> {
-                    if (!packageName.equals(iconPackage)) return;
-                    icon.setTint(iconTint);
+                    if (!packageName.equals(iconPackage) || original != originalIcon) return;
+                    if (!original) icon.setTint(iconTint);
                     cover.setImageDrawable(icon);
                 });
             } catch (PackageManager.NameNotFoundException | Resources.NotFoundException | SecurityException ignored) {
-                // Older or absent AtlasMediaWidget: leave the globe in place.
+                // Keep the globe if the player or widget resource is unavailable.
             }
         });
     }

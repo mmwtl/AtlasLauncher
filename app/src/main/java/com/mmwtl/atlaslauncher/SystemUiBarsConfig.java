@@ -223,7 +223,7 @@ final class SystemUiBarsConfig {
     };
 
     static final String[] INT_KEYS = {
-            BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_ICON, BarOptions.MEDIA_TRANSPARENCY,
+            BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON, BarOptions.MEDIA_TRANSPARENCY,
             BarOptions.ZONES, BarOptions.GLASS,
             TOP_HEIGHT_DP,
             BOTTOM_HEIGHT_DP,
@@ -427,6 +427,7 @@ final class SystemUiBarsConfig {
         if (MEDIA_TEXT_PCT.equals(key) || TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return clampScalePct(raw);
         if (BarOptions.TEXT.equals(key)) return clampScalePct(raw);
         if (BarOptions.MEDIA_TRANSPARENCY.equals(key) || BarOptions.ZONES.equals(key)) return Math.max(0, Math.min(100, raw));
+        if (BarOptions.MEDIA_COLOR.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
         if (BarOptions.COLORS.equals(key)) return Math.max(0, Math.min(2, raw));
         if (BarOptions.GLASS.equals(key) || BarOptions.MEDIA_ICON.equals(key)) return Math.max(0, Math.min(3, raw));
         return raw;

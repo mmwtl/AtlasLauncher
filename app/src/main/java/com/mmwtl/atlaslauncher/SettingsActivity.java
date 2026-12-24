@@ -2685,7 +2685,9 @@ public final class SettingsActivity extends ScaledActivity {
                     notify.run();
                 });
         toggle(source, "Иконка приложения для онлайна", BarOptions.ONLINE_APP_ICON, false, notify);
-        source.addView(hint("Для поддерживаемых плееров появится монохромная иконка из AtlasMediaWidget. Для остальных останется глобус."));
+        barChoice(source, "Цвет иконки", BarOptions.MEDIA_COLOR,
+                new String[]{"Как в верхнем баре", "Монохромная", "Оригинальная цветная"}, notify);
+        source.addView(hint("В цветном режиме используется иконка приложения, в остальных — логотип из AtlasMediaWidget. Если значок недоступен, останется глобус."));
         showSource.run();
         media.addView(source);
         addBarSlider(media, "Прозрачность подложки", BarOptions.MEDIA_TRANSPARENCY, 0, 100, notify);

@@ -121,6 +121,8 @@ final class StatusBarView extends FrameLayout {
     private final GradientDrawable mediaPillBg;
     private final ImageView mediaNoteView;
     private final BarIcons.IconDrawable mediaNoteIcon;
+    private BarIcons.Kind mediaKind = BarIcons.Kind.MUSIC;
+    private BarAppearance.Resolved mediaTheme;
     private final LinearLayout mediaCaptions;
     private final TextView mediaTitleView;
     private final TextView mediaArtistView;
@@ -898,8 +900,8 @@ final class StatusBarView extends FrameLayout {
         callTimer.setTextColor(callAccent);
         mediaPillBg.setColor(config.options.containsKey(BarOptions.MEDIA_TRANSPARENCY)
                 ? BarConfig.background(pillFill, config.options.getInt(BarOptions.MEDIA_TRANSPARENCY)) : pillFill);
-        mediaNoteIcon.setIconColor(primary);
-        mediaCover.setIconTint(primary);
+        mediaTheme = r;
+        applyMediaTint();
         mediaTitleView.setTextColor(primary);
         mediaArtistView.setTextColor(muted);
 
@@ -913,9 +915,9 @@ final class StatusBarView extends FrameLayout {
 
         int mode = config.options.getInt(BarOptions.COLORS);
         int active = mode == 1 ? callAccent : primary;
-        int green = light ? 0xFF00785B : 0xFF65D7AE;
-        int blue = light ? 0xFF1264BE : 0xFF76BAFF;
-        int orange = light ? 0xFFB04605 : 0xFFFFAB69;
+        int green = green(light);
+        int blue = blue(light);
+        int orange = orange(light);
         accessories.tint(primary, mode == 2 ? orange : active);
         satelliteCount.setTextColor(mode == 2 ? green : active);
         wpcIcon.setIconColor(mode == 2 ? green : active);
@@ -1009,6 +1011,36 @@ final class StatusBarView extends FrameLayout {
         tv.setSelected(enabled);
     }
 
+    private static int green(boolean light) { return light ? 0xFF00785B : 0xFF65D7AE; }
+    private static int blue(boolean light) { return light ? 0xFF1264BE : 0xFF76BAFF; }
+    private static int orange(boolean light) { return light ? 0xFFB04605 : 0xFFFFAB69; }
+
+    private int mediaColorMode() {
+        return BarOptions.mediaColorMode(config.options.getInt(BarOptions.MEDIA_COLOR),
+                config.options.getInt(BarOptions.COLORS));
+    }
+
+    private void applyMediaTint() {
+        if (mediaTheme == null) return;
+        boolean light = mediaTheme.light;
+        int color = mediaTheme.primary;
+        if (mediaKind != BarIcons.Kind.MUSIC) {
+            int mode = mediaColorMode();
+            if (mode == 1) {
+                color = mediaTheme.accent != 0 ? mediaTheme.accent : light ? 0xFF006B63 : 0xFF82E2CF;
+            } else if (mode == 2) {
+                color = switch (mediaKind) {
+                    case SOURCE_BT, SOURCE_USB -> blue(light);
+                    case SOURCE_RADIO -> orange(light);
+                    case SOURCE_PROJECTION, SOURCE_ONLINE -> green(light);
+                    default -> color;
+                };
+            }
+        }
+        mediaNoteIcon.setIconColor(color);
+        mediaCover.setIconTint(color);
+    }
+
     private void applyMediaSnapshot(MediaSessionTracker.Snapshot snapshot) {
         try {
             popupController.updateMedia(config.topMedia ? snapshot : null);
@@ -1028,12 +1060,13 @@ final class StatusBarView extends FrameLayout {
                     mediaArtistView.setSelected(twoLines);
                 }
             }
-            BarIcons.Kind icon = config.topMedia && config.mediaIcon == 2 && mediaAvailable
+            mediaKind = config.topMedia && config.mediaIcon == 2 && mediaAvailable
                     ? snapshot.sourceIcon() : BarIcons.Kind.MUSIC;
-            mediaNoteIcon.setKind(icon);
-            if (icon == BarIcons.Kind.SOURCE_ONLINE && config.options.getBoolean(BarOptions.ONLINE_APP_ICON)
+            mediaNoteIcon.setKind(mediaKind);
+            applyMediaTint();
+            if (mediaKind == BarIcons.Kind.SOURCE_ONLINE && config.options.getBoolean(BarOptions.ONLINE_APP_ICON)
                     && !snapshot.packageName.isEmpty()) {
-                mediaCover.showPlayerIcon(snapshot.packageName);
+                mediaCover.showPlayerIcon(snapshot.packageName, mediaColorMode() == 2);
             } else {
                 mediaCover.update(config.topMedia && config.mediaCover && mediaAvailable ? snapshot : null);
             }

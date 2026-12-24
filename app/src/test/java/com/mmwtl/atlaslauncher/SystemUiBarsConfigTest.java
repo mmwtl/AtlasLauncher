@@ -75,6 +75,19 @@ public class SystemUiBarsConfigTest {
     }
 
     @Test
+    public void sourceColorsFollowIndicatorsUnlessOverridden() {
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.INT_KEYS).contains(BarOptions.MEDIA_COLOR));
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.MEDIA_COLOR));
+        for (int mode = 0; mode <= 2; mode++) {
+            assertEquals(mode, BarOptions.mediaColorMode(0, mode));
+            assertEquals(0, BarOptions.mediaColorMode(1, mode));
+            assertEquals(2, BarOptions.mediaColorMode(2, mode));
+        }
+        values.put(BarOptions.MEDIA_COLOR, 99);
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.MEDIA_COLOR));
+    }
+
+    @Test
     public void explicitMediaIconOverridesLegacyCoverAndValuesAreBounded() {
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.MEDIA_ICON));
         values.put(SystemUiBarsConfig.MEDIA_COVER, true);
