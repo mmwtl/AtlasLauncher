@@ -12,6 +12,8 @@ import com.mmwtl.bars.BarOptions.Backdrop;
 final class BarRow extends LinearLayout {
     final int[] backdropColors = new int[Backdrop.values().length];
     float backdropRadius;
+    int backdropPad;
+    int iconContentHeight;
     int zoneTransparency = 100;
     boolean lightZones;
     private final Paint zonePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -187,7 +189,7 @@ final class BarRow extends LinearLayout {
 
     private void drawBackdrops(Canvas canvas) {
         Backdrop active = null;
-        int left = 0, right = 0, activeZone = -1;
+        int left = 0, right = 0, activeZone = -1, contentHeight = 0;
         for (int i = 0; i <= getChildCount(); i++) {
             View child = getChildAt(i);
             if (child != null && child.getVisibility() == GONE) continue;
@@ -196,14 +198,24 @@ final class BarRow extends LinearLayout {
             if (next != active || zone(i) != activeZone) {
                 if (active != null && backdropColors[active.ordinal()] != 0) {
                     zonePaint.setColor(backdropColors[active.ordinal()]);
-                    canvas.drawRoundRect(left, getPaddingTop(), right, getHeight() - getPaddingBottom(),
+                    int height = Math.min(getHeight() - getPaddingTop() - getPaddingBottom(),
+                            contentHeight + 2 * backdropPad);
+                    int top = (getHeight() - height) / 2;
+                    canvas.drawRoundRect(left, top, right, top + height,
                             backdropRadius, backdropRadius, zonePaint);
                 }
+                contentHeight = 0;
                 active = next;
                 activeZone = zone(i);
                 if (active != null) left = child.getLeft() - ((LayoutParams) child.getLayoutParams()).leftMargin * 3 / 4;
             }
-            if (active != null) right = child.getRight() + ((LayoutParams) child.getLayoutParams()).rightMargin * 3 / 4;
+            if (active != null) {
+                // Icon hit areas include extra padding. Match the volume pill instead.
+                int height = active == Backdrop.CONNECTIONS || active == Backdrop.PROJECTION
+                        ? iconContentHeight : child.getHeight();
+                contentHeight = Math.max(contentHeight, height);
+                right = child.getRight() + ((LayoutParams) child.getLayoutParams()).rightMargin * 3 / 4;
+            }
         }
     }
 

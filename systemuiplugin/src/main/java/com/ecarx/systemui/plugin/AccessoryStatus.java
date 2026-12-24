@@ -2,6 +2,7 @@ package com.ecarx.systemui.plugin;
 
 import com.mmwtl.bars.BarOptions;
 import com.mmwtl.atlaslauncher.FuelCalculator;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.util.TypedValue;
@@ -89,7 +90,30 @@ final class AccessoryStatus {
 
     AccessoryStatus(Context context, ImageView wpc, View usb, Map<String, View> elements) {
         temperatures = group(wpc.getContext());
-        heating = group(wpc.getContext());
+        heating = new LinearLayout(wpc.getContext()) {
+            private float scale;
+
+            // BarRow may narrow the group after measuring it. Keep the last seat and its level visible.
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                super.onMeasure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), heightSpec);
+                int width = resolveSize(getMeasuredWidth(), widthSpec);
+                int padding = getPaddingLeft() + getPaddingRight();
+                scale = width < getMeasuredWidth()
+                        ? Math.max(0, width - padding) / (float) Math.max(1, getMeasuredWidth() - padding) : 1f;
+                setMeasuredDimension(width, getMeasuredHeight());
+            }
+
+            @Override protected void dispatchDraw(Canvas canvas) {
+                int save = canvas.save();
+                canvas.scale(scale, scale, getPaddingLeft(), getHeight() / 2f);
+                super.dispatchDraw(canvas);
+                canvas.restoreToCount(save);
+            }
+        };
+        heating.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+        heating.setBaselineAligned(false);
+        heating.setClipToPadding(false);
+        heating.setVisibility(View.GONE);
         heating.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         topHeatRow = group(wpc.getContext());
         bottomHeatRow = group(wpc.getContext());
@@ -160,13 +184,12 @@ final class AccessoryStatus {
         return row;
     }
 
-    void resize(int size, float textSp, int height, Bundle options) {
+    void resize(int size, float textSp, int height, int pillPadV, float radius, Bundle options) {
         boolean stacked = options.getBoolean(BarOptions.TEMP_STACK)
                 && options.getBoolean(BarOptions.vehicle("ambient")) && options.getBoolean(BarOptions.vehicle("indoor"));
         boolean showIcons = options.getBoolean(BarOptions.TEMP_ICONS, true);
         temperatures.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         temperatures.setGravity(Gravity.CENTER);
-        float radius = size * .24f;
         fuelBackground.setCornerRadius(radius);
         boolean onlyRemaining = options.getBoolean(BarOptions.FUEL_ONLY);
         fuelTransparency = options.getInt(BarOptions.Backdrop.FUEL.transparency);
@@ -178,7 +201,9 @@ final class AccessoryStatus {
         fuelByLevel = options.getInt(BarOptions.FUEL_COLOR) == 3;
         fuel.setBackground(backdrop ? fuelBackground : null);
         remaining.setBackground(backdrop ? fillBackground : null);
-        int pumpSize = onlyRemaining ? Math.min(size, height) : Math.min(Math.round(size * .7f), height / 2);
+        int rowHeight = onlyRemaining ? height : height / 2;
+        int padV = backdrop ? (onlyRemaining ? pillPadV : pillPadV / 2) : 0;
+        int pumpSize = Math.min(onlyRemaining ? size : Math.round(size * .7f), rowHeight - 2 * padV);
         pump.setBounds(0, 0, pumpSize, pumpSize);
         remaining.setCompoundDrawablePadding(size / 12);
         remaining.setCompoundDrawables(options.getBoolean(BarOptions.FUEL_ICON) ? pump : null, null, null, null);
@@ -188,11 +213,11 @@ final class AccessoryStatus {
         updateFuelDescription();
         float fuelSp = textSp * options.getInt(BarOptions.FUEL_TEXT, 100) / 100f;
         float temperatureSp = textSp * options.getInt(BarOptions.TEMP_TEXT, 100) / 100f;
-        int pad = backdrop ? size / 5 : size / 12;
+        int pad = backdrop ? size / 3 : size / 12;
         for (TextView row : new TextView[]{free, remaining}) {
-            row.setPadding(pad, 0, pad, 0);
+            row.setPadding(pad, padV, pad, padV);
             row.setTextSize(fuelSp);
-            fitRow(row, onlyRemaining ? height : height / 2);
+            fitRow(row, rowHeight - 2 * padV);
         }
         int layout = options.getInt(BarOptions.HEAT_LAYOUT, options.getBoolean(BarOptions.HEAT_STACK) ? 1 : 0);
         boolean heatStack = layout == 1;
@@ -216,12 +241,13 @@ final class AccessoryStatus {
                     indicators[9].getCurrentTextColor());
         }
         heating.setBackground(background ? heatBackground : null);
-        int inset = background ? Math.round(6 * heating.getResources().getDisplayMetrics().density) : 0;
-        heating.setPadding(inset, inset / 2, inset, inset / 2);
-        int heatHeight = (height - 2 * (inset / 2)) / (heatStack ? 2 : 1);
-        diagramHeight = Math.min(heatHeight, Math.round(size * 2.4f));
+        int inset = background ? size / 3 : 0;
+        int heatPad = background ? pillPadV : 0;
+        heating.setPadding(inset, heatPad, inset, heatPad);
+        int heatHeight = (height - 2 * heatPad) / (heatStack ? 2 : 1);
+        diagramHeight = Math.min(heatHeight, Math.round(size * (background ? 1.6f : 2.4f)));
         updateHeatVisibility();
-        heatBackground.setCornerRadius(size * .45f);
+        heatBackground.setCornerRadius(radius);
         for (int i = 0; i < indicators.length; i++) {
             TextView label = indicators[i];
             boolean temperature = label.getParent() == temperatures;

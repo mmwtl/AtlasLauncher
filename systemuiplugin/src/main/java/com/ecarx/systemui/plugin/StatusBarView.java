@@ -680,8 +680,11 @@ final class StatusBarView extends FrameLayout {
         int maxInnerPx = dp(Math.max(40, heightDp - 4));
 
         int barContentHeight = dp(heightDp) - 2 * padV;
-        barRow.backdropRadius = dp(Math.round(38 * scale)) * .24f;
-        accessories.resize(dp(Math.round(38 * scale)), 21f * textScale, barContentHeight, config.options);
+        int pillPadV = dp(Math.max(2, Math.round(5 * heightScale)));
+        barRow.backdropPad = pillPadV;
+        barRow.backdropRadius = dp(Math.max(14, Math.round(20 * scale)));
+        accessories.resize(dp(Math.round(38 * scale)), 21f * textScale, barContentHeight,
+                pillPadV, barRow.backdropRadius, config.options);
         clockView.setTextSize(32f * textScale * config.options.getInt(BarOptions.CLOCK_TEXT, 100) / 100f);
         dateView.setTextSize(21f * textScale * config.options.getInt(BarOptions.DATE_TEXT, 100) / 100f);
         if (stackTime()) {
@@ -694,15 +697,15 @@ final class StatusBarView extends FrameLayout {
         appChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * textScale);
         appChipView.setWidth(dp(Math.round(180 * scale)));
         appChipView.setGravity(Gravity.CENTER);
-        int pillPadV = dp(Math.max(2, Math.round(5 * heightScale)));
         int chipPadH = dp(Math.max(10, Math.round(14 * scale)));
         appChipView.setPadding(chipPadH, pillPadV, chipPadH, pillPadV);
         appChipBg.setCornerRadius(dp(Math.max(12, Math.round(18 * scale))));
 
         volumePill.setPadding(dp(Math.max(12, Math.round(16 * scale))), pillPadV,
                 dp(Math.max(14, Math.round(18 * scale))), pillPadV);
-        volumePillBg.setCornerRadius(dp(Math.max(14, Math.round(20 * scale))));
+        volumePillBg.setCornerRadius(barRow.backdropRadius);
         int volIconPx = Math.min(maxInnerPx - pillPadV * 2, dp(Math.max(28, Math.round(38 * scale))));
+        barRow.iconContentHeight = volIconPx;
         resizeSquare(volumeIconView, volIconPx);
         volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * textScale);
 
@@ -829,6 +832,10 @@ final class StatusBarView extends FrameLayout {
                 Backdrop group = Backdrop.forItem(id);
                 if (group != null && group != Backdrop.FUEL && group != Backdrop.HEATING) view.setTag(group);
                 int gap = dp(topGapDp(id)) / 2;
+                if ((group == Backdrop.TIME || group == Backdrop.DATE || group == Backdrop.TEMP)
+                        && config.options.getBoolean(group.enabled) && config.options.getInt(group.transparency) < 100) {
+                    gap = Math.max(gap, Math.round(barRow.backdropRadius * .65f));
+                }
                 setHorizontalMargins(view, gap, gap);
                 barRow.addView(view);
                 if (view == mediaPill) {
