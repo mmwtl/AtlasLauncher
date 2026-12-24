@@ -45,6 +45,8 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 
 import android.widget.EditText;
@@ -72,6 +74,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -187,6 +191,23 @@ public final class SettingsActivity extends ScaledActivity {
     private String pendingBarToggleKey;
     private String pendingBarIconKey;
     private Runnable refreshBarTargets;
+    private LinearLayout tabBar;
+    private LinearLayout searchBarRow;
+    private ImageView searchButton;
+    private EditText searchInput;
+    private LinearLayout searchResultsPanel;
+    private boolean searchOpen;
+    private List<SettingsSearch.Entry> searchIndex = Collections.emptyList();
+    private final Map<View, String> searchCards = new HashMap<>();
+    private final Map<View, SettingsSearch.Expander> searchExpanders = new HashMap<>();
+    private final Set<View> searchSkippedSubtrees = new HashSet<>();
+    private LinearLayout barTopSection;
+    private LinearLayout barBottomSection;
+    private LinearLayout barTopList;
+    private LinearLayout barBottomList;
+    private View highlightedView;
+    private Drawable highlightedPrevForeground;
+    private Runnable clearHighlightTask;
 
     static void open(Context context, int page) {
         open(context, page, 0);
@@ -271,6 +292,9 @@ public final class SettingsActivity extends ScaledActivity {
             buildSystemUiBarsPage(page(content));
             buildGesturesTab(page(content));
             buildSystemTab(page(content));
+            searchResultsPanel = column();
+            searchResultsPanel.setVisibility(View.GONE);
+            content.addView(searchResultsPanel, new LinearLayout.LayoutParams(-1, -2));
             showTab(prefs.getInt(TAB, 0));
         }
         setContentView(root);
@@ -304,7 +328,17 @@ public final class SettingsActivity extends ScaledActivity {
     }
 
     @Override
+    public void onBackPressed() {
+        if (searchOpen) {
+            closeSearch();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
     protected void onDestroy() {
+        clearHighlight();
         if (barsListener != null) {
             SystemUiBarsController.get(this).removeListener(barsListener);
             barsListener = null;
@@ -335,6 +369,21 @@ public final class SettingsActivity extends ScaledActivity {
         TextView versionView = Ui.text(this, page == PAGE_MAIN ? version() : "", 12, Ui.TEXT_SECONDARY);
         versionView.setPadding(dp(8), dp(6), 0, 0);
         titleRow.addView(versionView, new LinearLayout.LayoutParams(0, -2, 1));
+        if (page == PAGE_MAIN) {
+            searchButton = new ImageView(this);
+            searchButton.setImageResource(R.drawable.ic_search);
+            searchButton.setColorFilter(Ui.TEXT);
+            searchButton.setPadding(dp(8), dp(8), dp(8), dp(8));
+            searchButton.setBackground(Ui.rounded(Ui.SURFACE, dp(8)));
+            searchButton.setContentDescription("Поиск по настройкам");
+            searchButton.setOnClickListener(v -> {
+                if (searchOpen) closeSearch();
+                else openSearch();
+            });
+            LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+            searchLp.leftMargin = dp(12);
+            titleRow.addView(searchButton, searchLp);
+        }
         ImageView donate = new ImageView(this);
         donate.setImageResource(R.drawable.ic_heart);
         donate.setColorFilter(Ui.ACCENT);
@@ -343,12 +392,12 @@ public final class SettingsActivity extends ScaledActivity {
         donate.setContentDescription(getString(R.string.donate_title));
         donate.setOnClickListener(v -> DonateDialog.show(this));
         LinearLayout.LayoutParams heart = new LinearLayout.LayoutParams(dp(40), dp(40));
-        heart.leftMargin = dp(12);
+        heart.leftMargin = dp(page == PAGE_MAIN ? 8 : 12);
         titleRow.addView(donate, heart);
         header.addView(titleRow);
         if (page != PAGE_MAIN) return header;
 
-        LinearLayout tabBar = new LinearLayout(this);
+        tabBar = new LinearLayout(this);
         for (int i = 0; i < TAB_LABELS.length; i++) {
             int index = i;
             TextView tab = Ui.segment(this, TAB_LABELS[i]);
@@ -359,6 +408,26 @@ public final class SettingsActivity extends ScaledActivity {
         }
         Ui.topMargin(tabBar, 12);
         header.addView(tabBar);
+
+        searchBarRow = new LinearLayout(this);
+        searchBarRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchBarRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchBarRow.setVisibility(View.GONE);
+        AllAppsActivity.SearchBar bar = AllAppsActivity.createSearchBar(
+                this, AtlasTheme.palette(this), "Поиск по настройкам", View.NO_ID,
+                q -> {
+                    if (searchOpen) renderSearchResults(q);
+                });
+        searchInput = bar.input;
+        searchBarRow.addView(bar.container, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        TextView cancelSearch = Ui.text(this, "Отмена", 15, Ui.ACCENT);
+        cancelSearch.setGravity(Gravity.CENTER);
+        cancelSearch.setPadding(dp(14), dp(10), dp(4), dp(10));
+        cancelSearch.setClickable(true);
+        cancelSearch.setOnClickListener(v -> closeSearch());
+        searchBarRow.addView(cancelSearch, new LinearLayout.LayoutParams(-2, -2));
+        Ui.topMargin(searchBarRow, 12);
+        header.addView(searchBarRow);
         return header;
     }
 
@@ -2389,21 +2458,27 @@ public final class SettingsActivity extends ScaledActivity {
         controller.refreshStatus();
 
         LinearLayout topCard = barSection(content, "Верхний бар", () -> barSummary(true));
+        barTopSection = topCard;
         addBarAppearance(expandable(topCard, "Оформление", () -> "Цвет, прозрачность, масштаб"), true, notify);
         addZoneWidths(topCard, BarOrder.TOP_WIDTHS, notify);
         topCard.addView(hint("Тяните плитку за значок или название. Нажатие меняет зону, шестерёнка открывает настройки элемента. «+» добавляет разделитель."));
         LinearLayout topList = column();
+        barTopList = topList;
+        searchSkippedSubtrees.add(topList);
         topCard.addView(topList);
         renderReorderableBarList(topList, SystemUiBarsConfig.TOP_ORDER,
                 SystemUiBarsConfig.DEFAULT_TOP_ORDER, true, notify);
         toggle(topCard, "Сохранять место скрытых элементов на главном экране", SystemUiBarsConfig.TOP_KEEP_SPACE, true, notify);
 
         LinearLayout bottomCard = barSection(content, "Нижний бар", () -> barSummary(false));
+        barBottomSection = bottomCard;
         addBarAppearance(expandable(bottomCard, "Оформление", () -> "Цвет, прозрачность, масштаб"), false, notify);
         addBottomCollapse(expandable(bottomCard, "Сворачивание", this::bottomCollapseSummary), notify);
         addZoneWidths(bottomCard, BarOrder.BOTTOM_WIDTHS, notify);
         bottomCard.addView(hint("Тяните плитку за значок или название. Нажатие меняет зону, шестерёнка открывает настройки элемента. «+» добавляет разделитель."));
         LinearLayout bottomList = column();
+        barBottomList = bottomList;
+        searchSkippedSubtrees.add(bottomList);
         bottomCard.addView(bottomList);
         refreshBarTargets = () -> renderReorderableBarList(bottomList, SystemUiBarsConfig.BOTTOM_ORDER,
                 SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER, false, notify);
@@ -2460,6 +2535,10 @@ public final class SettingsActivity extends ScaledActivity {
             detail.setVisibility(open ? View.GONE : View.VISIBLE);
             if (!open) detail.setText(summary.get());
         });
+        searchCards.put(card, title);
+        searchExpanders.put(body, new SettingsSearch.Expander(title, header, () -> {
+            if (body.getVisibility() != View.VISIBLE) header.performClick();
+        }));
         return body;
     }
 
@@ -4526,6 +4605,7 @@ public final class SettingsActivity extends ScaledActivity {
         card.addView(Ui.heading(this, title, 20));
         if (description != null) card.addView(hint(description));
         parent.addView(card);
+        searchCards.put(card, title);
         return card;
     }
 
@@ -4571,7 +4651,310 @@ public final class SettingsActivity extends ScaledActivity {
         });
         parent.addView(button, margin(10, -2));
         parent.addView(body);
+        searchExpanders.put(body, new SettingsSearch.Expander(title, button, () -> {
+            if (body.getVisibility() != View.VISIBLE) button.performClick();
+        }));
         return body;
+    }
+
+    // ---- Поиск по настройкам ----
+
+    private void openSearch() {
+        if (searchResultsPanel == null || searchInput == null) return;
+        searchIndex = buildSearchIndex();
+        searchOpen = true;
+        clearHighlight();
+        if (tabBar != null) tabBar.setVisibility(View.GONE);
+        if (searchBarRow != null) searchBarRow.setVisibility(View.VISIBLE);
+        if (searchButton != null) searchButton.setColorFilter(Ui.ACCENT);
+        for (LinearLayout panel : panels) panel.setVisibility(View.GONE);
+        searchResultsPanel.setVisibility(View.VISIBLE);
+        scroll.scrollTo(0, 0);
+        renderSearchResults(searchInput.getText().toString());
+        searchInput.requestFocus();
+        searchInput.post(() -> {
+            InputMethodManager imm = getSystemService(InputMethodManager.class);
+            if (imm != null) imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT);
+        });
+    }
+
+    private void closeSearch() {
+        if (!searchOpen) return;
+        searchOpen = false;
+        hideSearchKeyboard();
+        if (searchInput != null) searchInput.setText("");
+        if (searchBarRow != null) searchBarRow.setVisibility(View.GONE);
+        if (tabBar != null) tabBar.setVisibility(View.VISIBLE);
+        if (searchButton != null) searchButton.setColorFilter(Ui.TEXT);
+        if (searchResultsPanel != null) searchResultsPanel.setVisibility(View.GONE);
+        int activeTab = Math.max(0, Math.min(panels.size() - 1, prefs.getInt(TAB, 0)));
+        for (int i = 0; i < panels.size(); i++) {
+            panels.get(i).setVisibility(i == activeTab ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void hideSearchKeyboard() {
+        if (searchInput == null) return;
+        InputMethodManager imm = getSystemService(InputMethodManager.class);
+        if (imm != null) imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+        searchInput.clearFocus();
+    }
+
+    private List<SettingsSearch.Entry> buildSearchIndex() {
+        String[] tabNames = new String[TAB_LABELS.length];
+        for (int i = 0; i < TAB_LABELS.length; i++) tabNames[i] = getString(TAB_LABELS[i]);
+        List<ViewGroup> tabGroups = new ArrayList<>(panels.size());
+        tabGroups.addAll(panels);
+        return SettingsSearch.collectFromTabs(tabGroups, tabNames, searchCards, searchExpanders,
+                searchSkippedSubtrees, buildExtraSearchEntries());
+    }
+
+    private List<SettingsSearch.Entry> buildExtraSearchEntries() {
+        List<SettingsSearch.Entry> extra = new ArrayList<>();
+        int barsTab = 2;
+        Runnable notify = () -> SystemUiBarsConfig.notifyChanged(this);
+
+        for (int pass = 0; pass < 2; pass++) {
+            boolean isTop = pass == 0;
+            LinearLayout section = isTop ? barTopSection : barBottomSection;
+            LinearLayout list = isTop ? barTopList : barBottomList;
+            if (section == null || list == null) continue;
+            SettingsSearch.Expander barExp = searchExpanders.get(section);
+            List<Runnable> expList = barExp == null
+                    ? Collections.emptyList() : Collections.singletonList(barExp.open);
+            String barName = isTop ? "Верхний бар" : "Нижний бар";
+            String basePath = "Бары → " + barName;
+            String[] defaults = isTop ? SystemUiBarsConfig.DEFAULT_TOP_ORDER : SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER;
+            for (String id : defaults) {
+                String label = barElementLabel(id, isTop);
+                if (label == null) continue;
+                View tile = list.findViewWithTag(id);
+                View target = tile != null ? tile : list;
+                extra.add(new SettingsSearch.Entry(barsTab, label, basePath,
+                        barElementKeywords(id, isTop), true, target, expList, null));
+
+                boolean hasGear = isTop
+                        ? Backdrop.forItem(id) != null || "media".equals(id) || "app_chip".equals(id)
+                        : Arrays.asList(BarOptions.ACTIONS).contains(id)
+                                || id.startsWith("shortcut_") || "volume".equals(id);
+                if (!hasGear) continue;
+                Runnable openGear = () -> showBarOptions(id, label, isTop, notify);
+                String itemPath = basePath + " → " + label;
+                if (isTop) {
+                    if ("media".equals(id)) {
+                        extra.add(new SettingsSearch.Entry(barsTab, "Медиаплеер · вид, обложка и подложка", itemPath,
+                                "обложка нота источник цвет иконки две строки по центру бегущая строка размер текста прозрачность подложки онлайн",
+                                true, target, expList, openGear));
+                        extra.add(new SettingsSearch.Entry(barsTab, "Скрывать медиаплеер на домашнем экране", itemPath,
+                                "главный экран рабочий стол скрыть", true, target, expList, openGear));
+                    } else if ("clock".equals(id) || "date".equals(id)) {
+                        extra.add(new SettingsSearch.Entry(barsTab, "Часы и дата в две строки", itemPath,
+                                "подложка прозрачность размер текста скрывать на домашнем экране",
+                                true, target, expList, openGear));
+                        extra.add(new SettingsSearch.Entry(barsTab, "Подложка · " + label, itemPath,
+                                "прозрачность подложки фон блока", true, target, expList, openGear));
+                    } else if ("app_chip".equals(id)) {
+                        extra.add(new SettingsSearch.Entry(barsTab, "Скрывать текущее приложение на домашнем экране", itemPath,
+                                "название приложения главный экран скрыть", true, target, expList, openGear));
+                    } else if (BarOptions.FUEL.equals(id)) {
+                        extra.add(new SettingsSearch.Entry(barsTab, "Топливо · только остаток, цвет и подложка", itemPath,
+                                "остаток бензоколонка значок размер текста прозрачность подложки цвет остатка литры",
+                                true, target, expList, openGear));
+                    } else if (BarOptions.TEMPERATURE.equals(id)) {
+                        extra.add(new SettingsSearch.Entry(barsTab, "Температура · улица, салон и подложка", itemPath,
+                                "в две строки показывать иконки размер текста прозрачность подложки",
+                                true, target, expList, openGear));
+                    } else if (BarOptions.HEATING.equals(id)) {
+                        extra.add(new SettingsSearch.Entry(barsTab, "Обогревы · схема автомобиля, цвет и подложка", itemPath,
+                                "расположение в одну строку в две строки схема авто лобовое стекло обдув руль сиденья заднее стекло цвет индикаторов прозрачность подложки",
+                                true, target, expList, openGear));
+                    } else if ("gps".equals(id)) {
+                        extra.add(new SettingsSearch.Entry(barsTab, "Количество спутников GPS", itemPath,
+                                "спутники навигация подложка подключений прозрачность",
+                                true, target, expList, openGear));
+                    } else if ("carplay".equals(id)) {
+                        extra.add(new SettingsSearch.Entry(barsTab, "Автоподключение CarPlay по USB", itemPath,
+                                "iphone usb проекция подложка carplay android auto прозрачность",
+                                true, target, expList, openGear));
+                        extra.add(new SettingsSearch.Entry(barsTab, "Подложка CarPlay и Android Auto", itemPath,
+                                "прозрачность подложки проекция", true, target, expList, openGear));
+                    } else if ("wifi".equals(id)) {
+                        extra.add(new SettingsSearch.Entry(barsTab, "Подложка подключений", itemPath,
+                                "gps wifi bluetooth точка доступа мобильная сеть прозрачность подложки",
+                                true, target, expList, openGear));
+                    }
+                } else if ("volume".equals(id)) {
+                    extra.add(new SettingsSearch.Entry(barsTab, "Компактная громкость", itemPath,
+                            "убрать плюс минус шкала звук", true, target, expList, openGear));
+                } else {
+                    String extraKw = "иконка значок свои иконки импорт png webp монохром";
+                    if (id.startsWith("shortcut_") || "all_apps".equals(id) || "climate".equals(id)) {
+                        extraKw += " действие приложение ярлык назначить";
+                    }
+                    extra.add(new SettingsSearch.Entry(barsTab, "Иконка · " + label, itemPath,
+                            extraKw, true, target, expList, openGear));
+                }
+            }
+        }
+        return extra;
+    }
+
+    private static String barElementKeywords(String id, boolean isTop) {
+        if ("wpc".equals(id)) return "зарядка телефон батарея";
+        if ("usb".equals(id)) return "флешка накопитель";
+        if ("app_chip".equals(id)) return "название приложения";
+        if ("climate".equals(id)) return "вентилятор кондиционер печка";
+        if ("car_settings".equals(id)) return "машина авто настройки";
+        if (isTop && Backdrop.forItem(id) != null) return "подложка прозрачность";
+        return "";
+    }
+
+    private void renderSearchResults(String rawQuery) {
+        if (searchResultsPanel == null) return;
+        searchResultsPanel.removeAllViews();
+        String trimmed = rawQuery == null ? "" : rawQuery.trim();
+        if (trimmed.isEmpty()) {
+            LinearLayout empty = Ui.card(this);
+            empty.addView(Ui.text(this, "Введите название настройки, раздела или кнопки бара.", 14, Ui.TEXT_SECONDARY));
+            String[] suggestions = {"Подложка", "Иконки", "Автозапуск", "Отступ", "Жесты", "Климат", "JSON"};
+            HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
+            chipsScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout chips = new LinearLayout(this);
+            chips.setOrientation(LinearLayout.HORIZONTAL);
+            for (int i = 0; i < suggestions.length; i++) {
+                String chipText = suggestions[i];
+                TextView chip = Ui.text(this, chipText, 14, Ui.TEXT);
+                chip.setBackground(Ui.rounded(Ui.SURFACE_RAISED, dp(16)));
+                chip.setPadding(dp(14), dp(8), dp(14), dp(8));
+                chip.setClickable(true);
+                chip.setOnClickListener(v -> {
+                    searchInput.setText(chipText);
+                    searchInput.setSelection(chipText.length());
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                if (i > 0) lp.leftMargin = dp(8);
+                chips.addView(chip, lp);
+            }
+            chipsScroll.addView(chips);
+            empty.addView(chipsScroll, margin(14, -2));
+            searchResultsPanel.addView(empty);
+            return;
+        }
+
+        List<SettingsSearch.Entry> matches = SettingsSearch.filter(searchIndex, trimmed);
+        if (matches.isEmpty()) {
+            LinearLayout empty = Ui.card(this);
+            empty.addView(Ui.text(this, "Ничего не найдено по запросу «" + trimmed + "»", 15, Ui.TEXT_SECONDARY));
+            searchResultsPanel.addView(empty);
+            return;
+        }
+
+        LinearLayout card = Ui.card(this);
+        int limit = Math.min(matches.size(), 40);
+        for (int i = 0; i < limit; i++) {
+            SettingsSearch.Entry entry = matches.get(i);
+            if (i > 0) {
+                View divider = new View(this);
+                divider.setBackgroundColor(Ui.SURFACE_RAISED);
+                card.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+            }
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(4), dp(12), dp(4), dp(12));
+            row.setClickable(true);
+
+            LinearLayout texts = column();
+            TextView titleView = Ui.text(this, entry.title, 16, Ui.TEXT);
+            titleView.setTypeface(Typeface.DEFAULT_BOLD);
+            texts.addView(titleView);
+            if (!entry.path.isEmpty()) {
+                TextView pathView = Ui.text(this, entry.path, 13, Ui.TEXT_SECONDARY);
+                Ui.topMargin(pathView, 3);
+                texts.addView(pathView);
+            }
+            row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView chevron = Ui.text(this, "›", 20, Ui.TEXT_SECONDARY);
+            chevron.setPadding(dp(10), 0, dp(2), 0);
+            row.addView(chevron);
+            row.setOnClickListener(v -> openSearchResult(entry));
+            card.addView(row);
+        }
+        searchResultsPanel.addView(card);
+        scroll.scrollTo(0, 0);
+    }
+
+    private void openSearchResult(SettingsSearch.Entry entry) {
+        closeSearch();
+        showTab(entry.tabIndex);
+        for (Runnable expand : entry.expanders) expand.run();
+        scroll.post(() -> {
+            View visibleTarget = resolveVisibleTarget(entry.target, panels.get(entry.tabIndex));
+            if (visibleTarget != null) {
+                scrollToView(visibleTarget);
+                highlightView(visibleTarget);
+            }
+            if (entry.onOpen != null) entry.onOpen.run();
+        });
+    }
+
+    private View resolveVisibleTarget(View target, View panelRoot) {
+        View cur = target;
+        while (cur != null && cur != panelRoot) {
+            if (cur.getVisibility() == View.VISIBLE && cur.getHeight() > 0) {
+                boolean hiddenAncestor = false;
+                ViewParent p = cur.getParent();
+                while (p instanceof View && p != panelRoot) {
+                    if (((View) p).getVisibility() != View.VISIBLE) {
+                        hiddenAncestor = true;
+                        break;
+                    }
+                    p = p.getParent();
+                }
+                if (!hiddenAncestor) return cur;
+            }
+            ViewParent p = cur.getParent();
+            cur = p instanceof View ? (View) p : null;
+        }
+        return target != null && target.getVisibility() == View.VISIBLE ? target : null;
+    }
+
+    private void scrollToView(View target) {
+        View rootChild = scroll.getChildAt(0);
+        if (target == null || rootChild == null) return;
+        int y = 0;
+        View cur = target;
+        while (cur != null && cur != rootChild) {
+            y += cur.getTop();
+            ViewParent parent = cur.getParent();
+            cur = parent instanceof View ? (View) parent : null;
+        }
+        int offset = Math.max(0, y - scroll.getHeight() / 3);
+        scroll.smoothScrollTo(0, offset);
+    }
+
+    private void highlightView(View view) {
+        clearHighlight();
+        if (view == null) return;
+        highlightedView = view;
+        highlightedPrevForeground = view.getForeground();
+        GradientDrawable glow = new GradientDrawable();
+        glow.setColor((Ui.ACCENT & 0x00FFFFFF) | 0x26000000);
+        glow.setStroke(dp(2), Ui.ACCENT);
+        glow.setCornerRadius(dp(12));
+        view.setForeground(glow);
+        clearHighlightTask = this::clearHighlight;
+        view.postDelayed(clearHighlightTask, 1500);
+    }
+
+    private void clearHighlight() {
+        if (highlightedView != null) {
+            if (clearHighlightTask != null) highlightedView.removeCallbacks(clearHighlightTask);
+            highlightedView.setForeground(highlightedPrevForeground);
+            highlightedView = null;
+            highlightedPrevForeground = null;
+            clearHighlightTask = null;
+        }
     }
 
     private Button action(LinearLayout parent, String text, Runnable action) {
