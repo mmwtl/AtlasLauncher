@@ -4,6 +4,9 @@ package com.mmwtl.bars;
 public final class BarOptions {
     private BarOptions() {}
 
+    public static final String TEMPERATURE = "temperature";
+    public static final String HEATING = "heating";
+    public static final String HEAT_BACKGROUND = "sysui_bar_heating_background";
     public static final String[] VEHICLE = {"ambient", "indoor", "front_air", "windshield",
             "rear_heat", "wheel_heat", "driver_heat", "passenger_heat"};
     public static final String[] LABELS = {"На улице", "В салоне", "Обдув лобового", "Обогрев лобового",
@@ -18,6 +21,7 @@ public final class BarOptions {
     public static final String SPACES = "sysui_bar_bottom_spaces";
     public static final String GLASS = "sysui_bar_windshield_model";
 
+    public static String group(int index) { return index < 2 ? TEMPERATURE : HEATING; }
     public static String vehicle(String id) { return "sysui_bar_top_" + id; }
     public static String icon(String id) { return "sysui_bar_bottom_" + id + "_icon"; }
 }

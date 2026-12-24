@@ -18,6 +18,98 @@ import android.graphics.drawable.Drawable;
  * regardless of how {@code PathClassLoader} resolves plugin resources.
  */
 final class BarIcons {
+    // AtlasDim MdiIcons: car-seat and weather-partly-cloudy from Pictogrammers
+    // @mdi/svg 7.4.47 (Apache 2.0). Converted the 24x24 contours to Android paths.
+    private static final Path CAR_SEAT = cabinPath();
+
+    private static Path cabinPath() {
+        Path p = new Path();
+        p.moveTo(7, 18);
+        p.cubicTo(7, 18, 4, 10, 4, 6);
+        p.cubicTo(4, 2, 6, 2, 6, 2);
+        p.lineTo(7, 2);
+        p.cubicTo(7, 2, 8, 2, 8, 3);
+        p.cubicTo(8, 4, 7, 4, 7, 6);
+        p.cubicTo(7, 8, 10, 10, 10, 13);
+        p.cubicTo(10, 16, 7, 18, 7, 18);
+        p.close();
+        p.moveTo(12, 17);
+        p.cubicTo(11, 17, 8, 19.5f, 8, 19.5f);
+        p.cubicTo(7.7f, 19.7f, 7.8f, 20, 8, 20.3f);
+        p.cubicTo(8, 20.3f, 9, 22.1f, 11, 22.1f);
+        p.lineTo(17, 22.1f);
+        p.cubicTo(18.1f, 22.1f, 19, 21.2f, 19, 20.1f);
+        p.lineTo(19, 19.1f);
+        p.cubicTo(19, 18, 18.1f, 17.1f, 17, 17.1f);
+        p.lineTo(12, 17.1f);
+        p.close();
+        return p;
+    }
+
+    private static final Path PARTLY_CLOUDY = outsidePath();
+
+    private static Path outsidePath() {
+        Path p = new Path();
+        p.moveTo(12.74f, 5.47f);
+        p.cubicTo(15.1f, 6.5f, 16.35f, 9.03f, 15.92f, 11.46f);
+        p.cubicTo(17.19f, 12.56f, 18, 14.19f, 18, 16);
+        p.lineTo(18, 16.17f);
+        p.cubicTo(18.31f, 16.06f, 18.65f, 16, 19, 16);
+        p.cubicTo(20.657f, 16, 22, 17.343f, 22, 19);
+        p.cubicTo(22, 20.657f, 20.657f, 22, 19, 22);
+        p.lineTo(6, 22);
+        p.cubicTo(3.791f, 22, 2, 20.209f, 2, 18);
+        p.cubicTo(2, 15.791f, 3.791f, 14, 6, 14);
+        p.lineTo(6.27f, 14);
+        p.cubicTo(5, 12.45f, 4.6f, 10.24f, 5.5f, 8.26f);
+        p.cubicTo(6.72f, 5.5f, 9.97f, 4.24f, 12.74f, 5.47f);
+        p.close();
+        p.moveTo(11.93f, 7.3f);
+        p.cubicTo(10.16f, 6.5f, 8.09f, 7.31f, 7.31f, 9.07f);
+        p.cubicTo(6.85f, 10.09f, 6.93f, 11.22f, 7.41f, 12.13f);
+        p.cubicTo(8.5f, 10.83f, 10.16f, 10, 12, 10);
+        p.cubicTo(12.7f, 10, 13.38f, 10.12f, 14, 10.34f);
+        p.cubicTo(13.94f, 9.06f, 13.18f, 7.86f, 11.93f, 7.3f);
+        p.close();
+        p.moveTo(13.55f, 3.64f);
+        p.cubicTo(13, 3.4f, 12.45f, 3.23f, 11.88f, 3.12f);
+        p.lineTo(14.37f, 1.82f);
+        p.lineTo(15.27f, 4.71f);
+        p.cubicTo(14.76f, 4.29f, 14.19f, 3.93f, 13.55f, 3.64f);
+        p.close();
+        p.moveTo(6.09f, 4.44f);
+        p.cubicTo(5.6f, 4.79f, 5.17f, 5.19f, 4.8f, 5.63f);
+        p.lineTo(4.91f, 2.82f);
+        p.lineTo(7.87f, 3.5f);
+        p.cubicTo(7.25f, 3.71f, 6.65f, 4.03f, 6.09f, 4.44f);
+        p.close();
+        p.moveTo(18, 9.71f);
+        p.cubicTo(17.91f, 9.12f, 17.78f, 8.55f, 17.59f, 8);
+        p.lineTo(19.97f, 9.5f);
+        p.lineTo(17.92f, 11.73f);
+        p.cubicTo(18.03f, 11.08f, 18.05f, 10.4f, 18, 9.71f);
+        p.close();
+        p.moveTo(3.04f, 11.3f);
+        p.cubicTo(3.11f, 11.9f, 3.24f, 12.47f, 3.43f, 13);
+        p.lineTo(1.06f, 11.5f);
+        p.lineTo(3.1f, 9.28f);
+        p.cubicTo(3, 9.93f, 2.97f, 10.61f, 3.04f, 11.3f);
+        p.close();
+        p.moveTo(19, 18);
+        p.lineTo(16, 18);
+        p.lineTo(16, 16);
+        p.cubicTo(16, 13.791f, 14.209f, 12, 12, 12);
+        p.cubicTo(9.791f, 12, 8, 13.791f, 8, 16);
+        p.lineTo(6, 16);
+        p.cubicTo(4.895f, 16, 4, 16.895f, 4, 18);
+        p.cubicTo(4, 19.105f, 4.895f, 20, 6, 20);
+        p.lineTo(19, 20);
+        p.cubicTo(19.552f, 20, 20, 19.552f, 20, 19);
+        p.cubicTo(20, 18.448f, 19.552f, 18, 19, 18);
+        p.close();
+        return p;
+    }
+
     enum Kind {
         BACK,
         HOME, HOME_SOLID, FAN,
@@ -834,20 +926,9 @@ final class BarIcons {
                     break;
 
                 case OUTSIDE:
-                    canvas.drawCircle(12 * u, 17 * u, 3.5f*u, strokePaint);
-                    canvas.drawRoundRect(10 * u, 3 * u, 14 * u, 14 * u, 2 * u, 2 * u, strokePaint);
-                    canvas.drawLine(12 * u, 10 * u, 12 * u, 17 * u, strokePaint);
-                    break;
                 case CABIN:
-                    canvas.drawRoundRect(3 * u, 10 * u, 21 * u, 18 * u, 2 * u, 2 * u, strokePaint);
-                    path.reset();
-                    path.moveTo(5 * u, 10 * u);
-                    path.lineTo(8 * u, 5 * u);
-                    path.lineTo(16 * u, 5 * u);
-                    path.lineTo(19 * u, 10 * u);
-                    canvas.drawPath(path, strokePaint);
-                    canvas.drawCircle(7 * u, 14 * u, 1.4f*u, fillPaint);
-                    canvas.drawCircle(17 * u, 14 * u, 1.4f*u, fillPaint);
+                    canvas.scale(u, u);
+                    canvas.drawPath(kind == Kind.CABIN ? CAR_SEAT : PARTLY_CLOUDY, fillPaint);
                     break;
                 case DRIVER_HEAT:
                 case PASSENGER_HEAT:

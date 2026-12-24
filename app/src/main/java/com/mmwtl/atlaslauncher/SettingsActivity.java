@@ -2181,6 +2181,7 @@ public final class SettingsActivity extends ScaledActivity {
     }
 
     private void buildSystemUiBarsPage(LinearLayout content) {
+        SystemUiBarsConfig.migrateVehicleGroups(prefs);
         Runnable notify = () -> SystemUiBarsConfig.notifyChanged(this);
 
         LinearLayout controlCard = card(content, "Бары OneOS",
@@ -2561,7 +2562,7 @@ public final class SettingsActivity extends ScaledActivity {
                     row.addView(remove, new LinearLayout.LayoutParams(dp(52), dp(50)));
                 } else {
                     boolean settings = isTop
-                            ? java.util.Arrays.asList("media", "gps", "carplay", "clock", "date", "app_chip", "windshield").contains(id)
+                            ? java.util.Arrays.asList("media", "gps", "carplay", "clock", "date", "app_chip", BarOptions.TEMPERATURE, BarOptions.HEATING).contains(id)
                             : java.util.Arrays.asList(BarOptions.ACTIONS).contains(id)
                                     || id.startsWith("shortcut_") || "volume".equals(id);
                     if (settings) {
@@ -2621,10 +2622,18 @@ public final class SettingsActivity extends ScaledActivity {
                     toggle(box, "Автоподключение CarPlay по USB", SystemUiBarsConfig.CARPLAY_USB_AUTO, false, notify);
                     box.addView(hint("Подключать iPhone без выбора между CarPlay и зарядкой. Смена активного устройства требует подтверждения."));
                     break;
-                case "windshield":
-                    barChoice(box, "Модель", BarOptions.GLASS,
-                            new String[]{"Atlas", "Preface", "Cityray", "Atlas 2026"}, notify);
-                    box.addView(hint("Выберите модель для чтения состояния электрообогрева стекла."));
+                case BarOptions.TEMPERATURE:
+                case BarOptions.HEATING:
+                    for (int i = 0; i < BarOptions.VEHICLE.length; i++) {
+                        if (!id.equals(BarOptions.group(i))) continue;
+                        toggle(box, BarOptions.LABELS[i], BarOptions.vehicle(BarOptions.VEHICLE[i]), true, notify);
+                    }
+                    if (BarOptions.HEATING.equals(id)) {
+                        box.addView(hint("В баре видны только работающие обогревы и обдув."));
+                        toggle(box, "Общая подложка", BarOptions.HEAT_BACKGROUND, false, notify);
+                        barChoice(box, "Обогрев лобового стекла", BarOptions.GLASS,
+                                new String[]{"Atlas", "Preface", "Cityray", "Atlas 2026"}, notify);
+                    }
                     break;
                 default:
                     boolean app = "app_chip".equals(id);
@@ -2789,7 +2798,9 @@ public final class SettingsActivity extends ScaledActivity {
                 case "bluetooth": return "Bluetooth";
                 case "network": return "Сеть (4G / LAN / Офлайн)";
                 case "settings": return "Настройки";
-                default: return BarOptions.LABELS[java.util.Arrays.asList(BarOptions.VEHICLE).indexOf(id)];
+                case BarOptions.TEMPERATURE: return "Температура";
+                case BarOptions.HEATING: return "Обогревы";
+                default: return null;
             }
         }
         switch (id) {

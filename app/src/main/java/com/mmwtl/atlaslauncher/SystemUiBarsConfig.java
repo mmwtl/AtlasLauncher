@@ -100,7 +100,7 @@ final class SystemUiBarsConfig {
             "clock", "date", "app_chip", "media",
             "carplay", "android_auto",
             "volume", "wpc", "usb", "gps", "hotspot", "wifi", "bluetooth", "network", "settings",
-            "ambient", "indoor", "front_air", "windshield", "rear_heat", "wheel_heat", "driver_heat", "passenger_heat"
+            BarOptions.TEMPERATURE, BarOptions.HEATING
     };
 
     static final String[] DEFAULT_BOTTOM_ORDER = {
@@ -158,7 +158,8 @@ final class SystemUiBarsConfig {
     static final int SCALE_STEP_PCT = 5;
 
     static final String[] BOOL_KEYS = {
-            BarOptions.GPS_COUNT, BarOptions.SPACES,
+            BarOptions.GPS_COUNT, BarOptions.SPACES, BarOptions.HEAT_BACKGROUND,
+            BarOptions.vehicle(BarOptions.TEMPERATURE), BarOptions.vehicle(BarOptions.HEATING),
             BarOptions.vehicle("ambient"), BarOptions.vehicle("indoor"), BarOptions.vehicle("front_air"),
             BarOptions.vehicle("windshield"), BarOptions.vehicle("rear_heat"), BarOptions.vehicle("wheel_heat"),
             BarOptions.vehicle("driver_heat"), BarOptions.vehicle("passenger_heat"),
@@ -259,7 +260,8 @@ final class SystemUiBarsConfig {
     }
 
     static boolean defaultBool(String key) {
-        for (String id : BarOptions.VEHICLE) if (BarOptions.vehicle(id).equals(key)) return false;
+        if (BarOptions.vehicle(BarOptions.TEMPERATURE).equals(key)
+                || BarOptions.vehicle(BarOptions.HEATING).equals(key) || BarOptions.HEAT_BACKGROUND.equals(key)) return false;
         return !(BarOptions.GPS_COUNT.equals(key) || BarOptions.SPACES.equals(key) || MEDIA_COVER.equals(key) || MEDIA_TWO_LINES.equals(key) || MEDIA_CENTER.equals(key)
                 || MEDIA_MARQUEE.equals(key) || CARPLAY_USB_AUTO.equals(key)
                 || TOP_HIDE_CLOCK_ON_HOME.equals(key)
@@ -287,6 +289,43 @@ final class SystemUiBarsConfig {
         String def = defaultShortcutIcon(iconKey);
         String raw = prefs == null ? "" : prefs.getString(iconKey, "");
         return BarShortcutIcons.normalize(raw, def);
+    }
+
+    // Before grouping, each indicator had its own position and was off by default.
+    static synchronized void migrateVehicleGroups(SharedPreferences prefs) {
+        if (prefs.contains(BarOptions.vehicle(BarOptions.TEMPERATURE))
+                && prefs.contains(BarOptions.vehicle(BarOptions.HEATING))) return;
+        SharedPreferences.Editor editor = prefs.edit();
+        List<String> order = new java.util.ArrayList<>(java.util.Arrays.asList(prefs.getString(TOP_ORDER, "").split(",")));
+        for (String group : new String[]{BarOptions.TEMPERATURE, BarOptions.HEATING}) {
+            String master = BarOptions.vehicle(group);
+            if (prefs.contains(master)) continue;
+            int first = -1;
+            int active = -1;
+            boolean enabled = false;
+            for (int i = 0; i < BarOptions.VEHICLE.length; i++) {
+                if (!group.equals(BarOptions.group(i))) continue;
+                String id = BarOptions.VEHICLE[i];
+                boolean selected = prefs.getBoolean(BarOptions.vehicle(id), false);
+                enabled |= selected;
+                int index = order.indexOf(id);
+                if (index < 0) continue;
+                if (first < 0 || index < first) first = index;
+                if (selected && (active < 0 || index < active)) active = index;
+            }
+            if (first >= 0) order.set(active >= 0 ? active : first, group);
+            editor.putBoolean(master, enabled);
+            for (int i = 0; i < BarOptions.VEHICLE.length; i++) {
+                if (!group.equals(BarOptions.group(i))) continue;
+                String key = BarOptions.vehicle(BarOptions.VEHICLE[i]);
+                editor.putBoolean(key, !enabled || prefs.getBoolean(key, false));
+            }
+        }
+        order.removeAll(java.util.Arrays.asList(BarOptions.VEHICLE));
+        if (order.contains(BarOptions.TEMPERATURE) || order.contains(BarOptions.HEATING)) {
+            editor.putString(TOP_ORDER, serializeOrder(order));
+        }
+        editor.apply();
     }
 
     static List<String> getOrder(SharedPreferences prefs, String key, String[] defaults) {
@@ -395,9 +434,15 @@ final class SystemUiBarsConfig {
 
     static Bundle toBundle(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
+        migrateVehicleGroups(prefs);
         Bundle bundle = new Bundle(CURSOR_COLUMNS.length);
         for (String key : BOOL_KEYS) {
             bundle.putBoolean(key, isEnabled(prefs, key));
+        }
+        for (int i = 0; i < BarOptions.VEHICLE.length; i++) {
+            if (!bundle.getBoolean(BarOptions.vehicle(BarOptions.group(i)))) {
+                bundle.putBoolean(BarOptions.vehicle(BarOptions.VEHICLE[i]), false);
+            }
         }
         for (String key : STRING_KEYS) {
             bundle.putString(key, getTarget(prefs, key));

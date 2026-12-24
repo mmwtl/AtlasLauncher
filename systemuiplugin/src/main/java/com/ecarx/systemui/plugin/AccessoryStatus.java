@@ -4,6 +4,8 @@ import com.mmwtl.bars.BarOptions;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
@@ -46,10 +48,17 @@ final class AccessoryStatus {
     private boolean showUsb;
 
     private final TextView[] indicators = new TextView[BarOptions.VEHICLE.length];
+    private final LinearLayout temperatures;
+    private final LinearLayout heating;
+    private final GradientDrawable heatBackground = new GradientDrawable();
     private int enabled;
     private int glass;
 
     AccessoryStatus(Context context, ImageView wpc, View usb, Map<String, View> elements) {
+        temperatures = group(wpc.getContext());
+        heating = group(wpc.getContext());
+        elements.put(BarOptions.TEMPERATURE, temperatures);
+        elements.put(BarOptions.HEATING, heating);
         BarIcons.Kind[] kinds = {BarIcons.Kind.OUTSIDE, BarIcons.Kind.CABIN, BarIcons.Kind.FRONT_AIR,
                 BarIcons.Kind.WINDSHIELD, BarIcons.Kind.REAR_HEAT, BarIcons.Kind.WHEEL,
                 BarIcons.Kind.DRIVER_HEAT, BarIcons.Kind.PASSENGER_HEAT};
@@ -61,7 +70,7 @@ final class AccessoryStatus {
             label.setCompoundDrawables(BarIcons.of(kinds[i], android.graphics.Color.WHITE), null, null, null);
             label.setVisibility(View.GONE);
             indicators[i] = label;
-            elements.put(BarOptions.VEHICLE[i], label);
+            (i < 2 ? temperatures : heating).addView(label);
         }
         this.context = context;
         this.wpc = wpc;
@@ -73,9 +82,23 @@ final class AccessoryStatus {
         animation.addUpdateListener(a -> wpc.setImageLevel((int) a.getAnimatedValue()));
     }
 
+    private static LinearLayout group(Context context) {
+        LinearLayout row = new LinearLayout(context);
+        row.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBaselineAligned(false);
+        row.setVisibility(View.GONE);
+        return row;
+    }
+
     void resize(int size, float textSp) {
+        heatBackground.setCornerRadius(size * .45f);
         for (TextView label : indicators) {
-            label.setTextSize(textSp);
+            boolean temperature = label.getParent() == temperatures;
+            int gap = Math.round(size * (temperature ? .10f : .03f));
+            label.setPadding(gap, 0, gap, 0);
+            label.setCompoundDrawablePadding(temperature ? gap : 0);
+            label.setTextSize(temperature ? textSp : textSp * .84f);
             android.graphics.drawable.Drawable icon = label.getCompoundDrawables()[0];
             icon.setBounds(0, 0, size, size);
             label.setCompoundDrawables(icon, null, null, null);
@@ -83,6 +106,7 @@ final class AccessoryStatus {
     }
 
     void tint(int primary, int heat) {
+        heatBackground.setColor((heat & 0x00FFFFFF) | 0x26000000);
         for (int i = 0; i < indicators.length; i++) {
             int color = i < 2 ? primary : heat;
             indicators[i].setTextColor(color);
@@ -91,6 +115,10 @@ final class AccessoryStatus {
     }
 
     void update(BarConfig config) {
+        boolean background = config != null && config.options.getBoolean(BarOptions.HEAT_BACKGROUND);
+        heating.setBackground(background ? heatBackground : null);
+        int inset = background ? Math.round(6 * heating.getResources().getDisplayMetrics().density) : 0;
+        heating.setPadding(inset, inset / 2, inset, inset / 2);
         boolean charge = config != null && config.topWpc;
         boolean storage = config != null && config.topUsb;
         int mask = 0;
@@ -103,7 +131,8 @@ final class AccessoryStatus {
         if (showWpc == charge && showUsb == storage && enabled == mask && glass == model) return;
         enabled = mask;
         glass = model;
-        for (TextView indicator : indicators) indicator.setVisibility(View.GONE);
+        temperatures.setVisibility(View.GONE);
+        heating.setVisibility(View.GONE);
         final int requested = mask;
         String[] preview = wpc.getContext() instanceof Preview host ? host.vehicleReadings() : null;
         showWpc = charge;
@@ -132,14 +161,21 @@ final class AccessoryStatus {
                     usb.setVisibility(mounted ? View.VISIBLE : View.GONE);
                     showCharge(charging);
                     if (readings != null) {
+                        boolean hasTemperature = false;
+                        boolean hasHeat = false;
                         for (int i = 0; i < indicators.length; i++) {
                             TextView label = indicators[i];
                             String value = (requested & (1 << i)) != 0 ? readings[i] : null;
                             label.setVisibility(value == null ? View.GONE : View.VISIBLE);
-                            if (value == null || value.contentEquals(label.getText()) && label.getContentDescription() != null) continue;
+                            if (value == null) continue;
+                            if (i < 2) hasTemperature = true;
+                            else hasHeat = true;
+                            if (value.contentEquals(label.getText()) && label.getContentDescription() != null) continue;
                             label.setText(value);
                             label.setContentDescription(BarOptions.LABELS[i] + " " + value);
                         }
+                        temperatures.setVisibility(hasTemperature ? View.VISIBLE : View.GONE);
+                        heating.setVisibility(hasHeat ? View.VISIBLE : View.GONE);
                     }
                 });
             }

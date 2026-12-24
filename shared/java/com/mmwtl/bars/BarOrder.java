@@ -34,7 +34,9 @@ public final class BarOrder {
         List<String> remaining = new ArrayList<>(Arrays.asList(defaults));
         List<String> order = new ArrayList<>();
         List<String> markers = new ArrayList<>(Arrays.asList(CENTER, RIGHT));
-        for (int i = 0; i < defaults.length; i++) markers.add(DIVIDER + i);
+        // Preserve divider IDs from layouts with eight individual vehicle indicators.
+        int dividerCount = defaults.length + (remaining.contains(BarOptions.HEATING) ? BarOptions.VEHICLE.length - 2 : 0);
+        for (int i = 0; i < dividerCount; i++) markers.add(DIVIDER + i);
         if (raw != null) {
             for (String part : raw.split(",")) {
                 String id = part.trim();
@@ -45,7 +47,8 @@ public final class BarOrder {
         }
         // Place newly available indicators on the left without moving saved items.
         List<String> indicators = new ArrayList<>();
-        for (String id : BarOptions.VEHICLE) if (remaining.remove(id)) indicators.add(id);
+        if (remaining.remove(BarOptions.TEMPERATURE)) indicators.add(BarOptions.TEMPERATURE);
+        if (remaining.remove(BarOptions.HEATING)) indicators.add(BarOptions.HEATING);
         order.addAll(remaining);
         if (order.contains(CENTER) && order.indexOf(RIGHT) > order.indexOf(CENTER)) {
             order.addAll(order.indexOf(CENTER), indicators);

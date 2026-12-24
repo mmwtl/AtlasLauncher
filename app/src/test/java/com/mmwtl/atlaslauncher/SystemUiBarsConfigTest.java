@@ -18,23 +18,53 @@ public class SystemUiBarsConfigTest {
     private final Map<String, Object> values = new HashMap<>();
     private final SharedPreferences prefs = (SharedPreferences) Proxy.newProxyInstance(
             SharedPreferences.class.getClassLoader(), new Class<?>[]{SharedPreferences.class},
-            (proxy, method, args) -> values.getOrDefault(args[0], args[1]));
+            (proxy, method, args) -> {
+                if ("contains".equals(method.getName())) return values.containsKey(args[0]);
+                if ("edit".equals(method.getName())) {
+                    return Proxy.newProxyInstance(SharedPreferences.Editor.class.getClassLoader(),
+                            new Class<?>[]{SharedPreferences.Editor.class}, (editor, operation, keys) -> {
+                                if ("apply".equals(operation.getName())) return null;
+                                values.put((String) keys[0], keys[1]);
+                                return editor;
+                            });
+                }
+                return values.getOrDefault(args[0], args[1]);
+            });
 
     @Test
-    public void vehicleIndicatorsAreInitiallyHiddenAndCanBeReordered() {
+    public void vehicleGroupsPreserveFirstEnabledPositionAndSelection() {
+        values.put(SystemUiBarsConfig.TOP_ORDER,
+                "clock,indoor,front_air,@center,media,driver_heat,@right,@divider22,ambient,wheel_heat");
+        values.put(BarOptions.vehicle("ambient"), true);
+        values.put(BarOptions.vehicle("driver_heat"), true);
+        values.put(BarOptions.vehicle("wheel_heat"), true);
+        SystemUiBarsConfig.migrateVehicleGroups(prefs);
+        assertEquals("clock,@center,media,heating,@right,@divider22,temperature", values.get(SystemUiBarsConfig.TOP_ORDER));
+        assertTrue(SystemUiBarsConfig.getOrder(prefs, SystemUiBarsConfig.TOP_ORDER,
+                SystemUiBarsConfig.DEFAULT_TOP_ORDER).contains("@divider22"));
+        assertTrue(SystemUiBarsConfig.isEnabled(prefs, BarOptions.vehicle("temperature")));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.vehicle("indoor")));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.vehicle("front_air")));
+        values.put(BarOptions.vehicle("heating"), false);
+        SystemUiBarsConfig.migrateVehicleGroups(prefs);
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.vehicle("heating")));
+        assertTrue(SystemUiBarsConfig.isEnabled(prefs, BarOptions.vehicle("driver_heat")));
+    }
+
+    @Test
+    public void vehicleGroupsDefaultToHiddenWithAllReadingsSelected() {
         values.put(SystemUiBarsConfig.TOP_ORDER, "clock,@center,media,@right,wifi");
+        SystemUiBarsConfig.migrateVehicleGroups(prefs);
         java.util.List<String> order = SystemUiBarsConfig.getOrder(prefs, SystemUiBarsConfig.TOP_ORDER,
                 SystemUiBarsConfig.DEFAULT_TOP_ORDER);
-        assertEquals("clock", order.get(0));
-        assertEquals("@center", order.get(1 + BarOptions.VEHICLE.length));
-        values.put(SystemUiBarsConfig.TOP_ORDER, "clock,@center,media,@right,wifi,indoor");
-        assertTrue(SystemUiBarsConfig.getOrder(prefs, SystemUiBarsConfig.TOP_ORDER,
-                SystemUiBarsConfig.DEFAULT_TOP_ORDER).indexOf("indoor") > order.indexOf("@right"));
+        assertEquals("clock,temperature,heating,@center", String.join(",", order.subList(0, 4)));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.vehicle("temperature")));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.vehicle("heating")));
         for (String id : BarOptions.VEHICLE) {
-            assertTrue(order.contains(id));
+            assertFalse(order.contains(id));
             String key = BarOptions.vehicle(id);
             assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(key));
-            assertFalse(SystemUiBarsConfig.isEnabled(prefs, key));
+            assertTrue(SystemUiBarsConfig.isEnabled(prefs, key));
         }
         for (String id : BarOptions.ACTIONS) {
             assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.STRING_KEYS).contains(BarOptions.icon(id)));

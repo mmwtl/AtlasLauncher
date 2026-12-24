@@ -92,7 +92,7 @@ final class BarConfig {
             "clock", "date", "app_chip", "media",
             "carplay", "android_auto",
             "volume", "wpc", "usb", "gps", "hotspot", "wifi", "bluetooth", "network", "settings",
-            "ambient", "indoor", "front_air", "windshield", "rear_heat", "wheel_heat", "driver_heat", "passenger_heat"
+            BarOptions.TEMPERATURE, BarOptions.HEATING
     };
 
     static final String[] DEFAULT_BOTTOM_ORDER = {
@@ -361,6 +361,7 @@ final class BarConfig {
             String key = BarOptions.icon(id);
             options.putString(key, colStr(c, key));
         }
+        options.putBoolean(BarOptions.HEAT_BACKGROUND, colBool(c, BarOptions.HEAT_BACKGROUND, false));
         options.putBoolean(BarOptions.GPS_COUNT, colBool(c, BarOptions.GPS_COUNT, false));
         options.putBoolean(BarOptions.SPACES, colBool(c, BarOptions.SPACES, false));
         for (String key : new String[]{BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_ICON,
