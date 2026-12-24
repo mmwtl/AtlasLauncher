@@ -182,7 +182,9 @@ final class BarIcons {
     static Kind shortcutKind(String iconId, Kind fallback) {
         if (iconId == null || iconId.isEmpty()) return fallback;
         switch (iconId) {
+            case "home_outline": return Kind.HOME;
             case "home_solid": return Kind.HOME_SOLID;
+            case "fan_outline": return Kind.CLIMATE;
             case "fan": return Kind.FAN;
             case "nav": return Kind.NAV;
             case "music": return Kind.MUSIC;
@@ -334,15 +336,7 @@ final class BarIcons {
                     CarShortcutIcons.fan(canvas, u, fillPaint, path);
                     break;
                 case HOME:
-                    path.reset();
-                    path.moveTo(4.5f * u, 11.2f * u);
-                    path.lineTo(12f * u, 4.5f * u);
-                    path.lineTo(19.5f * u, 11.2f * u);
-                    path.moveTo(6.5f * u, 9.8f * u);
-                    path.lineTo(6.5f * u, 19f * u);
-                    path.lineTo(17.5f * u, 19f * u);
-                    path.lineTo(17.5f * u, 9.8f * u);
-                    canvas.drawPath(path, strokePaint);
+                    CarShortcutIcons.homeOutline(canvas, u, strokePaint, path);
                     break;
 
                 case RECENTS:
@@ -826,21 +820,7 @@ final class BarIcons {
                     break;
 
                 case CLIMATE:
-                    // Stock OneOS outlined 4-blade HVAC fan (ic_fan_light_normal):
-                    // hollow center hub ring + 4 wide sweeping blades with 90-degree symmetry.
-                    strokePaint.setStrokeWidth(Math.max(1.45f, 1.55f * u));
-                    canvas.drawCircle(12f * u, 12f * u, 2.55f * u, strokePaint);
-                    for (int i = 0; i < 4; i++) {
-                        canvas.save();
-                        canvas.rotate(i * 90f, 12f * u, 12f * u);
-                        path.reset();
-                        path.moveTo(11.35f * u, 9.5f * u);
-                        path.cubicTo(11.45f * u, 6.7f * u, 12.95f * u, 4.7f * u, 12.4f * u, 3.55f * u);
-                        path.cubicTo(11.8f * u, 2.35f * u, 8.6f * u, 2.65f * u, 6.15f * u, 5.05f * u);
-                        path.cubicTo(3.85f * u, 7.35f * u, 4.75f * u, 10.65f * u, 9.5f * u, 11.4f * u);
-                        canvas.drawPath(path, strokePaint);
-                        canvas.restore();
-                    }
+                    CarShortcutIcons.fanOutline(canvas, u, strokePaint, path);
                     break;
 
                 case VOL_DOWN:

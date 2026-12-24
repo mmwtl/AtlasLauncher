@@ -483,7 +483,9 @@ public class SystemUiBarsControllerTest {
         assertEquals("car", BarShortcutIcons.normalize("car", "star"));
         assertEquals("home_solid", BarShortcutIcons.normalize("home_solid", "star"));
         assertEquals("fan", BarShortcutIcons.normalize("fan", "star"));
-        assertEquals(30, BarShortcutIcons.OPTIONS.length);
+        assertEquals("home_outline", BarShortcutIcons.normalize("home_outline", "star"));
+        assertEquals("fan_outline", BarShortcutIcons.normalize("fan_outline", "star"));
+        assertEquals(32, BarShortcutIcons.OPTIONS.length);
         assertEquals("phone", BarShortcutIcons.normalize("nonexistent", "phone"));
         assertEquals("camera", BarShortcutIcons.normalize("", "camera"));
 
