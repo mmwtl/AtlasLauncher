@@ -131,14 +131,18 @@ final class AccessoryStatus {
         temperatures.setGravity(Gravity.CENTER);
         float radius = size * .24f;
         fuelBackground.setCornerRadius(radius);
-        fillBackground.setCornerRadii(new float[]{0, 0, 0, 0, radius, radius, radius, radius});
+        boolean onlyRemaining = options.getBoolean(BarOptions.FUEL_ONLY);
+        free.setVisibility(onlyRemaining ? View.GONE : View.VISIBLE);
+        if (onlyRemaining) fillBackground.setCornerRadius(radius);
+        else fillBackground.setCornerRadii(new float[]{0, 0, 0, 0, radius, radius, radius, radius});
+        updateFuelDescription();
         float fuelSp = textSp * options.getInt(BarOptions.FUEL_TEXT, 100) / 100f;
         float temperatureSp = textSp * options.getInt(BarOptions.TEMP_TEXT, 100) / 100f;
         int pad = size / 5;
         for (TextView row : new TextView[]{free, remaining}) {
             row.setPadding(pad, 0, pad, 0);
             row.setTextSize(fuelSp);
-            fitRow(row, height / 2);
+            fitRow(row, onlyRemaining ? height : height / 2);
         }
         heatBackground.setCornerRadius(size * .45f);
         for (int i = 0; i < indicators.length; i++) {
@@ -156,6 +160,12 @@ final class AccessoryStatus {
             icons[i].setBounds(0, 0, side, side);
             label.setCompoundDrawables(temperature && !showIcons ? null : icons[i], null, null, null);
         }
+    }
+
+    private void updateFuelDescription() {
+        fuel.setContentDescription(free.getVisibility() == View.GONE
+                ? "В баке " + remaining.getText()
+                : "Свободно " + free.getText() + ", в баке " + remaining.getText());
     }
 
     private static void fitRow(TextView row, int height) {
@@ -240,7 +250,7 @@ final class AccessoryStatus {
                             || !level.litersText().contentEquals(remaining.getText()))) {
                         free.setText(level.freeText());
                         remaining.setText(level.litersText());
-                        fuel.setContentDescription("Свободно " + level.freeText() + ", в баке " + level.litersText());
+                        updateFuelDescription();
                     }
                     fuel.setVisibility(level == null ? View.GONE : View.VISIBLE);
                     if (requested != 0) {

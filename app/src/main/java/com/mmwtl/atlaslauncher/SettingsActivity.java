@@ -2623,6 +2623,7 @@ public final class SettingsActivity extends ScaledActivity {
                     box.addView(hint("Подключать iPhone без выбора между CarPlay и зарядкой. Смена активного устройства требует подтверждения."));
                     break;
                 case BarOptions.FUEL:
+                    toggle(box, "Только остаток", BarOptions.FUEL_ONLY, false, notify);
                     addBarSlider(box, "Размер текста", BarOptions.FUEL_TEXT, 75, 150, notify);
                     barChoice(box, "Цвет фона остатка", BarOptions.FUEL_COLOR,
                             new String[]{"Как в верхнем баре", "Монохромный", "Акцент темы"}, notify);

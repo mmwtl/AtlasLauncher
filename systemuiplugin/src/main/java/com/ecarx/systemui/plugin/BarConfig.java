@@ -361,7 +361,7 @@ final class BarConfig {
             String key = BarOptions.icon(id);
             options.putString(key, colStr(c, key));
         }
-        for (String key : new String[]{BarOptions.TEMP_STACK, BarOptions.TIME_STACK, BarOptions.vehicle(BarOptions.FUEL)}) {
+        for (String key : new String[]{BarOptions.FUEL_ONLY, BarOptions.TEMP_STACK, BarOptions.TIME_STACK, BarOptions.vehicle(BarOptions.FUEL)}) {
             options.putBoolean(key, colBool(c, key, false));
         }
         options.putBoolean(BarOptions.TEMP_ICONS, colBool(c, BarOptions.TEMP_ICONS, true));

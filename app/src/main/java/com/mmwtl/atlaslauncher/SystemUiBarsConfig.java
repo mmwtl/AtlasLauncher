@@ -158,7 +158,7 @@ final class SystemUiBarsConfig {
     static final int SCALE_STEP_PCT = 5;
 
     static final String[] BOOL_KEYS = {
-            BarOptions.TEMP_STACK, BarOptions.TEMP_ICONS, BarOptions.TIME_STACK, BarOptions.vehicle(BarOptions.FUEL),
+            BarOptions.FUEL_ONLY, BarOptions.TEMP_STACK, BarOptions.TEMP_ICONS, BarOptions.TIME_STACK, BarOptions.vehicle(BarOptions.FUEL),
             BarOptions.GPS_COUNT, BarOptions.SPACES, BarOptions.HEAT_BACKGROUND, BarOptions.ONLINE_APP_ICON,
             BarOptions.vehicle(BarOptions.TEMPERATURE), BarOptions.vehicle(BarOptions.HEATING),
             BarOptions.vehicle("ambient"), BarOptions.vehicle("indoor"), BarOptions.vehicle("front_air"),
@@ -263,7 +263,7 @@ final class SystemUiBarsConfig {
     }
 
     static boolean defaultBool(String key) {
-        if (BarOptions.TIME_STACK.equals(key) || BarOptions.TEMP_STACK.equals(key)
+        if (BarOptions.FUEL_ONLY.equals(key) || BarOptions.TIME_STACK.equals(key) || BarOptions.TEMP_STACK.equals(key)
                 || BarOptions.vehicle(BarOptions.FUEL).equals(key)) return false;
         if (BarOptions.vehicle(BarOptions.TEMPERATURE).equals(key)
                 || BarOptions.vehicle(BarOptions.HEATING).equals(key) || BarOptions.HEAT_BACKGROUND.equals(key)) return false;

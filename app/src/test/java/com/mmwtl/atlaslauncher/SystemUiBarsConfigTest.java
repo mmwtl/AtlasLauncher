@@ -53,6 +53,10 @@ public class SystemUiBarsConfigTest {
 
     @Test
     public void temperatureAndFuelHaveIndependentTextSizesAndFuelColor() {
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(BarOptions.FUEL_ONLY));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.FUEL_ONLY));
+        values.put(BarOptions.FUEL_ONLY, true);
+        assertTrue(SystemUiBarsConfig.isEnabled(prefs, BarOptions.FUEL_ONLY));
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.TEMP_TEXT));
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.FUEL_TEXT));
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.FUEL_COLOR));
