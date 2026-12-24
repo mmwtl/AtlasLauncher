@@ -42,7 +42,7 @@ final class GestureActions {
 
     private static final String TAG = "AtlasGestures";
     private static final Uri CLIMATE = Uri.parse("content://com.geely.hvac/hvac/query");
-    private static final ComponentName RECENTS = new ComponentName("com.geely.recents",
+    static final ComponentName RECENTS = new ComponentName("com.geely.recents",
             "com.geely.recents.RecentsCsdActivity");
     private static final String MEDIA_WIDGET = "com.mmwtl.atlasmediawidget";
     private static final String MEDIA_COMMAND = MEDIA_WIDGET + ".action.MEDIA_COMMAND";

@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
 
@@ -60,9 +61,32 @@ final class LauncherPermissions {
             commands.append(grant).append(Manifest.permission.ACCESS_FINE_LOCATION).append("; ");
         if (commands.length() > 0) widgets = hasWidgetGrant(connection.execLocal(commands + query, 12000), pkg);
         recordWidgetGrant(app, widgets);
+        String recents = fixRecents(app);
         if (!StockHomeRedirectService.isActive(app) && granted(app, Manifest.permission.WRITE_SECURE_SETTINGS)
-                && !enableRedirectService(app)) return "Включите службу Atlas вручную в специальных возможностях Android.";
-        return "Проверено через " + connection.address() + ". Статусы в разделе «Выдать вручную».";
+                && !enableRedirectService(app)) return "Включите службу Atlas вручную в специальных возможностях Android." + recents;
+        return "Проверено через " + connection.address() + ". Статусы в разделе «Выдать вручную»." + recents;
+    }
+
+    private static String fixRecents(Context app) {
+        ContentResolver resolver = app.getContentResolver();
+        String key = "user_setup_complete";
+        try {
+            ApplicationInfo info = app.getPackageManager().getActivityInfo(GestureActions.RECENTS, 0).applicationInfo;
+            if (!needsRecentsFix((info.flags & ApplicationInfo.FLAG_SYSTEM) != 0,
+                    Settings.Global.getInt(resolver, Settings.Global.DEVICE_PROVISIONED, -1),
+                    Settings.Secure.getInt(resolver, key, -1))) return "";
+            if (Settings.Secure.putInt(resolver, key, 1) && Settings.Secure.getInt(resolver, key, -1) == 1)
+                return "\n«Недавние» исправлены. Заново откройте нужные приложения.";
+        } catch (PackageManager.NameNotFoundException missing) {
+            return "";
+        } catch (SecurityException denied) {
+            // Report the failure without interrupting accessibility setup.
+        }
+        return "\nНе удалось исправить «Недавние».";
+    }
+
+    static boolean needsRecentsFix(boolean systemRecents, int provisioned, int setupComplete) {
+        return systemRecents && provisioned == 1 && setupComplete == 0;
     }
 
     // The public API checks binding only while adding a concrete widget.
