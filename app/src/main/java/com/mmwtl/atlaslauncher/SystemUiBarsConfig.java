@@ -158,6 +158,7 @@ final class SystemUiBarsConfig {
     static final int SCALE_STEP_PCT = 5;
 
     static final String[] BOOL_KEYS = {
+            BarOptions.FUEL_BACKGROUND, BarOptions.FUEL_ICON,
             BarOptions.FUEL_ONLY, BarOptions.TEMP_STACK, BarOptions.TEMP_ICONS, BarOptions.TIME_STACK, BarOptions.vehicle(BarOptions.FUEL),
             BarOptions.GPS_COUNT, BarOptions.SPACES, BarOptions.HEAT_BACKGROUND, BarOptions.ONLINE_APP_ICON,
             BarOptions.vehicle(BarOptions.TEMPERATURE), BarOptions.vehicle(BarOptions.HEATING),
@@ -263,7 +264,7 @@ final class SystemUiBarsConfig {
     }
 
     static boolean defaultBool(String key) {
-        if (BarOptions.FUEL_ONLY.equals(key) || BarOptions.TIME_STACK.equals(key) || BarOptions.TEMP_STACK.equals(key)
+        if (BarOptions.FUEL_ICON.equals(key) || BarOptions.FUEL_ONLY.equals(key) || BarOptions.TIME_STACK.equals(key) || BarOptions.TEMP_STACK.equals(key)
                 || BarOptions.vehicle(BarOptions.FUEL).equals(key)) return false;
         if (BarOptions.vehicle(BarOptions.TEMPERATURE).equals(key)
                 || BarOptions.vehicle(BarOptions.HEATING).equals(key) || BarOptions.HEAT_BACKGROUND.equals(key)) return false;
@@ -434,7 +435,8 @@ final class SystemUiBarsConfig {
         if (BarOptions.CLOCK_TEXT.equals(key) || BarOptions.DATE_TEXT.equals(key)
                 || BarOptions.TEMP_TEXT.equals(key) || BarOptions.FUEL_TEXT.equals(key) || BarOptions.TEXT.equals(key)) return clampScalePct(raw);
         if (BarOptions.MEDIA_TRANSPARENCY.equals(key) || BarOptions.ZONES.equals(key)) return Math.max(0, Math.min(100, raw));
-        if (BarOptions.FUEL_COLOR.equals(key) || BarOptions.MEDIA_COLOR.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
+        if (BarOptions.FUEL_COLOR.equals(key)) return raw >= 0 && raw <= 3 ? raw : 0;
+        if (BarOptions.MEDIA_COLOR.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
         if (BarOptions.COLORS.equals(key)) return Math.max(0, Math.min(2, raw));
         if (BarOptions.GLASS.equals(key) || BarOptions.MEDIA_ICON.equals(key)) return Math.max(0, Math.min(3, raw));
         return raw;

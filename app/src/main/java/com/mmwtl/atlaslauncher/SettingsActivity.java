@@ -2624,9 +2624,12 @@ public final class SettingsActivity extends ScaledActivity {
                     break;
                 case BarOptions.FUEL:
                     toggle(box, "Только остаток", BarOptions.FUEL_ONLY, false, notify);
+                    toggle(box, "Подложка", BarOptions.FUEL_BACKGROUND, true, notify);
+                    toggle(box, "Значок бензоколонки", BarOptions.FUEL_ICON, false, notify);
                     addBarSlider(box, "Размер текста", BarOptions.FUEL_TEXT, 75, 150, notify);
-                    barChoice(box, "Цвет фона остатка", BarOptions.FUEL_COLOR,
-                            new String[]{"Как в верхнем баре", "Монохромный", "Акцент темы"}, notify);
+                    barChoice(box, "Цвет остатка", BarOptions.FUEL_COLOR,
+                            new String[]{"Как в верхнем баре", "Монохромный", "Акцент темы", "По уровню топлива"}, notify);
+                    box.addView(hint("По уровню топлива: выше 40% — зелёный, от 20 до 40% — жёлтый, ниже 20% — красный."));
                     break;
                 case BarOptions.TEMPERATURE:
                 case BarOptions.HEATING:

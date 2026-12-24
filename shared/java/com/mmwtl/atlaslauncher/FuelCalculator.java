@@ -18,7 +18,7 @@ public final class FuelCalculator {
     final int liters;
     final int freeLiters;
     final int capacityLiters;
-    final int percent;
+    public final int percent;
     final boolean atFloor;
 
     private FuelCalculator(int liters, int capacityLiters, int percent, boolean atFloor) {

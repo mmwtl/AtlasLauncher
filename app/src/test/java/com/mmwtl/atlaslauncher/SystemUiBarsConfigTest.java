@@ -67,7 +67,11 @@ public class SystemUiBarsConfigTest {
         assertEquals(75, SystemUiBarsConfig.getInt(prefs, BarOptions.FUEL_TEXT));
         assertEquals(2, SystemUiBarsConfig.getInt(prefs, BarOptions.FUEL_COLOR));
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.TEXT));
+        assertTrue(SystemUiBarsConfig.isEnabled(prefs, BarOptions.FUEL_BACKGROUND));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.FUEL_ICON));
         values.put(BarOptions.FUEL_COLOR, 3);
+        assertEquals(3, SystemUiBarsConfig.getInt(prefs, BarOptions.FUEL_COLOR));
+        values.put(BarOptions.FUEL_COLOR, 4);
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.FUEL_COLOR));
     }
 
