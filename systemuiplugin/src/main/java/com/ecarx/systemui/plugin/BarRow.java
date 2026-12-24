@@ -6,8 +6,12 @@ import android.graphics.Paint;
 import android.view.View;
 import android.widget.LinearLayout;
 
+import com.mmwtl.bars.BarOptions.Backdrop;
+
 /** Keep edge groups anchored and center the middle group within the available gap. */
 final class BarRow extends LinearLayout {
+    final int[] backdropColors = new int[Backdrop.values().length];
+    float backdropRadius;
     int zoneTransparency = 100;
     boolean lightZones;
     private final Paint zonePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -162,6 +166,7 @@ final class BarRow extends LinearLayout {
     }
 
     @Override protected void dispatchDraw(Canvas canvas) {
+        if (app != null) drawBackdrops(canvas);
         if (zoneTransparency < 100) {
             float dp = getResources().getDisplayMetrics().density;
             zonePaint.setColor(BarConfig.background(lightZones ? 0xFFCAD2DB : 0xFF404854, zoneTransparency));
@@ -178,6 +183,28 @@ final class BarRow extends LinearLayout {
             }
         }
         super.dispatchDraw(canvas);
+    }
+
+    private void drawBackdrops(Canvas canvas) {
+        Backdrop active = null;
+        int left = 0, right = 0, activeZone = -1;
+        for (int i = 0; i <= getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child != null && child.getVisibility() == GONE) continue;
+            Object tag = child != null && child.getVisibility() == VISIBLE ? child.getTag() : null;
+            Backdrop next = tag instanceof Backdrop ? (Backdrop) tag : null;
+            if (next != active || zone(i) != activeZone) {
+                if (active != null && backdropColors[active.ordinal()] != 0) {
+                    zonePaint.setColor(backdropColors[active.ordinal()]);
+                    canvas.drawRoundRect(left, getPaddingTop(), right, getHeight() - getPaddingBottom(),
+                            backdropRadius, backdropRadius, zonePaint);
+                }
+                active = next;
+                activeZone = zone(i);
+                if (active != null) left = child.getLeft() - ((LayoutParams) child.getLayoutParams()).leftMargin * 3 / 4;
+            }
+            if (active != null) right = child.getRight() + ((LayoutParams) child.getLayoutParams()).rightMargin * 3 / 4;
+        }
     }
 
     @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {

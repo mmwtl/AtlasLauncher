@@ -1,6 +1,7 @@
 package com.ecarx.systemui.plugin;
 
 import com.mmwtl.bars.BarOptions;
+import com.mmwtl.bars.BarOptions.Backdrop;
 import com.mmwtl.bars.BarAppearance;
 import com.mmwtl.bars.BarOrder;
 
@@ -361,7 +362,12 @@ final class BarConfig {
             String key = BarOptions.icon(id);
             options.putString(key, colStr(c, key));
         }
-        options.putBoolean(BarOptions.FUEL_BACKGROUND, colBool(c, BarOptions.FUEL_BACKGROUND, true));
+        for (Backdrop group : Backdrop.values()) {
+            options.putBoolean(group.enabled, colBool(c, group.enabled, group == Backdrop.FUEL));
+            if (c.getColumnIndex(group.transparency) >= 0) {
+                options.putInt(group.transparency, colInt(c, group.transparency, 0));
+            }
+        }
         for (String key : new String[]{BarOptions.FUEL_ICON, BarOptions.FUEL_ONLY, BarOptions.TEMP_STACK, BarOptions.TIME_STACK, BarOptions.vehicle(BarOptions.FUEL)}) {
             options.putBoolean(key, colBool(c, key, false));
         }
@@ -372,7 +378,6 @@ final class BarConfig {
         }
         options.putBoolean(BarOptions.ONLINE_APP_ICON, colBool(c, BarOptions.ONLINE_APP_ICON, false));
         options.putBoolean(BarOptions.HEAT_STACK, colBool(c, BarOptions.HEAT_STACK, false));
-        options.putBoolean(BarOptions.HEAT_BACKGROUND, colBool(c, BarOptions.HEAT_BACKGROUND, false));
         options.putBoolean(BarOptions.GPS_COUNT, colBool(c, BarOptions.GPS_COUNT, false));
         options.putBoolean(BarOptions.SPACES, colBool(c, BarOptions.SPACES, false));
         for (String key : new String[]{BarOptions.CLOCK_TEXT, BarOptions.DATE_TEXT, BarOptions.TEMP_TEXT, BarOptions.FUEL_TEXT,

@@ -1,6 +1,7 @@
 package com.ecarx.systemui.plugin;
 
 import com.mmwtl.bars.BarOptions;
+import com.mmwtl.bars.BarOptions.Backdrop;
 
 import android.Manifest;
 import android.accessibilityservice.AccessibilityService;
@@ -679,6 +680,7 @@ final class StatusBarView extends FrameLayout {
         int maxInnerPx = dp(Math.max(40, heightDp - 4));
 
         int barContentHeight = dp(heightDp) - 2 * padV;
+        barRow.backdropRadius = dp(Math.round(38 * scale)) * .24f;
         accessories.resize(dp(Math.round(38 * scale)), 21f * textScale, barContentHeight, config.options);
         clockView.setTextSize(32f * textScale * config.options.getInt(BarOptions.CLOCK_TEXT, 100) / 100f);
         dateView.setTextSize(21f * textScale * config.options.getInt(BarOptions.DATE_TEXT, 100) / 100f);
@@ -824,6 +826,8 @@ final class StatusBarView extends FrameLayout {
             } else {
                 if (stacked && "date".equals(id)) continue;
                 View view = stacked && "clock".equals(id) ? timeGroup : topElements.get(id);
+                Backdrop group = Backdrop.forItem(id);
+                if (group != null && group != Backdrop.FUEL && group != Backdrop.HEATING) view.setTag(group);
                 int gap = dp(topGapDp(id)) / 2;
                 setHorizontalMargins(view, gap, gap);
                 barRow.addView(view);
@@ -907,6 +911,11 @@ final class StatusBarView extends FrameLayout {
         int muted = r.muted;
         int pillFill = light ? 0x1A000000 : 0x24FFFFFF;
         int surface = r.surface;
+        for (Backdrop group : Backdrop.values()) {
+            barRow.backdropColors[group.ordinal()] = config.options.getBoolean(group.enabled)
+                    ? BarConfig.background(light ? 0xFFCAD2DB : 0xFF404854, config.options.getInt(group.transparency, 35)) : 0;
+        }
+        barRow.invalidate();
         setBackgroundColor(BarConfig.background(surface, r.transparency));
         for (int i = 0; i < barRow.getChildCount(); i++) {
             View child = barRow.getChildAt(i);

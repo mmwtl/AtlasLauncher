@@ -1,6 +1,7 @@
 package com.mmwtl.atlaslauncher;
 
 import com.mmwtl.bars.BarOptions;
+import com.mmwtl.bars.BarOptions.Backdrop;
 import com.mmwtl.bars.BarOrder;
 
 import android.Manifest;
@@ -2562,7 +2563,7 @@ public final class SettingsActivity extends ScaledActivity {
                     row.addView(remove, new LinearLayout.LayoutParams(dp(52), dp(50)));
                 } else {
                     boolean settings = isTop
-                            ? java.util.Arrays.asList("media", "gps", "carplay", "clock", "date", "app_chip", BarOptions.TEMPERATURE, BarOptions.FUEL, BarOptions.HEATING).contains(id)
+                            ? Backdrop.forItem(id) != null || "media".equals(id) || "app_chip".equals(id)
                             : java.util.Arrays.asList(BarOptions.ACTIONS).contains(id)
                                     || id.startsWith("shortcut_") || "volume".equals(id);
                     if (settings) {
@@ -2609,6 +2610,7 @@ public final class SettingsActivity extends ScaledActivity {
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle(label).setView(scroll)
                 .setPositiveButton("Готово", null).create();
         if (top) {
+            LinearLayout backdropOptions = column();
             switch (id) {
                 case "media":
                     addMediaOptions(box, notify);
@@ -2624,7 +2626,6 @@ public final class SettingsActivity extends ScaledActivity {
                     break;
                 case BarOptions.FUEL:
                     toggle(box, "Только остаток", BarOptions.FUEL_ONLY, false, notify);
-                    toggle(box, "Подложка", BarOptions.FUEL_BACKGROUND, true, notify);
                     toggle(box, "Значок бензоколонки", BarOptions.FUEL_ICON, false, notify);
                     addBarSlider(box, "Размер текста", BarOptions.FUEL_TEXT, 75, 150, notify);
                     barChoice(box, "Цвет остатка", BarOptions.FUEL_COLOR,
@@ -2647,25 +2648,36 @@ public final class SettingsActivity extends ScaledActivity {
                         barChoice(box, "Расположение", BarOptions.HEAT_LAYOUT,
                                 new String[]{"В одну строку", "В две строки", "Схема автомобиля"}, notify);
                         box.addView(hint("В двух строках задние сиденья отделены чертой. На схеме стрелки слева означают обдув, подсветка стекла — обогрев."));
-                        toggle(box, "Общая подложка", BarOptions.HEAT_BACKGROUND, false, notify);
                         barChoice(box, "Цвет индикаторов", BarOptions.HEAT_COLOR,
                                 new String[]{"Как в верхнем баре", "Монохромные", "Акцент темы", "Цветные"}, notify);
                         barChoice(box, "Обогрев лобового стекла", BarOptions.GLASS,
                                 new String[]{"Atlas", "Preface", "Cityray", "Atlas 2026"}, notify);
                     }
                     break;
+                case "android_auto":
+                case "hotspot":
+                case "wifi":
+                case "bluetooth":
+                case "network":
+                    break;
                 default:
                     boolean app = "app_chip".equals(id);
                     if (!app) {
                         addBarSlider(box, "Размер текста", "clock".equals(id) ? BarOptions.CLOCK_TEXT
                                 : BarOptions.DATE_TEXT, 75, 150, notify);
-                        toggle(box, "Часы и дата в две строки", BarOptions.TIME_STACK, false, notify);
+                        toggle(box, "Часы и дата в две строки", BarOptions.TIME_STACK, false, () -> {
+                            backdropOptions.removeAllViews();
+                            addBackdropOptions(backdropOptions, id, notify);
+                            notify.run();
+                        });
                         box.addView(hint("Если включены оба блока, дата появится под временем на месте часов."));
                     }
                     toggle(box, app ? "Скрывать на домашнем экране" : "Скрывать часы и дату на домашнем экране",
                             app ? SystemUiBarsConfig.TOP_HIDE_APP_ON_HOME : SystemUiBarsConfig.TOP_HIDE_CLOCK_ON_HOME,
                             false, notify);
             }
+            addBackdropOptions(backdropOptions, id, notify);
+            box.addView(backdropOptions);
         } else if ("volume".equals(id)) {
             toggle(box, "Компактная громкость", SystemUiBarsConfig.BOTTOM_VOLUME_COMPACT, false, notify);
             box.addView(hint("Вместо кнопок «−» и «+» останется уровень громкости. Нажатие открывает шкалу."));
@@ -2696,6 +2708,33 @@ public final class SettingsActivity extends ScaledActivity {
         }
         dialog.show();
         sized(dialog);
+    }
+
+    private void addBackdropOptions(LinearLayout box, String id, Runnable notify) {
+        Backdrop group = Backdrop.forItem(id);
+        if (group == null) return;
+        boolean stacked = (group == Backdrop.TIME || group == Backdrop.DATE)
+                && SystemUiBarsConfig.isEnabled(prefs, BarOptions.TIME_STACK)
+                && SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.TOP_CLOCK)
+                && SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.TOP_DATE);
+        Backdrop backdrop = stacked ? Backdrop.TIME : group;
+        String title = "Подложка";
+        if (stacked) title = "Подложка часов и даты";
+        if (group == Backdrop.CONNECTIONS) title = "Подложка подключений";
+        if (group == Backdrop.PROJECTION) title = "Подложка CarPlay и Android Auto";
+        LinearLayout slider = column();
+        Runnable refresh = () -> slider.setVisibility(SystemUiBarsConfig.isEnabled(prefs, backdrop.enabled)
+                ? View.VISIBLE : View.GONE);
+        toggle(box, title, backdrop.enabled, group == Backdrop.FUEL, () -> {
+            refresh.run();
+            notify.run();
+        });
+        addBarSlider(slider, "Прозрачность подложки", backdrop.transparency, 0, 100, notify);
+        box.addView(slider);
+        refresh.run();
+        if (group == Backdrop.CONNECTIONS) {
+            box.addView(hint("Общая настройка для GPS, точки доступа, Wi-Fi, Bluetooth и мобильной сети. Подложка объединяет соседние значки."));
+        }
     }
 
     private void addMediaOptions(LinearLayout media, Runnable notify) {

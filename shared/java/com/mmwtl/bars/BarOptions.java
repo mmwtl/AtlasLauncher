@@ -41,6 +41,32 @@ public final class BarOptions {
     public static final String SPACES = "sysui_bar_bottom_spaces";
     public static final String GLASS = "sysui_bar_windshield_model";
 
+    public enum Backdrop {
+        TIME("time"), DATE("date"), TEMP("temperature"), CONNECTIONS("connections"), PROJECTION("projection"),
+        FUEL("fuel"), HEATING("heating");
+
+        public final String enabled;
+        public final String transparency;
+
+        Backdrop(String id) {
+            enabled = "sysui_bar_" + id + "_background";
+            transparency = enabled + "_transparency";
+        }
+
+        public static Backdrop forItem(String id) {
+            switch (id) {
+                case "clock": return TIME;
+                case "date": return DATE;
+                case "temperature": return TEMP;
+                case "gps": case "hotspot": case "wifi": case "bluetooth": case "network": return CONNECTIONS;
+                case "carplay": case "android_auto": return PROJECTION;
+                case "fuel": return FUEL;
+                case "heating": return HEATING;
+                default: return null;
+            }
+        }
+    }
+
     /** Returns the indicator palette mode: monochrome (0), accent (1) or color (2). */
     public static int mediaColorMode(int choice, int indicators) {
         return choice == 1 ? 0 : choice == 2 ? 2 : indicators;

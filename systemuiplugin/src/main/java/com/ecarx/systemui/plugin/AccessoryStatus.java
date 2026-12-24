@@ -58,6 +58,9 @@ final class AccessoryStatus {
     private final LinearLayout fuel;
     private final TextView free;
     private final TextView remaining;
+    private final android.animation.ArgbEvaluator backdropBlend = new android.animation.ArgbEvaluator();
+    private int fuelTransparency;
+    private int heatTransparency;
     private final GradientDrawable fuelBackground = new GradientDrawable();
     private final GradientDrawable fillBackground = new GradientDrawable();
     private final BarIcons.IconDrawable pump = BarIcons.of(BarIcons.Kind.FUEL, Color.WHITE);
@@ -166,7 +169,12 @@ final class AccessoryStatus {
         float radius = size * .24f;
         fuelBackground.setCornerRadius(radius);
         boolean onlyRemaining = options.getBoolean(BarOptions.FUEL_ONLY);
-        boolean backdrop = options.getBoolean(BarOptions.FUEL_BACKGROUND, true);
+        fuelTransparency = options.getInt(BarOptions.Backdrop.FUEL.transparency);
+        heatTransparency = options.getInt(BarOptions.Backdrop.HEATING.transparency, 85);
+        boolean backdrop = options.getBoolean(BarOptions.FUEL_BACKGROUND, true) && fuelTransparency < 100;
+        int alpha = Math.round(255 * (100 - fuelTransparency) / 100f);
+        fuelBackground.setAlpha(alpha);
+        fillBackground.setAlpha(alpha);
         fuelByLevel = options.getInt(BarOptions.FUEL_COLOR) == 3;
         fuel.setBackground(backdrop ? fuelBackground : null);
         remaining.setBackground(backdrop ? fillBackground : null);
@@ -189,7 +197,7 @@ final class AccessoryStatus {
         int layout = options.getInt(BarOptions.HEAT_LAYOUT, options.getBoolean(BarOptions.HEAT_STACK) ? 1 : 0);
         boolean heatStack = layout == 1;
         showDiagram = layout == 2;
-        boolean background = options.getBoolean(BarOptions.HEAT_BACKGROUND);
+        boolean background = options.getBoolean(BarOptions.HEAT_BACKGROUND) && heatTransparency < 100;
         if (heatStack != (heating.getOrientation() == LinearLayout.VERTICAL)) {
             heating.setOrientation(heatStack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
             topHeatRow.removeAllViews();
@@ -292,7 +300,7 @@ final class AccessoryStatus {
     }
 
     private void updateFuelTint() {
-        boolean backdrop = remaining.getBackground() != null;
+        boolean backdrop = remaining.getBackground() != null && fuelTransparency < 50;
         int color = fuelByLevel ? levelColor(fuelPercent, !backdrop && lightTheme) : fuelTint;
         fillBackground.setColor(color);
         int foreground = !backdrop ? color : Color.luminance(color) > .18f ? Color.BLACK : Color.WHITE;
@@ -309,7 +317,10 @@ final class AccessoryStatus {
         diagram.tint(primary, heat);
         topDivider.setBackgroundColor((heat & 0xFFFFFF) | 0x99000000);
         bottomDivider.setBackgroundColor((heat & 0xFFFFFF) | 0x99000000);
-        heatBackground.setColor((heat & 0x00FFFFFF) | 0x26000000);
+        // Preserve the original tint at 85%, and keep the icons distinct on opaque backgrounds.
+        int heatFill = (int) backdropBlend.evaluate(15f / Math.max(15, 100 - heatTransparency),
+                light ? 0xFFCAD2DB : 0xFF404854, heat);
+        heatBackground.setColor(BarConfig.background(heatFill, heatTransparency));
         for (int i = 0; i < indicators.length; i++) {
             int color = i < 2 ? primary : heat;
             indicators[i].setTextColor(color);

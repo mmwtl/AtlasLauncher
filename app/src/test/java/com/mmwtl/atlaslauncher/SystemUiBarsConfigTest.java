@@ -32,6 +32,25 @@ public class SystemUiBarsConfigTest {
             });
 
     @Test
+    public void backdropsHaveIndependentSettingsAndPreserveVehicleDefaults() {
+        for (BarOptions.Backdrop group : BarOptions.Backdrop.values()) {
+            assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(group.enabled));
+            assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.INT_KEYS).contains(group.transparency));
+            assertEquals(group == BarOptions.Backdrop.FUEL, SystemUiBarsConfig.isEnabled(prefs, group.enabled));
+            int initial = group == BarOptions.Backdrop.FUEL ? 0 : group == BarOptions.Backdrop.HEATING ? 85 : 35;
+            assertEquals(initial, SystemUiBarsConfig.getInt(prefs, group.transparency));
+            values.put(group.transparency, 150);
+            assertEquals(100, SystemUiBarsConfig.getInt(prefs, group.transparency));
+            values.put(group.transparency, -5);
+            assertEquals(0, SystemUiBarsConfig.getInt(prefs, group.transparency));
+        }
+        assertEquals(BarOptions.Backdrop.CONNECTIONS, BarOptions.Backdrop.forItem("gps"));
+        assertEquals(BarOptions.Backdrop.CONNECTIONS, BarOptions.Backdrop.forItem("wifi"));
+        assertEquals(BarOptions.Backdrop.PROJECTION, BarOptions.Backdrop.forItem("android_auto"));
+        assertEquals(BarOptions.Backdrop.PROJECTION, BarOptions.Backdrop.forItem("carplay"));
+    }
+
+    @Test
     public void vehicleGroupsPreserveFirstEnabledPositionAndSelection() {
         values.put(SystemUiBarsConfig.TOP_ORDER,
                 "clock,indoor,front_air,@center,media,driver_heat,@right,@divider22,ambient,wheel_heat");
