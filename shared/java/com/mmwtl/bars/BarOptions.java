@@ -30,6 +30,8 @@ public final class BarOptions {
             "Обогрев заднего стекла", "Обогрев руля", "Обогрев сиденья водителя", "Обогрев сиденья пассажира",
             "Обогрев заднего левого сиденья", "Обогрев заднего правого сиденья"};
     public static final String[] ACTIONS = {"back", "home", "recents", "all_apps", "car_settings", "climate"};
+    public static final String AA_BT_AUTO = "sysui_bar_aa_bt_auto";
+    public static final String AA_BT_PHONE = "sysui_bar_aa_bt_phone";
     public static final String AA_NO_UI = "sysui_bar_aa_no_ui";
     public static final String WPC_PIN = "sysui_bar_wpc_pin";
     public static final String GPS_COUNT = "sysui_bar_gps_count";

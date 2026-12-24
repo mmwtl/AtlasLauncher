@@ -1373,6 +1373,8 @@ final class StatusBarView extends FrameLayout {
         refreshBluetooth();
         refreshNetwork();
         projectionController.refreshStates();
+        projectionController.checkBluetoothAutoConnect(config.options.getBoolean(BarOptions.AA_BT_AUTO)
+                ? config.options.getString(BarOptions.AA_BT_PHONE, "") : "");
         refreshProjectionIcons();
         syncLocationTracking();
         triggerInternetProbe(false);

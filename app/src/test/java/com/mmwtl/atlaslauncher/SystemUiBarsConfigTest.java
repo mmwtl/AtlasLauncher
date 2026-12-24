@@ -211,6 +211,19 @@ public class SystemUiBarsConfigTest {
     }
 
     @Test
+    public void androidAutoBluetoothRequiresOptInAndKeepsSelectedPhone() {
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(BarOptions.AA_BT_AUTO));
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.STRING_KEYS).contains(BarOptions.AA_BT_PHONE));
+        assertEquals("", SystemUiBarsConfig.getTarget(prefs, BarOptions.AA_BT_PHONE));
+        values.put(BarOptions.AA_BT_PHONE, "02:00:00:00:00:01");
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.AA_BT_AUTO));
+        values.put(BarOptions.AA_BT_AUTO, true);
+        assertTrue(SystemUiBarsConfig.isEnabled(prefs, BarOptions.AA_BT_AUTO));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.AA_NO_UI));
+        assertEquals("02:00:00:00:00:01", SystemUiBarsConfig.getTarget(prefs, BarOptions.AA_BT_PHONE));
+    }
+
+    @Test
     public void androidAutoNoUiIsOptInAndIndependentOfIcon() {
         String key = BarOptions.AA_NO_UI;
         assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(key));

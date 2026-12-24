@@ -7,6 +7,8 @@ import com.mmwtl.bars.BarOrder;
 import android.Manifest;
 import android.app.ActivityOptions;
 import android.app.AlertDialog;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ComponentName;
@@ -2686,6 +2688,38 @@ public final class SettingsActivity extends ScaledActivity {
                 })));
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
+    private void addAndroidAutoPhone(LinearLayout box, Runnable notify) {
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        List<BluetoothDevice> devices = new ArrayList<>();
+        if (adapter != null && adapter.isEnabled()) devices.addAll(adapter.getBondedDevices());
+        String selected = prefs.getString(BarOptions.AA_BT_PHONE, "");
+        String[] names = new String[devices.size()];
+        List<String> addresses = new ArrayList<>();
+        for (int i = 0; i < devices.size(); i++) {
+            BluetoothDevice device = devices.get(i);
+            String address = device.getAddress();
+            String name = device.getName();
+            names[i] = TextUtils.isEmpty(name) ? address : name + " · " + address.substring(12);
+            addresses.add(address);
+        }
+        int current = addresses.indexOf(selected);
+        Switch auto = toggle(box, "Автоподключение по Bluetooth", BarOptions.AA_BT_AUTO, false, notify);
+        auto.setEnabled(current >= 0 || auto.isChecked());
+        Button phone = action(box, current < 0 ? "Выбрать телефон" : "Телефон · " + names[current], null);
+        phone.setEnabled(!devices.isEmpty());
+        phone.setOnClickListener(v -> show(new AlertDialog.Builder(this).setTitle("Телефон для Android Auto")
+                .setSingleChoiceItems(names, addresses.indexOf(prefs.getString(BarOptions.AA_BT_PHONE, "")), (dialog, index) -> {
+                    prefs.edit().putString(BarOptions.AA_BT_PHONE, addresses.get(index)).apply();
+                    phone.setText("Телефон · " + names[index]);
+                    auto.setEnabled(true);
+                    notify.run();
+                    dialog.dismiss();
+                })));
+        box.addView(hint(devices.isEmpty() ? "Включите Bluetooth, выполните сопряжение и снова откройте настройки."
+                : "Выберите телефон и включите автоподключение. При подключении по Bluetooth Android Auto запустится в фоне."));
+    }
+
     private void showBarOptions(String id, String label, boolean top, Runnable notify) {
         ScrollView scroll = new ScrollView(this);
         LinearLayout box = column();
@@ -2745,8 +2779,9 @@ public final class SettingsActivity extends ScaledActivity {
                     }
                     break;
                 case "android_auto":
+                    addAndroidAutoPhone(box, notify);
                     toggle(box, "Подключать без открытия проекции", BarOptions.AA_NO_UI, false, notify);
-                    box.addView(hint("Android Auto подключится в фоне. Чтобы открыть проекцию, нажмите значок Android Auto в верхнем баре или плитку в панели Bluetooth."));
+                    box.addView(hint("При ручном подключении Android Auto останется в фоне. Чтобы открыть проекцию, нажмите значок Android Auto в верхнем баре или плитку в панели Bluetooth."));
                     break;
                 case "hotspot":
                 case "wifi":
@@ -4852,7 +4887,7 @@ public final class SettingsActivity extends ScaledActivity {
                                 true, target, expList, openGear));
                     } else if ("android_auto".equals(id)) {
                         extra.add(new SettingsSearch.Entry(barsTab, "Подключать без открытия проекции", itemPath,
-                                "Android Auto Open Headunit AA в фоне", true, target, expList, openGear));
+                                "Android Auto Open Headunit AA в фоне автоподключение по Bluetooth телефон", true, target, expList, openGear));
                     } else if ("carplay".equals(id)) {
                         extra.add(new SettingsSearch.Entry(barsTab, "Автоподключение CarPlay по USB", itemPath,
                                 "iphone usb проекция подложка carplay android auto прозрачность",

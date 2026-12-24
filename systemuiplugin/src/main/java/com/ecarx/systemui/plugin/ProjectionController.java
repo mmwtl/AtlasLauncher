@@ -1,5 +1,7 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.BarOptions;
+
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.AlertDialog;
@@ -115,6 +117,8 @@ final class ProjectionController {
     private int usbDeviceId = -1;
     private boolean carPlayUsbAuto;
     private boolean androidAutoNoUi;
+    private String connectedAutoPhone = "";
+    private final Runnable autoConnectPhone = this::connectSelectedPhone;
     private final Runnable cancelSwitch = this::expireSwitch;
     private boolean carPlayTimerRunning;
     private final Runnable checkStart = () -> {
@@ -259,6 +263,8 @@ final class ProjectionController {
     void stop() {
         if (!started) return;
         started = false;
+        handler.removeCallbacks(autoConnectPhone);
+        connectedAutoPhone = "";
         unregisterOhuSessionReceiver();
         resetAndroidAutoState();
         if (carPlayBinder != null) {
@@ -598,6 +604,41 @@ final class ProjectionController {
 
     // ---- OpenHeadUnit (Android Auto) actions ----
 
+    void checkBluetoothAutoConnect(String address) {
+        if (!started) return;
+        String connected = "";
+        if (BluetoothAdapter.checkBluetoothAddress(address)) {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter != null && ConnectivityHelper.isDeviceConnected(adapter.getRemoteDevice(address))) {
+                connected = address;
+            }
+        }
+        if (connectedAutoPhone.equals(connected)) return;
+        handler.removeCallbacks(autoConnectPhone);
+        connectedAutoPhone = connected;
+        // Allow the initial OHU state query and Bluetooth profile negotiation to finish.
+        if (!connected.isEmpty() && !projectionBusy()) handler.postDelayed(autoConnectPhone, 1500L);
+    }
+
+    private boolean projectionBusy() {
+        return isAndroidAutoActive() || isAndroidAutoConnecting() || isCarPlayActive() || isCarPlayConnecting();
+    }
+
+    private void connectSelectedPhone() {
+        if (!started || projectionBusy() || connectedAutoPhone.isEmpty()) return;
+        // Never start a session based on the exported config broadcast alone.
+        BarConfig saved = BarConfig.load(context);
+        if (!saved.options.getBoolean(BarOptions.AA_BT_AUTO)
+                || !connectedAutoPhone.equals(saved.options.getString(BarOptions.AA_BT_PHONE))) return;
+        for (ConnectivityHelper.BtDeviceItem item : ConnectivityHelper.listBondedBluetoothDevices()) {
+            if (item.connected && connectedAutoPhone.equals(item.address)) {
+                String pkg = findOpenHeadUnitPackage();
+                if (pkg != null && aaQuerySupported) connectAndroidAuto(pkg, item, true);
+                return;
+            }
+        }
+    }
+
     void setAndroidAutoNoUi(boolean enabled) {
         androidAutoNoUi = enabled;
     }
@@ -609,7 +650,8 @@ final class ProjectionController {
             return true;
         }
         if (isAndroidAutoConnecting()) return true;
-        return connectAndroidAuto(pkg, deviceItem);
+        handler.removeCallbacks(autoConnectPhone);
+        return connectAndroidAuto(pkg, deviceItem, false);
     }
 
     void openAndroidAutoUi() {
@@ -635,7 +677,7 @@ final class ProjectionController {
         }
     }
 
-    // Only on a user-initiated connection. Android 11 requires foreground location first.
+    // On manual or explicitly configured Bluetooth connections. Android 11 requires foreground location first.
     @SuppressLint("SoonBlockedPrivateApi")
     private void grantAndroidAutoLocation(String pkg) {
         PackageManager pm = context.getPackageManager();
@@ -662,7 +704,7 @@ final class ProjectionController {
         }
     }
 
-    private boolean connectAndroidAuto(String pkg, ConnectivityHelper.BtDeviceItem deviceItem) {
+    private boolean connectAndroidAuto(String pkg, ConnectivityHelper.BtDeviceItem deviceItem, boolean automatic) {
         if (pkg == null) {
             SystemActions.toast(context, "OpenHeadUnit не установлен");
             return false;
@@ -673,8 +715,8 @@ final class ProjectionController {
         }
         // AapService owns the connection and raises the projection itself after the handshake;
         // opening Open Headunit's main screen here only added a flash before projection.
-        sendOpenHeadUnitAutomation(pkg, OHU_ACTION_START_WIRELESS, null);
-        boolean connected = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_CONNECT, deviceItem);
+        sendOpenHeadUnitAutomation(pkg, OHU_ACTION_START_WIRELESS, null, automatic);
+        boolean connected = sendOpenHeadUnitAutomation(pkg, OHU_ACTION_CONNECT, deviceItem, automatic);
         if (connected) {
             if (aaQuerySupported) {
                 aaRevision++;
@@ -684,6 +726,7 @@ final class ProjectionController {
             scheduleAndroidAutoSync(1800L);
             return true;
         }
+        if (automatic) return false;
         if (launchPackage(pkg)) return true;
         SystemActions.toast(context, "Не удалось запустить OpenHeadUnit");
         return false;
@@ -1182,6 +1225,11 @@ final class ProjectionController {
     }
 
     private boolean sendOpenHeadUnitAutomation(String pkg, String action, ConnectivityHelper.BtDeviceItem deviceItem) {
+        return sendOpenHeadUnitAutomation(pkg, action, deviceItem, false);
+    }
+
+    private boolean sendOpenHeadUnitAutomation(String pkg, String action, ConnectivityHelper.BtDeviceItem deviceItem,
+                                              boolean automatic) {
         PackageManager pm = context.getPackageManager();
         if (pm == null) return false;
 
@@ -1192,7 +1240,7 @@ final class ProjectionController {
                 Intent broadcast = new Intent(action);
                 broadcast.setComponent(new ComponentName(pkg, receiverClass));
                 broadcast.addFlags(Intent.FLAG_RECEIVER_FOREGROUND | Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
-                if (androidAutoNoUi && (OHU_ACTION_START_WIRELESS.equals(action) || OHU_ACTION_CONNECT.equals(action))) {
+                if ((automatic || androidAutoNoUi) && (OHU_ACTION_START_WIRELESS.equals(action) || OHU_ACTION_CONNECT.equals(action))) {
                     broadcast.putExtra("no_ui", true);
                 }
                 if (deviceItem != null && OHU_ACTION_CONNECT.equals(action)) {
@@ -1210,6 +1258,7 @@ final class ProjectionController {
             }
         }
 
+        if (automatic) return false;
         // 2. Activity automation (AutomationActivity in OHU builds that expose it)
         String activityClass = findMatchingAutomationActivity(pm, pkg, action);
         if (activityClass != null) {
