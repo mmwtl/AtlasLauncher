@@ -32,6 +32,20 @@ public class SystemUiBarsConfigTest {
             });
 
     @Test
+    public void roundingIsSharedAndRelativeToEachBlockHeight() {
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.INT_KEYS).contains(BarOptions.ROUNDING));
+        assertEquals(75, SystemUiBarsConfig.getInt(prefs, BarOptions.ROUNDING));
+        values.put(BarOptions.ROUNDING, -5);
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.ROUNDING));
+        values.put(BarOptions.ROUNDING, 105);
+        assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.ROUNDING));
+        assertEquals(0f, BarOptions.backdropRadius(56, 0), 0f);
+        assertEquals(14f, BarOptions.backdropRadius(56, 50), 0f);
+        assertEquals(21f, BarOptions.backdropRadius(84, 50), 0f);
+        assertEquals(42f, BarOptions.backdropRadius(84, 100), 0f);
+    }
+
+    @Test
     public void backdropsHaveIndependentSettingsAndPreserveVehicleDefaults() {
         for (BarOptions.Backdrop group : BarOptions.Backdrop.values()) {
             assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(group.enabled));

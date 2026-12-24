@@ -2916,6 +2916,8 @@ public final class SettingsActivity extends ScaledActivity {
                 SystemUiBarsConfig.MIN_SCALE_PCT, SystemUiBarsConfig.MAX_SCALE_PCT, notify);
         if (top) {
             addBarSlider(parent, "Размер текста", BarOptions.TEXT, 75, 150, notify);
+            addBarSlider(parent, "Скругление подложек", BarOptions.ROUNDING, 0, 100, notify);
+            parent.addView(hint("Для всех блоков верхнего бара. 0% — прямые углы, 100% — полукруглые края."));
             barChoice(parent, "Индикаторы", BarOptions.COLORS,
                     new String[]{"Монохромные", "Акцент темы", "Цветные"}, notify);
         } else {

@@ -6,12 +6,13 @@ import android.graphics.Paint;
 import android.view.View;
 import android.widget.LinearLayout;
 
+import com.mmwtl.bars.BarOptions;
 import com.mmwtl.bars.BarOptions.Backdrop;
 
 /** Keep edge groups anchored and center the middle group within the available gap. */
 final class BarRow extends LinearLayout {
     final int[] backdropColors = new int[Backdrop.values().length];
-    float backdropRadius;
+    int rounding;
     int singleHeight;
     int doubleHeight;
     int zoneTransparency = 100;
@@ -199,8 +200,8 @@ final class BarRow extends LinearLayout {
                 if (active != null && backdropColors[active.ordinal()] != 0) {
                     zonePaint.setColor(backdropColors[active.ordinal()]);
                     int top = (getHeight() - height) / 2;
-                    canvas.drawRoundRect(left, top, right, top + height,
-                            backdropRadius, backdropRadius, zonePaint);
+                    float radius = BarOptions.backdropRadius(height, rounding);
+                    canvas.drawRoundRect(left, top, right, top + height, radius, radius, zonePaint);
                 }
                 active = next;
                 activeZone = zone(i);

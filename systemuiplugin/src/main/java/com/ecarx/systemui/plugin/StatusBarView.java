@@ -686,9 +686,10 @@ final class StatusBarView extends FrameLayout {
         int doubled = Math.min(barContentHeight, dp(Math.round(84 * heightScale)));
         barRow.singleHeight = single;
         barRow.doubleHeight = doubled;
-        barRow.backdropRadius = dp(Math.round(24 * heightScale));
+        barRow.rounding = config.options.getInt(BarOptions.ROUNDING, BarOptions.DEFAULT_ROUNDING);
+        float radius = BarOptions.backdropRadius(single, barRow.rounding);
         accessories.resize(dp(Math.round(38 * scale)), 21f * textScale, barContentHeight,
-                single, doubled, pillPadV, barRow.backdropRadius, config.options);
+                single, doubled, pillPadV, barRow.rounding, config.options);
         clockView.setTextSize(32f * textScale * config.options.getInt(BarOptions.CLOCK_TEXT, 100) / 100f);
         dateView.setTextSize(21f * textScale * config.options.getInt(BarOptions.DATE_TEXT, 100) / 100f);
         if (stackTime()) {
@@ -709,12 +710,12 @@ final class StatusBarView extends FrameLayout {
         appChipView.setGravity(Gravity.CENTER);
         int chipPadH = dp(Math.max(10, Math.round(14 * scale)));
         appChipView.setPadding(chipPadH, pillPadV, chipPadH, pillPadV);
-        appChipBg.setCornerRadius(dp(Math.round(22 * heightScale)));
+        appChipBg.setCornerRadius(radius);
 
         volumePill.getLayoutParams().height = single;
         volumePill.setPadding(dp(Math.max(12, Math.round(16 * scale))), pillPadV,
                 dp(Math.max(14, Math.round(18 * scale))), pillPadV);
-        volumePillBg.setCornerRadius(barRow.backdropRadius);
+        volumePillBg.setCornerRadius(radius);
         int available = single - 2 * pillPadV;
         resizeSquare(volumeIconView, Math.min(available, dp(Math.round(38 * scale))));
         volumeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * textScale);
@@ -727,7 +728,6 @@ final class StatusBarView extends FrameLayout {
 
         mediaPill.setPadding(dp(Math.max(14, Math.round(18 * scale))), pillPadV,
                 dp(Math.max(10, Math.round(12 * scale))), pillPadV);
-        mediaPillBg.setCornerRadius(dp(Math.round(26 * heightScale)));
         volumeOverlay.applyMetrics(scale, overlayIconPx,
                 mediaPill.getPaddingLeft(), pillPadV, mediaPill.getPaddingRight(), pillPadV);
         int floatPadH = dp(Math.max(18, Math.round(22 * scale)));
@@ -736,7 +736,7 @@ final class StatusBarView extends FrameLayout {
         updateFloatingVolumeWindowLayout();
         callPill.getLayoutParams().height = single;
         callPill.setPadding(dp(12), pillPadV, dp(18), pillPadV);
-        callBackground.setCornerRadius(dp(heightDp));
+        callBackground.setCornerRadius(radius);
         resizeSquare(callIcon, Math.min(available, dp(Math.round(38 * scale))));
         caller.setPadding(dp(8), 0, dp(18), 0);
         caller.setMaxWidth(dp(Math.round(320 * scale)));
@@ -778,6 +778,7 @@ final class StatusBarView extends FrameLayout {
     private void sizeMedia(boolean twoLines) {
         int height = twoLines ? barRow.doubleHeight : barRow.singleHeight;
         mediaPill.getLayoutParams().height = height;
+        mediaPillBg.setCornerRadius(BarOptions.backdropRadius(height, barRow.rounding));
         int available = height - mediaPill.getPaddingTop() - mediaPill.getPaddingBottom();
         float textScale = currentBarScale * config.options.getInt(BarOptions.TEXT, 100) / 100f;
         int iconDp = config.mediaCover ? 60 : 40;
@@ -862,7 +863,7 @@ final class StatusBarView extends FrameLayout {
                 int gap = dp(topGapDp(id)) / 2;
                 if ((group == Backdrop.TIME || group == Backdrop.DATE || group == Backdrop.TEMP)
                         && config.options.getBoolean(group.enabled) && config.options.getInt(group.transparency) < 100) {
-                    gap = Math.max(gap, Math.round(barRow.backdropRadius * .65f));
+                    gap = Math.max(gap, Math.round(barRow.singleHeight * .28f));
                 }
                 setHorizontalMargins(view, gap, gap);
                 barRow.addView(view);

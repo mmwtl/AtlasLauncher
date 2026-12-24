@@ -31,6 +31,8 @@ public final class BarOptions {
             "Обогрев заднего левого сиденья", "Обогрев заднего правого сиденья"};
     public static final String[] ACTIONS = {"back", "home", "recents", "all_apps", "car_settings", "climate"};
     public static final String GPS_COUNT = "sysui_bar_gps_count";
+    public static final String ROUNDING = "sysui_bar_top_rounding_pct";
+    public static final int DEFAULT_ROUNDING = 75;
     public static final String TEXT = "sysui_bar_top_text_pct";
     public static final String COLORS = "sysui_bar_colors";
     public static final String MEDIA_COLOR = "sysui_bar_media_color";
@@ -40,6 +42,10 @@ public final class BarOptions {
     public static final String ZONES = "sysui_bar_bottom_zone_transparency";
     public static final String SPACES = "sysui_bar_bottom_spaces";
     public static final String GLASS = "sysui_bar_windshield_model";
+
+    public static float backdropRadius(int height, int rounding) {
+        return height * (rounding / 200f);
+    }
 
     public enum Backdrop {
         TIME("time"), DATE("date"), TEMP("temperature"), CONNECTIONS("connections"), PROJECTION("projection"),

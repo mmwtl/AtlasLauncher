@@ -185,13 +185,12 @@ final class AccessoryStatus {
     }
 
     void resize(int size, float textSp, int height, int single, int doubled,
-                int pillPadV, float radius, Bundle options) {
+                int pillPadV, int rounding, Bundle options) {
         boolean stacked = options.getBoolean(BarOptions.TEMP_STACK)
                 && options.getBoolean(BarOptions.vehicle("ambient")) && options.getBoolean(BarOptions.vehicle("indoor"));
         boolean showIcons = options.getBoolean(BarOptions.TEMP_ICONS, true);
         temperatures.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         temperatures.setGravity(Gravity.CENTER);
-        fuelBackground.setCornerRadius(radius);
         boolean onlyRemaining = options.getBoolean(BarOptions.FUEL_ONLY);
         fuelTransparency = options.getInt(BarOptions.Backdrop.FUEL.transparency);
         heatTransparency = options.getInt(BarOptions.Backdrop.HEATING.transparency, 85);
@@ -203,6 +202,8 @@ final class AccessoryStatus {
         fuel.setBackground(backdrop ? fuelBackground : null);
         remaining.setBackground(backdrop ? fillBackground : null);
         int fuelHeight = backdrop ? (onlyRemaining ? single : doubled) : height;
+        float radius = BarOptions.backdropRadius(fuelHeight, rounding);
+        fuelBackground.setCornerRadius(radius);
         int rowHeight = onlyRemaining ? fuelHeight : fuelHeight / 2;
         int padV = backdrop ? (onlyRemaining ? pillPadV : pillPadV / 2) : 0;
         int pumpSize = Math.min(onlyRemaining ? size : Math.round(size * .7f), rowHeight - 2 * padV);
@@ -254,7 +255,7 @@ final class AccessoryStatus {
         int heatHeight = ((background ? heatBlock : height) - 2 * heatPad) / (heatStack ? 2 : 1);
         diagramHeight = Math.min(heatHeight, Math.round(size * (background ? 1.6f : 2.4f)));
         updateHeatVisibility();
-        heatBackground.setCornerRadius(radius);
+        heatBackground.setCornerRadius(BarOptions.backdropRadius(heatBlock, rounding));
         int tempHeight = options.getBoolean(BarOptions.Backdrop.TEMP.enabled)
                 && options.getInt(BarOptions.Backdrop.TEMP.transparency) < 100
                 ? (stacked ? doubled : single) - 2 : height;
