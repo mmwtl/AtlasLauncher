@@ -162,6 +162,10 @@ public class SystemUiBarsConfigTest {
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.ZONES));
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.TEXT));
         assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.GPS_COUNT));
+        assertFalse(SystemUiBarsConfig.isEnabled(prefs, BarOptions.WPC_PIN));
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(BarOptions.WPC_PIN));
+        values.put(BarOptions.WPC_PIN, true);
+        assertTrue(SystemUiBarsConfig.isEnabled(prefs, BarOptions.WPC_PIN));
         assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.INT_KEYS).contains(BarOptions.HIDE_DELAY));
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
         values.put(BarOptions.HIDE_DELAY, 7);

@@ -30,6 +30,7 @@ public final class BarOptions {
             "Обогрев заднего стекла", "Обогрев руля", "Обогрев сиденья водителя", "Обогрев сиденья пассажира",
             "Обогрев заднего левого сиденья", "Обогрев заднего правого сиденья"};
     public static final String[] ACTIONS = {"back", "home", "recents", "all_apps", "car_settings", "climate"};
+    public static final String WPC_PIN = "sysui_bar_wpc_pin";
     public static final String GPS_COUNT = "sysui_bar_gps_count";
     public static final String ROUNDING = "sysui_bar_top_rounding_pct";
     public static final int DEFAULT_ROUNDING = 75;

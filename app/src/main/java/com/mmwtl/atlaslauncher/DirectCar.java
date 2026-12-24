@@ -64,6 +64,29 @@ final class DirectCar {
         return (Integer) call(getInt, id, area);
     }
 
+    // IWpc uses the global overloads. Passing an explicit zone 0 fails on G636.
+    private static final int WPC_MODE = 637600000;
+    private static final int WPC_AUTO = 637600001;
+
+    Boolean wirelessCharging() {
+        try {
+            Integer mode = (Integer) call(getInt.getDeclaringClass().getMethod("getFunctionValue", int.class), WPC_MODE);
+            if (mode == null || (mode != 0 && mode != WPC_AUTO)) return null;
+            return mode == WPC_AUTO;
+        } catch (NoSuchMethodException e) {
+            return null;
+        }
+    }
+
+    boolean setWirelessCharging(boolean enabled) {
+        try {
+            Method write = setInt.getDeclaringClass().getMethod("setFunctionValue", int.class, int.class);
+            return Boolean.TRUE.equals(call(write, WPC_MODE, enabled ? WPC_AUTO : 0));
+        } catch (NoSuchMethodException e) {
+            return false;
+        }
+    }
+
     Float getFloat(int id, int area) {
         return (Float) call(getFloat, id, area);
     }

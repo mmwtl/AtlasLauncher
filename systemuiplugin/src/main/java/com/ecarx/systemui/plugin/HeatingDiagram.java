@@ -72,7 +72,7 @@ final class HeatingDiagram extends View {
         return ((mask & AIR_AND_WHEEL) != 0 ? 33 : 0) + ((mask & GLASS_AND_SEATS) != 0 ? 73 : 0);
     }
 
-    void update(int mask, int availableHeight, TextView[] indicators) {
+    void update(int mask, int availableHeight, TextView[] indicators, BarIcons.IconDrawable[] icons) {
         int previousWidth = viewportWidth(active);
         height = availableHeight;
         active = mask;
@@ -82,7 +82,7 @@ final class HeatingDiagram extends View {
             if (on(i)) {
                 if (description.length() > 0) description.append(", ");
                 description.append(indicators[i].getContentDescription());
-                if (i >= 5) levels[i - 5] = indicators[i].getText().toString();
+                if (i >= 5) levels[i - 5] = icons[i].heatLevel();
             }
         }
         setContentDescription(description.toString());

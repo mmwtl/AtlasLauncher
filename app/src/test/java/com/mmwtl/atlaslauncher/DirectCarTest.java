@@ -18,7 +18,21 @@ public class DirectCarTest {
     private static final int GLOBAL = Integer.MIN_VALUE;
 
     private final List<String> calls = new ArrayList<>();
+    private int mode = -1;
     private final ICarFunction functions = new ICarFunction() {
+        @Override
+        public int getFunctionValue(int function) {
+            assertEquals(637600000, function);
+            return mode;
+        }
+
+        @Override
+        public boolean setFunctionValue(int function, int value) {
+            assertEquals(637600000, function);
+            mode = value;
+            return true;
+        }
+
         @Override
         public int getFunctionValue(int function, int zone) {
             return function + zone;
@@ -60,6 +74,19 @@ public class DirectCarTest {
         car.setInt(10, 2, 7);
         car.setFloat(10, GLOBAL, 22.5f);
         assertEquals(List.of("int 10 2 7", "float 10 " + GLOBAL + " 22.5"), calls);
+    }
+
+    @Test
+    public void wirelessChargingUsesGlobalModeAndRejectsUnknownValues() {
+        carIsUp();
+        DirectCar car = DirectCar.connect(null);
+        assertNull(car.wirelessCharging());
+        assertTrue(car.setWirelessCharging(true));
+        assertEquals(637600001, mode);
+        assertEquals(Boolean.TRUE, car.wirelessCharging());
+        assertTrue(car.setWirelessCharging(false));
+        assertEquals(0, mode);
+        assertEquals(Boolean.FALSE, car.wirelessCharging());
     }
 
     @Test

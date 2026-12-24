@@ -165,6 +165,7 @@ final class BarIcons {
         WIFI,
         HOTSPOT,
         WPC,
+        WPC_IDLE, WPC_OFF,
         WPC_FAST,
         WPC_FULL,
         WPC_ERROR,
@@ -283,6 +284,24 @@ final class BarIcons {
                 this.color = color;
                 invalidateSelf();
             }
+        }
+
+        private String heatLevel;
+
+        String heatLevel() {
+            return heatLevel;
+        }
+
+        void setHeatLevel(String value) {
+            heatLevel = value;
+            invalidateSelf();
+        }
+
+        private void drawHeatLevel(Canvas canvas, float u, float x, float baseline, float size) {
+            fillPaint.setTextAlign(Paint.Align.CENTER);
+            fillPaint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            fillPaint.setTextSize(size * u);
+            canvas.drawText(heatLevel, x * u, baseline * u, fillPaint);
         }
 
         void setKind(Kind newKind) {
@@ -730,6 +749,15 @@ final class BarIcons {
                     break;
 
                 case WHEEL:
+                    if (heatLevel != null) {
+                        strokePaint.setStrokeWidth(1.7f * u);
+                        canvas.drawCircle(12*u, 12*u, 10*u, strokePaint);
+                        canvas.drawLine(2*u, 11*u, 7*u, 12*u, strokePaint);
+                        canvas.drawLine(22*u, 11*u, 17*u, 12*u, strokePaint);
+                        canvas.drawLine(12*u, 18*u, 12*u, 22*u, strokePaint);
+                        drawHeatLevel(canvas, u, 12, 16, 12);
+                        break;
+                    }
                     // Steering wheel: outer rim + center hub + 3 spokes
                     strokePaint.setStrokeWidth(Math.max(1.4f, 1.85f * u));
                     canvas.drawCircle(12f * u, 12f * u, 7.8f * u, strokePaint);
@@ -981,6 +1009,8 @@ final class BarIcons {
                     break;
 
                 case WPC:
+                case WPC_IDLE:
+                case WPC_OFF:
                 case WPC_FAST:
                 case WPC_FULL:
                 case WPC_ERROR:
@@ -1039,35 +1069,29 @@ final class BarIcons {
                     break;
                 case REAR_LEFT_HEAT:
                 case REAR_RIGHT_HEAT:
-                    if (kind == Kind.REAR_RIGHT_HEAT) canvas.scale(-1, 1, 12 * u, 12 * u);
-                    strokePaint.setStrokeWidth(1.55f * u);
-                    canvas.drawRoundRect(2*u, 6*u, 22*u, 20*u, 2.5f*u, 2.5f*u, strokePaint);
-                    canvas.drawRoundRect(4*u, 2.5f*u, 10*u, 6*u, u, u, fillPaint);
-                    canvas.drawRoundRect(14*u, 2.5f*u, 20*u, 6*u, u, u, fillPaint);
-                    canvas.drawLine(2*u, 16.5f*u, 22*u, 16.5f*u, strokePaint);
-                    canvas.drawLine(12*u, 6*u, 12*u, 16.5f*u, strokePaint);
-                    for (int x = 5; x <= 9; x += 4) {
-                        path.reset();
-                        path.moveTo(x*u, 14*u);
-                        path.cubicTo((x+2.5f)*u, 12*u, (x-2.5f)*u, 10.5f*u, x*u, 8.5f*u);
-                        canvas.drawPath(path, strokePaint);
-                    }
-                    break;
                 case DRIVER_HEAT:
                 case PASSENGER_HEAT:
-                    if (kind == Kind.PASSENGER_HEAT) canvas.scale(-1, 1, 12 * u, 12 * u);
+                    boolean rightSeat = kind == Kind.PASSENGER_HEAT || kind == Kind.REAR_RIGHT_HEAT;
+                    canvas.save();
+                    if (rightSeat) canvas.scale(-1, 1, 12 * u, 12 * u);
+                    strokePaint.setStrokeWidth(1.6f * u);
+                    if (kind == Kind.REAR_LEFT_HEAT || kind == Kind.REAR_RIGHT_HEAT) {
+                        canvas.drawLine(1.5f*u, 3*u, 4.5f*u, 19*u, strokePaint);
+                    }
                     path.reset();
-                    path.moveTo(4 * u, 4 * u);
-                    path.lineTo(7 * u, 18 * u);
-                    path.lineTo(20 * u, 18 * u);
+                    path.moveTo(5*u, 3*u);
+                    path.lineTo(8*u, 19*u);
+                    path.lineTo(22*u, 19*u);
                     canvas.drawPath(path, strokePaint);
-                    canvas.drawLine(9 * u, 21 * u, 18 * u, 21 * u, strokePaint);
+                    canvas.drawLine(10*u, 22*u, 19*u, 22*u, strokePaint);
                     for (int x = 11; x <= 19; x += 4) {
                         path.reset();
-                        path.moveTo(x*u, 14 * u);
-                        path.cubicTo((x+3) * u, 10 * u, (x-3) * u, 9 * u, x*u, 5 * u);
+                        path.moveTo(x*u, 16.4f*u);
+                        path.cubicTo((x+1.6f)*u, 15.2f*u, (x-1.6f)*u, 14.2f*u, x*u, 13*u);
                         canvas.drawPath(path, strokePaint);
                     }
+                    canvas.restore();
+                    if (heatLevel != null) drawHeatLevel(canvas, u, rightSeat ? 9 : 15, 10.5f, 13);
                     break;
                 case FRONT_AIR:
                 case WINDSHIELD:
@@ -1320,6 +1344,8 @@ final class BarIcons {
                 canvas.drawPath(path, fillPaint);
             }
             canvas.drawRoundRect(27.5f, 26, 34.5f, 38, 1, 1, strokePaint);
+            if (kind == Kind.WPC_OFF) canvas.drawLine(10, 10, 38, 40, strokePaint);
+            if (kind == Kind.WPC_IDLE || kind == Kind.WPC_OFF) return;
             // The original sequences hold the empty and filled battery at either end.
             float progress = fast ? (getLevel() - 17) / 66f : (getLevel() - 15) / 71f;
             progress = Math.max(0, Math.min(1, progress));

@@ -2647,7 +2647,7 @@ public final class SettingsActivity extends ScaledActivity {
                     row.addView(remove, new LinearLayout.LayoutParams(dp(52), dp(50)));
                 } else {
                     boolean settings = isTop
-                            ? Backdrop.forItem(id) != null || "media".equals(id) || "app_chip".equals(id)
+                            ? Backdrop.forItem(id) != null || "wpc".equals(id) || "media".equals(id) || "app_chip".equals(id)
                             : java.util.Arrays.asList(BarOptions.ACTIONS).contains(id)
                                     || id.startsWith("shortcut_") || "volume".equals(id);
                     if (settings) {
@@ -2699,6 +2699,12 @@ public final class SettingsActivity extends ScaledActivity {
                 case "media":
                     addMediaOptions(box, notify);
                     toggle(box, "Скрывать на домашнем экране", SystemUiBarsConfig.TOP_HIDE_MEDIA_ON_HOME, false, notify);
+                    break;
+                case "wpc":
+                    Switch charging = toggle(box, "Беспроводная зарядка", false, on -> {});
+                    charging.post(() -> updateWirelessCharging(charging, null));
+                    toggle(box, "Закрепить иконку", BarOptions.WPC_PIN, false, notify);
+                    box.addView(hint("Показывать значок даже без телефона и при выключенной зарядке."));
                     break;
                 case "gps":
                     toggle(box, "Количество спутников", BarOptions.GPS_COUNT, false, notify);
@@ -2793,6 +2799,32 @@ public final class SettingsActivity extends ScaledActivity {
         }
         dialog.show();
         sized(dialog);
+    }
+
+    private void updateWirelessCharging(Switch view, Boolean requested) {
+        view.setEnabled(false);
+        view.setText(requested == null ? "Проверка беспроводной зарядки…" : "Переключение зарядки…");
+        java.util.concurrent.ForkJoinPool.commonPool().execute(() -> {
+            DirectCar car = DirectCar.connect(getApplicationContext());
+            boolean sent = requested != null && car != null && car.setWirelessCharging(requested);
+            Boolean state = car == null ? null : car.wirelessCharging();
+            for (int i = 0; sent && !requested.equals(state) && i < 5; i++) {
+                SystemClock.sleep(200);
+                state = car.wirelessCharging();
+            }
+            Boolean actual = state;
+            runOnUiThread(() -> {
+                if (!view.isAttachedToWindow()) return;
+                view.setOnCheckedChangeListener(null);
+                view.setChecked(Boolean.TRUE.equals(actual));
+                view.setEnabled(actual != null);
+                view.setText(actual == null ? "Беспроводная зарядка недоступна" : "Беспроводная зарядка");
+                view.setOnCheckedChangeListener((button, on) -> updateWirelessCharging(view, on));
+                if (requested != null && !requested.equals(actual)) {
+                    Toast.makeText(this, "ГУ не подтвердило переключение зарядки", Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
     }
 
     private void addBackdropOptions(LinearLayout box, String id, Runnable notify) {
@@ -4773,7 +4805,7 @@ public final class SettingsActivity extends ScaledActivity {
                         barElementKeywords(id, isTop), true, target, expList, null));
 
                 boolean hasGear = isTop
-                        ? Backdrop.forItem(id) != null || "media".equals(id) || "app_chip".equals(id)
+                        ? Backdrop.forItem(id) != null || "wpc".equals(id) || "media".equals(id) || "app_chip".equals(id)
                         : Arrays.asList(BarOptions.ACTIONS).contains(id)
                                 || id.startsWith("shortcut_") || "volume".equals(id);
                 if (!hasGear) continue;
@@ -4807,6 +4839,9 @@ public final class SettingsActivity extends ScaledActivity {
                         extra.add(new SettingsSearch.Entry(barsTab, "Обогревы · схема автомобиля, цвет и подложка", itemPath,
                                 "расположение в одну строку в две строки схема авто лобовое стекло обдув руль сиденья заднее стекло цвет индикаторов прозрачность подложки",
                                 true, target, expList, openGear));
+                    } else if ("wpc".equals(id)) {
+                        extra.add(new SettingsSearch.Entry(barsTab, "Беспроводная зарядка · управление и закрепление",
+                                itemPath, "включить выключить закрепить иконку телефон", true, target, expList, openGear));
                     } else if ("gps".equals(id)) {
                         extra.add(new SettingsSearch.Entry(barsTab, "Количество спутников GPS", itemPath,
                                 "спутники навигация подложка подключений прозрачность",

@@ -162,7 +162,7 @@ final class SystemUiBarsConfig {
             Backdrop.TIME.enabled, Backdrop.DATE.enabled, Backdrop.TEMP.enabled, Backdrop.CONNECTIONS.enabled, Backdrop.PROJECTION.enabled,
             BarOptions.FUEL_BACKGROUND, BarOptions.FUEL_ICON,
             BarOptions.FUEL_ONLY, BarOptions.TEMP_STACK, BarOptions.TEMP_ICONS, BarOptions.TIME_STACK, BarOptions.vehicle(BarOptions.FUEL),
-            BarOptions.GPS_COUNT, BarOptions.SPACES, BarOptions.HEAT_STACK, BarOptions.HEAT_BACKGROUND, BarOptions.ONLINE_APP_ICON,
+            BarOptions.GPS_COUNT, BarOptions.WPC_PIN, BarOptions.SPACES, BarOptions.HEAT_STACK, BarOptions.HEAT_BACKGROUND, BarOptions.ONLINE_APP_ICON,
             BarOptions.vehicle(BarOptions.TEMPERATURE), BarOptions.vehicle(BarOptions.HEATING),
             BarOptions.vehicle("ambient"), BarOptions.vehicle("indoor"), BarOptions.vehicle("front_air"),
             BarOptions.vehicle("windshield"), BarOptions.vehicle("rear_heat"), BarOptions.vehicle("wheel_heat"),
@@ -276,7 +276,7 @@ final class SystemUiBarsConfig {
         if (BarOptions.vehicle(BarOptions.TEMPERATURE).equals(key)
                 || BarOptions.vehicle(BarOptions.HEATING).equals(key) || BarOptions.HEAT_STACK.equals(key)
                 || BarOptions.HEAT_BACKGROUND.equals(key)) return false;
-        return !(BarOptions.ONLINE_APP_ICON.equals(key) || BarOptions.GPS_COUNT.equals(key) || BarOptions.SPACES.equals(key) || MEDIA_COVER.equals(key) || MEDIA_TWO_LINES.equals(key) || MEDIA_CENTER.equals(key)
+        return !(BarOptions.ONLINE_APP_ICON.equals(key) || BarOptions.WPC_PIN.equals(key) || BarOptions.GPS_COUNT.equals(key) || BarOptions.SPACES.equals(key) || MEDIA_COVER.equals(key) || MEDIA_TWO_LINES.equals(key) || MEDIA_CENTER.equals(key)
                 || MEDIA_MARQUEE.equals(key) || CARPLAY_USB_AUTO.equals(key)
                 || TOP_HIDE_CLOCK_ON_HOME.equals(key)
                 || TOP_HIDE_APP_ON_HOME.equals(key)

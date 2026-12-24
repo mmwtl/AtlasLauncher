@@ -51,6 +51,7 @@ final class AccessoryStatus {
     private final Handler main = new Handler(Looper.getMainLooper());
     private ScheduledExecutorService worker;
     private boolean showWpc;
+    private boolean pinWpc;
     private boolean showUsb;
 
     private final TextView[] indicators = new TextView[BarOptions.VEHICLE.length];
@@ -241,10 +242,6 @@ final class AccessoryStatus {
             } else {
                 for (int i = 2; i < indicators.length; i++) topHeatRow.addView(indicators[i]);
             }
-            icons[8] = BarIcons.of(heatStack ? BarIcons.Kind.DRIVER_HEAT : BarIcons.Kind.REAR_LEFT_HEAT,
-                    indicators[8].getCurrentTextColor());
-            icons[9] = BarIcons.of(heatStack ? BarIcons.Kind.PASSENGER_HEAT : BarIcons.Kind.REAR_RIGHT_HEAT,
-                    indicators[9].getCurrentTextColor());
         }
         heating.setBackground(background ? heatBackground : null);
         int inset = background ? size / 3 : 0;
@@ -274,16 +271,9 @@ final class AccessoryStatus {
                 label.setGravity(stacked ? Gravity.END | Gravity.CENTER_VERTICAL : Gravity.CENTER);
                 side = Math.min(stacked ? Math.round(size * .7f) : size, stacked ? tempHeight / 2 : tempHeight);
                 fitRow(label, stacked ? tempHeight / 2 : tempHeight);
-            } else if (heatStack) {
-                side = Math.min(size, heatHeight);
-                fitRow(label, heatHeight);
-                // Reserve the same digit slot for the glass icons as for the heating levels.
-                int digit = (int) Math.ceil(label.getPaint().measureText("0"));
-                label.setMinWidth(side + 2 * gap + digit);
             } else {
                 side = Math.min(side, heatHeight);
                 fitRow(label, heatHeight);
-                label.setMinWidth(0);
             }
             icons[i].setBounds(0, 0, side, side);
             label.setCompoundDrawables(temperature && !showIcons ? null : icons[i], null, null, null);
@@ -296,7 +286,7 @@ final class AccessoryStatus {
         if (showDiagram) {
             topHeatRow.setVisibility(View.GONE);
             bottomHeatRow.setVisibility(View.GONE);
-            diagram.update(activeHeat, diagramHeight, indicators);
+            diagram.update(activeHeat, diagramHeight, indicators, icons);
             return;
         }
         boolean stacked = heating.getOrientation() == LinearLayout.VERTICAL;
@@ -369,6 +359,7 @@ final class AccessoryStatus {
 
     void update(BarConfig config) {
         boolean charge = config != null && config.topWpc;
+        boolean pinned = charge && config.options.getBoolean(BarOptions.WPC_PIN);
         boolean storage = config != null && config.topUsb;
         int mask = 0;
         if (config != null) {
@@ -380,7 +371,7 @@ final class AccessoryStatus {
         boolean tank = config != null && config.options.getBoolean(BarOptions.vehicle(BarOptions.FUEL));
         float mult = tank ? config.options.getFloat(BarOptions.FUEL_MULTIPLIER, FuelCalculator.DEFAULT_MULTIPLIER) : 0;
         float add = tank ? config.options.getFloat(BarOptions.FUEL_OFFSET, FuelCalculator.DEFAULT_OFFSET) : 0;
-        if (showWpc == charge && showUsb == storage && enabled == mask && glass == model
+        if (showWpc == charge && pinWpc == pinned && showUsb == storage && enabled == mask && glass == model
                 && showFuel == tank && multiplier == mult && offset == add) return;
         showFuel = tank;
         multiplier = mult;
@@ -394,6 +385,7 @@ final class AccessoryStatus {
         final int requested = mask;
         Preview host = wpc.getContext() instanceof Preview p ? p : null;
         String[] preview = host == null ? null : host.vehicleReadings();
+        pinWpc = pinned;
         showWpc = charge;
         showUsb = storage;
         if (worker != null) worker.shutdownNow();
@@ -422,7 +414,7 @@ final class AccessoryStatus {
                 main.post(() -> {
                     if (worker != active) return;
                     usb.setVisibility(mounted ? View.VISIBLE : View.GONE);
-                    showCharge(charging);
+                    showCharge(pinned && charging == null ? BarIcons.Kind.WPC_IDLE : charging);
                     if (level != null && fuelPercent != level.percent) {
                         fuelPercent = level.percent;
                         updateFuelTint();
@@ -446,9 +438,14 @@ final class AccessoryStatus {
                             if (value == null) continue;
                             if (i < 2) hasTemperature = true;
                             else activeHeat |= 1 << i;
-                            if (value.contentEquals(label.getText()) && label.getContentDescription() != null) continue;
+                            if (i >= 5) {
+                                if (value.equals(icons[i].heatLevel())) continue;
+                                icons[i].setHeatLevel(value);
+                            } else {
+                                if (value.contentEquals(label.getText()) && label.getContentDescription() != null) continue;
+                                label.setText(value);
+                            }
                             if (i >= 2) heatChanged = true;
-                            label.setText(value);
                             label.setContentDescription(BarOptions.LABELS[i] + " " + value);
                         }
                         temperatures.setVisibility(hasTemperature ? View.VISIBLE : View.GONE);
@@ -470,7 +467,10 @@ final class AccessoryStatus {
                         read = Class.forName("com.ecarx.xui.adaptapi.car.base.ICarFunction")
                                 .getMethod("getFunctionValue", int.class);
                     }
-                    if (functions == null || (int) read.invoke(functions, WORK_MODE) != AUTO) return null;
+                    if (functions == null) return null;
+                    int mode = (int) read.invoke(functions, WORK_MODE);
+                    if (mode == 0 && pinned) return BarIcons.Kind.WPC_OFF;
+                    if (mode != AUTO) return null;
                     int state = (int) read.invoke(functions, CHARGE_STATES);
                     return chargeIcon(state);
                 } catch (ClassNotFoundException | NoSuchMethodException | LinkageError e) {
@@ -509,6 +509,8 @@ final class AccessoryStatus {
         ((BarIcons.IconDrawable) wpc.getDrawable()).setKind(kind);
         String label;
         switch (kind) {
+            case WPC_OFF: label = "Беспроводная зарядка выключена"; break;
+            case WPC_IDLE: label = "Беспроводная зарядка не активна"; break;
             case WPC_FAST: label = "Быстрая беспроводная зарядка"; break;
             case WPC_FULL: label = "Телефон полностью заряжен"; break;
             case WPC_ERROR: label = "Ошибка беспроводной зарядки"; break;
