@@ -88,9 +88,15 @@ final class CarPlayState {
     }
 
     String subtitle() {
+        if (active()) {
+            String phone = name.isEmpty() ? "Подключено" : name;
+            if (transport == USB) return phone + "\nUSB";
+            if (transport == WIRELESS) return phone + "\nБеспроводное";
+            return phone;
+        }
         String mode = transport == USB ? "USB" : transport == WIRELESS ? "Без проводов" : "";
-        String label = connecting() ? "Подключение…" : active() ? (name.isEmpty() ? "Подключено" : name)
+        String label = connecting() ? "Подключение…"
                 : session == DISCONNECTING ? "Отключение…" : "Подключить";
-        return mode.isEmpty() || !(active() || connecting()) ? label : mode + " • " + label;
+        return mode.isEmpty() || !connecting() ? label : mode + " • " + label;
     }
 }

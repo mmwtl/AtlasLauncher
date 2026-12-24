@@ -14,7 +14,7 @@ public class CarPlayStateTest {
         state.update(2, 2);
         assertFalse(state.connecting());
         assertTrue(state.active());
-        assertEquals("Без проводов • Подключено", state.subtitle());
+        assertEquals("Подключено\nБеспроводное", state.subtitle());
         state.update(3, 0);
         assertFalse(state.active());
         assertEquals("Отключение…", state.subtitle());
@@ -33,7 +33,7 @@ public class CarPlayStateTest {
         state.update(2, 0);
         state.device("usb", 1, 1);
         state.name = "Phone";
-        assertEquals("USB • Phone", state.subtitle());
+        assertEquals("Phone\nUSB", state.subtitle());
     }
 
     @Test public void requestStaysPendingThroughDcmAndSessionUntilTimeoutOrSuccess() {

@@ -919,9 +919,14 @@ final class StatusPopupController {
             } else {
                 LinearLayout list = new LinearLayout(safeContext);
                 list.setOrientation(LinearLayout.VERTICAL);
-                for (int i = 0; i < devices.size(); i++) {
-                    View row = makeBtDeviceRow(devices.get(i));
-                    if (i > 0) addWithTopMargin(list, row, dp(10));
+                ConnectivityHelper.BtDeviceItem aaPhone = activeAndroidPhone(devices);
+                if (projectionController != null) {
+                    devices.sort(java.util.Comparator.comparingInt(item ->
+                            projectionController.isCarPlayActiveForDevice(item) ? 0 : item == aaPhone ? 1 : 2));
+                }
+                for (ConnectivityHelper.BtDeviceItem device : devices) {
+                    View row = makeBtDeviceRow(device, device == aaPhone);
+                    if (list.getChildCount() > 0) addWithTopMargin(list, row, dp(10));
                     else list.addView(row);
                 }
                 addWithTopMargin(parent, list, dp(10));
@@ -934,12 +939,24 @@ final class StatusPopupController {
         }), dp(18));
     }
 
-    private View makeBtDeviceRow(ConnectivityHelper.BtDeviceItem item) {
+    private ConnectivityHelper.BtDeviceItem activeAndroidPhone(List<ConnectivityHelper.BtDeviceItem> devices) {
+        if (projectionController == null || !projectionController.isAndroidAutoActive()) return null;
+        // OHU reports the session without a MAC. Do not mark multiple phones as active.
+        ConnectivityHelper.BtDeviceItem phone = null;
+        for (ConnectivityHelper.BtDeviceItem item : devices) {
+            if (!item.connected || projectionController.getBluetoothCapability(item.device)
+                    != ProjectionController.BT_CAP_ANDROID) continue;
+            if (phone != null) return null;
+            phone = item;
+        }
+        return phone;
+    }
+
+    private View makeBtDeviceRow(ConnectivityHelper.BtDeviceItem item, boolean aaActiveHere) {
         int cap = projectionController != null
                 ? projectionController.getBluetoothCapability(item.device)
                 : ProjectionController.BT_CAP_UNKNOWN;
         boolean cpActiveHere = projectionController != null && projectionController.isCarPlayActiveForDevice(item);
-        boolean aaActive = projectionController != null && projectionController.isAndroidAutoActive();
         boolean showCp = projectionController != null && (cap != ProjectionController.BT_CAP_ANDROID)
                 && (projectionController.isCarPlayServiceAvailable() || cap == ProjectionController.BT_CAP_IPHONE || cap == ProjectionController.BT_CAP_UNKNOWN);
         boolean showAa = projectionController != null && (cap != ProjectionController.BT_CAP_IPHONE)
@@ -971,10 +988,12 @@ final class StatusPopupController {
         texts.addView(name);
 
         TextView sub = new TextView(safeContext);
-        if (item.connected) {
+        if (cpActiveHere) {
+            sub.setText(makeConnectedSubtitle("● CarPlay", "открыть", connectedColor()));
+        } else if (aaActiveHere) {
+            sub.setText(makeConnectedSubtitle("● Android Auto", "открыть", connectedColor()));
+        } else if (item.connected) {
             sub.setText(makeConnectedSubtitle("● Подключено", "нажать для отключения", connectedColor()));
-        } else if (cpActiveHere) {
-            sub.setText(makeConnectedSubtitle("● CarPlay", "нажать для Bluetooth", connectedColor()));
         } else {
             sub.setText("Сопряжено • нажать для подключения");
         }
@@ -1009,7 +1028,7 @@ final class StatusPopupController {
                 row.addView(cpBtn, cpLp);
             }
             if (showAa) {
-                View aaBtn = makeBadgeIconButton(BarIcons.Kind.ANDROID_AUTO, aaActive && item.connected,
+                View aaBtn = makeBadgeIconButton(BarIcons.Kind.ANDROID_AUTO, aaActiveHere,
                         v -> {
                             if (projectionController.handleAndroidAutoTap(item)) dismiss();
                             else scheduleRefresh();
@@ -1035,6 +1054,20 @@ final class StatusPopupController {
             row.addView(pill, pillLp);
         }
 
+        if (cpActiveHere || aaActiveHere) {
+            row.setOnClickListener(v -> {
+                if (cpActiveHere) projectionController.openCarPlayUi();
+                else projectionController.openAndroidAutoUi();
+                dismiss();
+            });
+            row.setOnLongClickListener(v -> {
+                if (cpActiveHere) projectionController.disconnectCarPlay();
+                else projectionController.disconnectAndroidAuto();
+                scheduleRefresh();
+                return true;
+            });
+            return row;
+        }
         row.setOnClickListener(v -> {
             boolean wantConnect = !item.connected;
             ConnectivityHelper.toggleBluetoothDevice(safeContext, item.device, wantConnect);
@@ -1054,8 +1087,7 @@ final class StatusPopupController {
         View cpTile = makeProjectionTile(BarIcons.Kind.CARPLAY, "CarPlay", cpSub, cpActive, projectionController.isCarPlayConnecting(),
                 () -> {
                     boolean wasActive = projectionController.isCarPlayActive();
-                    projectionController.handleCarPlayTap(wasActive || !projectionController.usbLabel().isEmpty()
-                            ? null : findPreferredBtDevice());
+                    projectionController.handleCarPlayTile();
                     if (wasActive) dismiss();
                     else scheduleRefresh();
                 },
@@ -1065,7 +1097,7 @@ final class StatusPopupController {
                         scheduleRefresh();
                     }
                 });
-        row.addView(cpTile, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(cpTile, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         boolean aaActive = projectionController.isAndroidAutoActive();
         boolean aaConnecting = projectionController.isAndroidAutoConnecting();
@@ -1073,7 +1105,7 @@ final class StatusPopupController {
         View aaTile = makeProjectionTile(BarIcons.Kind.ANDROID_AUTO, "Android Auto", aaSub,
                 aaActive, aaConnecting,
                 () -> {
-                    if (projectionController.handleAndroidAutoTap(findPreferredBtDevice())) dismiss();
+                    if (projectionController.handleAndroidAutoTap(findPreferredAndroidDevice())) dismiss();
                     else scheduleRefresh();
                 },
                 () -> {
@@ -1083,7 +1115,7 @@ final class StatusPopupController {
                         scheduleRefresh();
                     }
                 });
-        LinearLayout.LayoutParams aaLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams aaLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         aaLp.leftMargin = dp(12);
         row.addView(aaTile, aaLp);
         return row;
@@ -1099,7 +1131,7 @@ final class StatusPopupController {
         tile.setBackground(makeTileBackground(active));
 
         BarIcons.IconDrawable badge = BarIcons.of(kind, Color.WHITE);
-        badge.setSignalState(active, active ? 1 : 0, active, connectedColor());
+        badge.setSignalState(active, active ? 1 : 0, false, 0);
         badge.setConnecting(connecting);
         ImageView img = new ImageView(safeContext);
         img.setImageDrawable(badge);
@@ -1120,7 +1152,7 @@ final class StatusPopupController {
         subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         subView.setTypeface(Typeface.create("sans-serif-medium", active ? Typeface.BOLD : Typeface.NORMAL));
         subView.setTextColor(active ? connectedColor() : mutedTextColor());
-        subView.setSingleLine(true);
+        subView.setMaxLines(active && kind == BarIcons.Kind.CARPLAY ? 4 : 2);
         subView.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(subView);
 
@@ -1139,7 +1171,7 @@ final class StatusPopupController {
     private View makeBadgeIconButton(BarIcons.Kind kind, boolean active,
                                      View.OnClickListener onClick, View.OnLongClickListener onLongClick) {
         BarIcons.IconDrawable drawable = BarIcons.of(kind, Color.WHITE);
-        drawable.setSignalState(active, active ? 1 : 0, active, connectedColor());
+        drawable.setSignalState(active, active ? 1 : 0, false, 0);
         ImageView img = new ImageView(safeContext);
         img.setImageDrawable(drawable);
         img.setPadding(dp(2), dp(2), dp(2), dp(2));
@@ -1148,12 +1180,12 @@ final class StatusPopupController {
         return img;
     }
 
-    private ConnectivityHelper.BtDeviceItem findPreferredBtDevice() {
+    private ConnectivityHelper.BtDeviceItem findPreferredAndroidDevice() {
         List<ConnectivityHelper.BtDeviceItem> devices = ConnectivityHelper.listBondedBluetoothDevices();
         for (ConnectivityHelper.BtDeviceItem item : devices) {
-            if (item.connected) return item;
+            if (projectionController.getBluetoothCapability(item.device) == ProjectionController.BT_CAP_ANDROID) return item;
         }
-        return devices.isEmpty() ? null : devices.get(0);
+        return null;
     }
 
     // ---- GPS Tab ----

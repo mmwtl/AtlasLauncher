@@ -37,6 +37,7 @@ import android.util.Log;
 import org.json.JSONObject;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -441,6 +442,33 @@ final class ProjectionController {
         return !cp.name.isEmpty() && item.name != null && cp.name.equalsIgnoreCase(item.name.trim());
     }
 
+    void handleCarPlayTile() {
+        if (cp.connecting()) return;
+        if (cp.active() || !usbId.isEmpty()) {
+            handleCarPlayTap(null);
+            return;
+        }
+        List<ConnectivityHelper.BtDeviceItem> phones = new ArrayList<>();
+        for (ConnectivityHelper.BtDeviceItem item : ConnectivityHelper.listBondedBluetoothDevices()) {
+            if (getBluetoothCapability(item.device) == BT_CAP_IPHONE) phones.add(item);
+        }
+        if (phones.isEmpty()) {
+            SystemActions.toast(context, "Нет сопряжённых iPhone с поддержкой CarPlay");
+        } else if (phones.size() == 1) {
+            handleCarPlayTap(phones.get(0));
+        } else {
+            String[] labels = new String[phones.size()];
+            for (int i = 0; i < phones.size(); i++) {
+                ConnectivityHelper.BtDeviceItem item = phones.get(i);
+                labels[i] = item.name + " · " + item.address.substring(12);
+            }
+            showCarPlayDialog(new AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Выберите iPhone для CarPlay")
+                    .setItems(labels, (dialog, index) -> handleCarPlayTap(phones.get(index)))
+                    .setNegativeButton("Отмена", null));
+        }
+    }
+
     void handleCarPlayTap(ConnectivityHelper.BtDeviceItem item) {
         if (cp.connecting()) return;
         if (cp.active() && (item == null || isCarPlayActiveForDevice(item))) {
@@ -528,13 +556,17 @@ final class ProjectionController {
     }
 
     private void confirm(String message, String yes, String no, Runnable action) {
+        showCarPlayDialog(new AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Apple CarPlay").setMessage(message)
+                .setPositiveButton(yes, (dialog, which) -> action.run())
+                .setNegativeButton(no, null));
+    }
+
+    private void showCarPlayDialog(AlertDialog.Builder builder) {
         if (choice != null) choice.dismiss();
         for (int type : new int[]{NavBarController.TYPE_OEM_DOCK, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}) {
             try {
-                choice = new AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                        .setTitle("Apple CarPlay").setMessage(message)
-                        .setPositiveButton(yes, (dialog, which) -> action.run())
-                        .setNegativeButton(no, null).create();
+                choice = builder.create();
                 choice.getWindow().setType(type);
                 choice.show();
                 return;
