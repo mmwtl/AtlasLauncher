@@ -160,6 +160,18 @@ final class SettingsBackup {
         return restorable;
     }
 
+    static void put(SharedPreferences.Editor edit, String key, Object value) {
+        if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
+        else if (value instanceof Integer) edit.putInt(key, (Integer) value);
+        else if (value instanceof Long) edit.putLong(key, (Long) value);
+        else if (value instanceof Float) edit.putFloat(key, (Float) value);
+        else if (value instanceof String) edit.putString(key, (String) value);
+        else {
+            @SuppressWarnings("unchecked") Set<String> set = (Set<String>) value;
+            edit.putStringSet(key, set);
+        }
+    }
+
     /** Replaces the settings and the desktop; settings missing from the file go back to their defaults. */
     void apply(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
@@ -179,15 +191,7 @@ final class SettingsBackup {
             Object old = current.get(key);
             // A value of another type than the launcher keeps there would break reading it.
             if (value == null || old != null && old.getClass() != value.getClass()) continue;
-            if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
-            else if (value instanceof Integer) edit.putInt(key, (Integer) value);
-            else if (value instanceof Long) edit.putLong(key, (Long) value);
-            else if (value instanceof Float) edit.putFloat(key, (Float) value);
-            else if (value instanceof String) edit.putString(key, (String) value);
-            else {
-                @SuppressWarnings("unchecked") Set<String> set = (Set<String>) value;
-                edit.putStringSet(key, set);
-            }
+            put(edit, key, value);
         }
         JSONArray placements = new JSONArray();
         for (JSONObject placement : restorableWidgets(context)) {

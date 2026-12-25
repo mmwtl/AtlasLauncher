@@ -706,17 +706,20 @@ public final class HomeActivity extends Activity {
             pendingStackTargetId = state.getInt("pendingStackTargetId", AppWidgetManager.INVALID_APPWIDGET_ID);
             currentPage = state.getInt("page");
         }
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        boolean hadLayout = prefs.contains(WIDGETS);
         loadSavedState();
         multiplePagesEnabled(this);
-        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         widgetsHidden = prefs.getBoolean(WIDGETS_HIDDEN, false)
                 && (prefs.getBoolean(HIDE_BY_DOUBLE_TAP, false) || prefs.getBoolean(HIDE_BY_PANEL_HOME, false));
         int sourceListId = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getInt(SOURCE_LIST_WIDGET, AppWidgetManager.INVALID_APPWIDGET_ID);
         // Power loss during binding or configuration leaves bound IDs that no placement owns.
-        for (int id : widgetHost.getAppWidgetIds())
-            if (id != pendingWidgetId && id != sourceListId && widgets.stream().noneMatch(placement -> placement.id == id))
-                widgetHost.deleteAppWidgetId(id);
+        if (hadLayout && !layoutUnreadable && !HomeSnapshots.recovered) {
+            for (int id : widgetHost.getAppWidgetIds())
+                if (id != pendingWidgetId && id != sourceListId && widgets.stream().noneMatch(placement -> placement.id == id))
+                    widgetHost.deleteAppWidgetId(id);
+        }
         loadApps();
         IntentFilter packages = new IntentFilter();
         packages.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -3308,7 +3311,7 @@ public final class HomeActivity extends Activity {
         currentPage = Math.min(currentPage, pageCount - 1);
         for (int i = 0; i < pageCount; i++) addPage();
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        if (!prefs.getBoolean(DOCK_WIDGET_MIGRATED, false)) {
+        if (!layoutUnreadable && !prefs.getBoolean(DOCK_WIDGET_MIGRATED, false)) {
             if (prefs.getBoolean(DOCK_VISIBLE, true)) {
                 WidgetPlacement dock = newDockPlacement(grid);
                 if (dock != null) {
@@ -3724,7 +3727,7 @@ public final class HomeActivity extends Activity {
                     break;
                 }
             }
-        } catch (JSONException e) {
+        } catch (JSONException | ClassCastException e) {
             Log.w("AtlasLauncher", "Cannot read saved desktop pages", e);
         }
         prefs.edit().putBoolean(MULTIPLE_PAGES, enabled).apply();
@@ -5193,6 +5196,8 @@ public final class HomeActivity extends Activity {
         };
     }
 
+    private boolean layoutUnreadable;
+
     private void loadSavedState() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         loadFavorites(prefs);
@@ -5233,9 +5238,12 @@ public final class HomeActivity extends Activity {
                 }
                 saveWidgets();
             }
-        } catch (JSONException e) {
-            favorites.clear();
+        } catch (JSONException | ClassCastException e) {
+            Log.e("AtlasLauncher", "Cannot read widget layout", e);
             widgets.clear();
+            layoutUnreadable = true;
+            Toast.makeText(this, "Не удалось прочитать рабочий стол. Сохранение виджетов отключено "
+                    + "до восстановления настроек.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -5250,6 +5258,7 @@ public final class HomeActivity extends Activity {
     }
 
     private void saveWidgets() {
+        if (layoutUnreadable) return;
         JSONArray saved = new JSONArray();
         for (WidgetPlacement widget : widgets) {
             JSONObject item = new JSONObject();

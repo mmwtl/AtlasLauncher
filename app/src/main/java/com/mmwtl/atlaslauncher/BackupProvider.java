@@ -48,6 +48,8 @@ public final class BackupProvider extends ContentProvider {
 
     @Override
     public boolean onCreate() {
+        // Main process only, before activities and services can write defaults.
+        HomeSnapshots.start(getContext());
         return true;
     }
 
