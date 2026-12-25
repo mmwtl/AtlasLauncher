@@ -2631,10 +2631,7 @@ public final class SettingsActivity extends ScaledActivity {
                 row.setMinimumHeight(dp(58));
                 row.setPadding(0, dp(3), dp(6), dp(3));
                 col.addView(row, margin(8, -2));
-                TextView grip = Ui.text(this, "⠿", 21, Ui.TEXT_SECONDARY);
-                grip.setGravity(Gravity.CENTER);
-                grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                row.addView(grip, new LinearLayout.LayoutParams(dp(38), -2));
+                addBarGrip(row);
                 TextView name = Ui.text(this, label, 15, Ui.TEXT);
                 name.setPadding(0, dp(6), dp(5), dp(6));
                 row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -2679,6 +2676,13 @@ public final class SettingsActivity extends ScaledActivity {
         }
     }
 
+    private void addBarGrip(LinearLayout row) {
+        TextView grip = Ui.text(this, "⠿", 21, Ui.TEXT_SECONDARY);
+        grip.setGravity(Gravity.CENTER);
+        grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(grip, new LinearLayout.LayoutParams(dp(38), -2));
+    }
+
     private void fillHeatRows(LinearLayout rows, Runnable notify) {
         rows.removeAllViews();
         int layout = SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_LAYOUT);
@@ -2688,21 +2692,41 @@ public final class SettingsActivity extends ScaledActivity {
         for (int i = 0; i < order.length(); i++) {
             int index = order.charAt(i) - '0';
             String label = BarOptions.LABELS[index];
-            Switch row = toggle(rows, label, BarOptions.vehicle(BarOptions.VEHICLE[index]), true, notify);
-            if (layout == 2) continue;
-            row.setOnLongClickListener(v -> v.startDragAndDrop(ClipData.newPlainText(label, label),
-                    new View.DragShadowBuilder(v), v, 0));
+            String vehicle = BarOptions.vehicle(BarOptions.VEHICLE[index]);
+            if (layout == 2) {
+                toggle(rows, label, vehicle, true, notify);
+                continue;
+            }
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, 0, dp(8), dp(6));
+            row.setBackground(Ui.rounded(Ui.SURFACE_RAISED, dp(8)));
+            rows.addView(row, margin(4, -2));
+            addBarGrip(row);
+            Switch control = toggle(row, label, vehicle, true, notify);
+            attachBarDrag(row, label, vehicle);
+            control.setOnLongClickListener(v -> {
+                boolean started = row.startDragAndDrop(ClipData.newPlainText(label, vehicle),
+                        new View.DragShadowBuilder(row), row, View.DRAG_FLAG_OPAQUE);
+                if (started) row.setAlpha(.25f);
+                return started;
+            });
+            GradientDrawable marker = Ui.rounded(Ui.ACCENT, dp(2));
             row.setOnDragListener((v, event) -> {
-                if (!(event.getLocalState() instanceof Switch)) return false;
-                Switch source = (Switch) event.getLocalState();
+                if (!(event.getLocalState() instanceof View)) return false;
+                View source = (View) event.getLocalState();
                 if (source.getParent() != rows) return false;
                 switch (event.getAction()) {
                     case DragEvent.ACTION_DRAG_ENTERED:
-                        v.setAlpha(.5f);
+                        if (source == v) break;
+                        int y = rows.indexOfChild(source) < rows.indexOfChild(v) ? v.getHeight() - dp(3) : 0;
+                        marker.setBounds(0, y, v.getWidth(), y + dp(3));
+                        v.getOverlay().add(marker);
                         break;
                     case DragEvent.ACTION_DRAG_EXITED:
                     case DragEvent.ACTION_DRAG_ENDED:
-                        v.setAlpha(1f);
+                        v.getOverlay().remove(marker);
+                        if (v == source && event.getAction() == DragEvent.ACTION_DRAG_ENDED) v.setAlpha(1f);
                         break;
                     case DragEvent.ACTION_DROP:
                         int from = rows.indexOfChild(source);
@@ -2718,7 +2742,7 @@ public final class SettingsActivity extends ScaledActivity {
                 return true;
             });
         }
-        if (layout != 2) rows.addView(hint("Удерживайте строку и перетащите её на нужное место."
+        if (layout != 2) rows.addView(hint("Перетащите строку за точки слева."
                 + (stacked ? " Первые четыре значка — верхний ряд, остальные — нижний." : "")));
     }
 
