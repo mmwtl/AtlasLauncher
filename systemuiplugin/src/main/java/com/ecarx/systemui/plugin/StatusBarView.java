@@ -1043,7 +1043,7 @@ final class StatusBarView extends FrameLayout {
         registerReceivers();
         carVolume.start();
         mediaTracker.start();
-        calls = new OneOsCalls(safeContext, this::showCall);
+        calls = new OneOsCalls(safeContext, this::showCall, MainActivity::currentDockStatus);
         calls.start();
         projectionController.start();
         syncLocationTracking();

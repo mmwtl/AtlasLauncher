@@ -55,6 +55,8 @@ import java.util.Map;
  * Manages the custom bottom navigation bar window and compact diagnostics overlay.
  */
 final class NavBarController {
+    /** Hidden platform constant {@code WindowManager.LayoutParams.TYPE_SECURE_SYSTEM_OVERLAY}. */
+    static final int TYPE_SECURE_SYSTEM_OVERLAY = 2015;
     /** Hidden platform constant {@code WindowManager.LayoutParams.TYPE_NAVIGATION_BAR}. */
     static final int TYPE_NAVIGATION_BAR = 2019;
     static final int TYPE_OEM_DOCK = 2059;
@@ -75,7 +77,7 @@ final class NavBarController {
     private final DockVolumePopup volumePopup;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
-    private View navWindowRoot;
+    private volatile View navWindowRoot;
     private static final String RAISED_DOCK_HEIGHT = "atlas_raised_dock_height_px";
     private View imeObserver;
     private int raisedDockHeight;
@@ -311,6 +313,11 @@ final class NavBarController {
         detachNavBar();
     }
 
+    boolean isDockVisible() {
+        View root = navWindowRoot;
+        return root != null && root.getVisibility() == View.VISIBLE;
+    }
+
     private void publishDockHeight(int height) {
         if (preview || safeContext == null) return;
         try {
@@ -320,18 +327,37 @@ final class NavBarController {
         }
     }
 
+    static int[] imeObserverWindowTypes(boolean preview) {
+        return preview
+                ? new int[]{WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}
+                : new int[]{TYPE_SECURE_SYSTEM_OVERLAY, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY};
+    }
+
+    static WindowManager.LayoutParams createImeObserverParams(int windowType, String packageName) {
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                1, WindowManager.LayoutParams.MATCH_PARENT,
+                windowType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT);
+        // Pin to the left edge (instead of default Gravity.CENTER) and prefer a trusted system overlay
+        // type so Settings dialogs (accessibility consent, permissions) are never marked as obscured.
+        params.gravity = Gravity.START | Gravity.TOP;
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+        params.alpha = 0f;
+        params.setTitle("AtlasImeObserver");
+        if (windowType == TYPE_SECURE_SYSTEM_OVERLAY) {
+            params.token = new Binder();
+            params.packageName = "com.android.systemui";
+        } else if (packageName != null) {
+            params.packageName = packageName;
+        }
+        return params;
+    }
+
     private void observeKeyboard(View dock) {
         // OneOS lays out geely_dock against the full display even when the IME is open.
         // A non-interactive, one-pixel-wide overlay receives the resized frame instead.
         View observer = new View(safeContext);
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                1, WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                PixelFormat.TRANSLUCENT);
-        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
-        params.alpha = 0f;
-        params.setTitle("AtlasImeObserver");
         Rect frame = new Rect();
         InputMethodManager ime = safeContext.getSystemService(InputMethodManager.class);
         observer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -375,11 +401,18 @@ final class NavBarController {
                 publishDockHeight(dock.getVisibility() == View.VISIBLE ? reserve : 0);
             }
         });
-        try {
-            windowManager.addView(observer, params);
-            imeObserver = observer;
-        } catch (RuntimeException e) {
-            Log.w(SystemActions.TAG, "Cannot observe keyboard", e);
+        for (int windowType : imeObserverWindowTypes(preview)) {
+            try {
+                windowManager.addView(observer, createImeObserverParams(windowType, safeContext.getPackageName()));
+                imeObserver = observer;
+                return;
+            } catch (RuntimeException e) {
+                try {
+                    windowManager.removeViewImmediate(observer);
+                } catch (RuntimeException ignored) {
+                }
+                Log.w(SystemActions.TAG, "Cannot observe keyboard with type=" + windowType, e);
+            }
         }
     }
 

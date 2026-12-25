@@ -17,13 +17,19 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 
-/** Read-only OneOS phone service, using the G636 IServiceManager and IBluetoothService wire format. */
+/**
+ * Connects to OneOS {@code OneOSApiService} to read active calls and register {@code IDockBarService}
+ * (service id 21) so OEM/third-party apps see a live dock binder with custom bars enabled.
+ */
 final class OneOsCalls implements ServiceConnection {
     private static final String API = "com.geely.service.oneosapi";
     private static final String MANAGER = "com.geely.lib.oneosapi.IServiceManager";
     private static final String PHONE = "com.geely.lib.oneosapi.phone.inter.IBluetoothService";
     private static final String LISTENER = "com.geely.lib.oneosapi.phone.inter.IBluetoothServicesListener";
+    private static final String DOCK = "com.geely.lib.oneosapi.systemui.IDockBarService";
+    private static final int SERVICE_DOCK_BAR = 21;
     private static final String PRIVACY = "controlPrivacyMode";
 
     static final class Call {
@@ -38,6 +44,7 @@ final class OneOsCalls implements ServiceConnection {
 
     private final Context context;
     private final Consumer<Call> display;
+    private final IntSupplier dockStatus;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread thread = new HandlerThread("AtlasCalls");
     private Handler worker;
@@ -69,9 +76,26 @@ final class OneOsCalls implements ServiceConnection {
         }
     };
 
-    OneOsCalls(Context context, Consumer<Call> display) {
+    private final Binder dockService = new Binder() {
+        { attachInterface(null, DOCK); }
+
+        @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+                throws RemoteException {
+            if (code < 1 || code > 11) return super.onTransact(code, data, reply, flags);
+            data.enforceInterface(DOCK);
+            if (reply != null) {
+                reply.writeNoException();
+                if (code == 7) reply.writeInt(dockStatus.getAsInt());
+                else if (code == 11) reply.writeInt(0);
+            }
+            return true;
+        }
+    };
+
+    OneOsCalls(Context context, Consumer<Call> display, IntSupplier dockStatus) {
         this.context = context;
         this.display = display;
+        this.dockStatus = dockStatus;
     }
 
     void start() {
@@ -102,8 +126,26 @@ final class OneOsCalls implements ServiceConnection {
         if (bound) worker.post(() -> {
             disconnect();
             manager = service;
+            registerDockService();
             connectPhone();
         });
+    }
+
+    private void registerDockService() {
+        if (manager == null) return;
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(MANAGER);
+            data.writeInt(SERVICE_DOCK_BAR);
+            data.writeStrongBinder(dockService);
+            if (manager.transact(1, data, reply, 0)) reply.readException();
+        } catch (RemoteException | RuntimeException e) {
+            Log.w(SystemActions.TAG, "OneOS dock binder registration failed", e);
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
     }
 
     @Override public void onServiceDisconnected(ComponentName name) {

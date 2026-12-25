@@ -43,6 +43,11 @@ public class MainActivity extends Activity {
         return statusBarView;
     }
 
+    static int currentDockStatus() {
+        NavBarController nav = navBarController;
+        return nav != null && nav.isDockVisible() ? 1 : 3;
+    }
+
     /**
      * Standalone emulator preview entry point (declared only in debug manifest). Attaches the real
      * {@link StatusBarView} and {@link NavBarController} via {@code TYPE_APPLICATION_OVERLAY} so

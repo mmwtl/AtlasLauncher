@@ -422,6 +422,7 @@ public final class HomeActivity extends Activity {
     private static final int POWER_SET_CLUSTER = 5;
     private IBinder powerService;
     private boolean powerBound;
+    private OneOsLauncherService oneOsLauncher;
     private final Binder powerCallback = new Binder() {
         { attachInterface(null, POWER_CALLBACK); }
 
@@ -713,6 +714,9 @@ public final class HomeActivity extends Activity {
         multiplePagesEnabled(this);
         widgetsHidden = prefs.getBoolean(WIDGETS_HIDDEN, false)
                 && (prefs.getBoolean(HIDE_BY_DOUBLE_TAP, false) || prefs.getBoolean(HIDE_BY_PANEL_HOME, false));
+        oneOsLauncher = new OneOsLauncherService(this);
+        oneOsLauncher.setState(false, !widgetsHidden, currentPage);
+        oneOsLauncher.start();
         int sourceListId = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getInt(SOURCE_LIST_WIDGET, AppWidgetManager.INVALID_APPWIDGET_ID);
         // Power loss during binding or configuration leaves bound IDs that no placement owns.
@@ -801,6 +805,7 @@ public final class HomeActivity extends Activity {
         syncTelemetryDemand();
         syncSystemUiBarsStatus();
         SystemUiBarsConfig.notifyHomeVisible(this, true);
+        if (oneOsLauncher != null) oneOsLauncher.setState(true, !widgetsHidden, currentPage);
         applyClimatePanel();
         updateRecoveryBanner();
         // Like Launcher3: OneOS LifeControlService starts its last boot stage (hvac, settings, gesture and
@@ -918,6 +923,7 @@ public final class HomeActivity extends Activity {
 
     @Override public void onPause() {
         SystemUiBarsConfig.notifyHomeVisible(this, false);
+        if (oneOsLauncher != null) oneOsLauncher.setHomeVisible(false);
         stopLocationTracking();
         wallpaperView.removeCallbacks(wifiRefresh);
         wallpaperView.post(markPaused);
@@ -947,6 +953,7 @@ public final class HomeActivity extends Activity {
         wallpaperView.removeCallbacks(slideshowStep);
         appLoader.shutdownNow();
         wallpaperLoader.shutdownNow();
+        if (oneOsLauncher != null) oneOsLauncher.stop();
         if (dimKeyBound) unbindService(dimKeyConnection);
         if (powerBound) releasePowerService();
         stopLocationTracking();
@@ -3790,6 +3797,7 @@ public final class HomeActivity extends Activity {
 
     private void snapToPage(int page) {
         currentPage = Math.max(0, Math.min(pages.size() - 1, page));
+        if (oneOsLauncher != null) oneOsLauncher.setCurrentPage(currentPage);
         for (int i = 0; i < pages.size(); i++)
             pages.get(i).animate().translationX((i - currentPage) * widgetRow.getWidth()).setDuration(PAGE_SNAP_MS).start();
         slideBackdrop();
@@ -3851,6 +3859,7 @@ public final class HomeActivity extends Activity {
 
     private void setWidgetsHidden(boolean hidden) {
         widgetsHidden = hidden;
+        if (oneOsLauncher != null) oneOsLauncher.setWidgetsVisible(!hidden);
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(WIDGETS_HIDDEN, hidden).apply();
         for (FrameLayout page : pages) {
             for (int i = 0; i < page.getChildCount(); i++) {

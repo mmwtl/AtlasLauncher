@@ -26,6 +26,8 @@
         <package android:name="com.geely.dockbar" />
         <!-- Stock OneOS SystemUI plugin replaced when custom bars are enabled. -->
         <package android:name="com.ecarx.systemui.plugin" />
+        <!-- OneOS API service: registers launcher binders so apps see a live HOME without Launcher3. -->
+        <package android:name="com.geely.service.oneosapi" />
         <!-- OneOS media center for the media widget. -->
         <package android:name="com.geely.mediacenterservice" />
         <!-- DIM key service: reports boot complete so QNX hides the boot logo. -->
