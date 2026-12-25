@@ -1200,14 +1200,19 @@ final class NavBarController {
 
     private void applyTempControlsStyle(TempControls controls) {
         if (controls == null) return;
-        boolean arrows = config != null && config.options != null
-                && config.options.getInt(BarOptions.BOTTOM_TEMP_STYLE, 0) == 1;
+        int style = config != null && config.options != null
+                ? config.options.getInt(BarOptions.BOTTOM_TEMP_STYLE, 0) : 0;
+        if (style < 0 || style > 2) style = 0;
         int spacingPct = config != null && config.options != null
                 ? Math.max(0, Math.min(100, config.options.getInt(BarOptions.BOTTOM_TEMP_SPACING, 100))) : 100;
         float t = spacingPct / 100f;
 
-        controls.downIcon.setIcon(arrows ? BarIcons.Kind.TEMP_DOWN : BarIcons.Kind.VOL_DOWN, null);
-        controls.upIcon.setIcon(arrows ? BarIcons.Kind.TEMP_UP : BarIcons.Kind.VOL_UP, null);
+        BarIcons.Kind downKind = style == 1 ? BarIcons.Kind.TEMP_DOWN
+                : style == 2 ? BarIcons.Kind.TEMP_CHEVRON_DOWN : BarIcons.Kind.VOL_DOWN;
+        BarIcons.Kind upKind = style == 1 ? BarIcons.Kind.TEMP_UP
+                : style == 2 ? BarIcons.Kind.TEMP_CHEVRON_UP : BarIcons.Kind.VOL_UP;
+        controls.downIcon.setIcon(downKind, null);
+        controls.upIcon.setIcon(upKind, null);
 
         float groupWeight = 1.95f + 0.70f * t;
         updateWeight(controls.group, groupWeight);
@@ -1223,7 +1228,7 @@ final class NavBarController {
             controls.group.requestLayout();
         }
 
-        float shift = dp(Math.round((1f - t) * scaledDp(arrows ? 16 : 10)));
+        float shift = dp(Math.round((1f - t) * scaledDp(style == 1 ? 16 : 10)));
         controls.downImg.setTranslationX(shift);
         controls.upImg.setTranslationX(-shift);
     }

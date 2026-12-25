@@ -161,6 +161,8 @@ final class BarIcons {
         VOL_UP,
         TEMP_DOWN,
         TEMP_UP,
+        TEMP_CHEVRON_DOWN,
+        TEMP_CHEVRON_UP,
         VOLUME,
         VOLUME_MUTE,
         BELL,
@@ -929,6 +931,22 @@ final class BarIcons {
                     path.moveTo(9.25f * u, 6.5f * u);
                     path.lineTo(14.75f * u, 12f * u);
                     path.lineTo(9.25f * u, 17.5f * u);
+                    canvas.drawPath(path, strokePaint);
+                    break;
+
+                case TEMP_CHEVRON_DOWN:
+                    path.reset();
+                    path.moveTo(6.5f * u, 9.25f * u);
+                    path.lineTo(12f * u, 14.75f * u);
+                    path.lineTo(17.5f * u, 9.25f * u);
+                    canvas.drawPath(path, strokePaint);
+                    break;
+
+                case TEMP_CHEVRON_UP:
+                    path.reset();
+                    path.moveTo(6.5f * u, 14.75f * u);
+                    path.lineTo(12f * u, 9.25f * u);
+                    path.lineTo(17.5f * u, 14.75f * u);
                     canvas.drawPath(path, strokePaint);
                     break;
 

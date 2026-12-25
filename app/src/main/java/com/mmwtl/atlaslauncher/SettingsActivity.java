@@ -2814,7 +2814,7 @@ public final class SettingsActivity extends ScaledActivity {
             box.addView(hint("Вместо кнопок «−» и «+» останется уровень громкости. Нажатие открывает шкалу."));
         } else if ("temp_left".equals(id) || "temp_right".equals(id)) {
             barChoice(box, "Кнопки регулировки", BarOptions.BOTTOM_TEMP_STYLE,
-                    new String[]{"− и +", "< и >"}, notify);
+                    new String[]{"− и +", "< и >", "∨ и ∧"}, notify);
             addBarSlider(box, "Расстояние до кнопок", BarOptions.BOTTOM_TEMP_SPACING, 0, 100, notify);
             box.addView(hint("Общая настройка для температуры водителя и пассажира. "
                     + "Меньшее значение сдвигает кнопки ближе к цифрам."));
@@ -4922,7 +4922,7 @@ public final class SettingsActivity extends ScaledActivity {
                             "убрать плюс минус шкала звук", true, target, expList, openGear));
                 } else if ("temp_left".equals(id) || "temp_right".equals(id)) {
                     extra.add(new SettingsSearch.Entry(barsTab, "Кнопки и расстояние · " + label, itemPath,
-                            "стрелки плюс минус < > отступ расстояние ближе цифры температура климат",
+                            "стрелки вверх вниз плюс минус < > ∨ ∧ отступ расстояние ближе цифры температура климат",
                             true, target, expList, openGear));
                 } else {
                     String extraKw = "иконка значок свои иконки импорт png webp монохром";

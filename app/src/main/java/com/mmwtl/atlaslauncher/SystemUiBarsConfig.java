@@ -451,7 +451,7 @@ final class SystemUiBarsConfig {
                 || BarOptions.TEMP_TEXT.equals(key) || BarOptions.FUEL_TEXT.equals(key) || BarOptions.TEXT.equals(key)) return clampScalePct(raw);
         if (BarOptions.ROUNDING.equals(key) || key.endsWith("_background_transparency") || BarOptions.MEDIA_TRANSPARENCY.equals(key)
                 || BarOptions.ZONES.equals(key) || BarOptions.BOTTOM_TEMP_SPACING.equals(key)) return Math.max(0, Math.min(100, raw));
-        if (BarOptions.BOTTOM_TEMP_STYLE.equals(key)) return raw == 1 ? 1 : 0;
+        if (BarOptions.BOTTOM_TEMP_STYLE.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
         if (BarOptions.FUEL_COLOR.equals(key) || BarOptions.HEAT_COLOR.equals(key)) return raw >= 0 && raw <= 3 ? raw : 0;
         if (BarOptions.HEAT_LAYOUT.equals(key) || BarOptions.MEDIA_COLOR.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
         if (BarOptions.COLORS.equals(key)) return Math.max(0, Math.min(2, raw));

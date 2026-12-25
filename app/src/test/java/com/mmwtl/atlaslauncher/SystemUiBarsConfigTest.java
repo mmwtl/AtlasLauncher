@@ -195,6 +195,8 @@ public class SystemUiBarsConfigTest {
         assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.BOTTOM_TEMP_SPACING));
         values.put(BarOptions.BOTTOM_TEMP_STYLE, 1);
         assertEquals(1, SystemUiBarsConfig.getInt(prefs, BarOptions.BOTTOM_TEMP_STYLE));
+        values.put(BarOptions.BOTTOM_TEMP_STYLE, 2);
+        assertEquals(2, SystemUiBarsConfig.getInt(prefs, BarOptions.BOTTOM_TEMP_STYLE));
         values.put(BarOptions.BOTTOM_TEMP_STYLE, 7);
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.BOTTOM_TEMP_STYLE));
         values.put(BarOptions.BOTTOM_TEMP_SPACING, 35);
