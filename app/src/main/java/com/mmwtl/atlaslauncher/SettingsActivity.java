@@ -2679,29 +2679,47 @@ public final class SettingsActivity extends ScaledActivity {
         }
     }
 
-    private void editHeatOrder(boolean stacked, Runnable notify) {
+    private void fillHeatRows(LinearLayout rows, Runnable notify) {
+        rows.removeAllViews();
+        int layout = SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_LAYOUT);
+        boolean stacked = layout == 1;
         String key = stacked ? BarOptions.HEAT_ROWS : BarOptions.HEAT_ORDER;
-        String order = BarOptions.heatOrder(prefs.getString(key, ""), stacked);
-        String[] labels = new String[order.length()];
-        for (int i = 0; i < labels.length; i++) {
-            String position = stacked ? (i < 4 ? "Верх " : "Низ ") + (i % 4 + 1) : String.valueOf(i + 1);
-            labels[i] = position + " · " + BarOptions.LABELS[order.charAt(i) - '0'];
+        String order = BarOptions.heatOrder(layout == 2 ? null : prefs.getString(key, ""), stacked);
+        for (int i = 0; i < order.length(); i++) {
+            int index = order.charAt(i) - '0';
+            String label = BarOptions.LABELS[index];
+            Switch row = toggle(rows, label, BarOptions.vehicle(BarOptions.VEHICLE[index]), true, notify);
+            if (layout == 2) continue;
+            row.setOnLongClickListener(v -> v.startDragAndDrop(ClipData.newPlainText(label, label),
+                    new View.DragShadowBuilder(v), v, 0));
+            row.setOnDragListener((v, event) -> {
+                if (!(event.getLocalState() instanceof Switch)) return false;
+                Switch source = (Switch) event.getLocalState();
+                if (source.getParent() != rows) return false;
+                switch (event.getAction()) {
+                    case DragEvent.ACTION_DRAG_ENTERED:
+                        v.setAlpha(.5f);
+                        break;
+                    case DragEvent.ACTION_DRAG_EXITED:
+                    case DragEvent.ACTION_DRAG_ENDED:
+                        v.setAlpha(1f);
+                        break;
+                    case DragEvent.ACTION_DROP:
+                        int from = rows.indexOfChild(source);
+                        int to = rows.indexOfChild(v);
+                        if (from == to) break;
+                        StringBuilder result = new StringBuilder(order);
+                        result.deleteCharAt(from).insert(to, order.charAt(from));
+                        prefs.edit().putString(key, result.toString()).apply();
+                        rows.post(() -> fillHeatRows(rows, notify));
+                        notify.run();
+                        break;
+                }
+                return true;
+            });
         }
-        show(new AlertDialog.Builder(this).setTitle("Что переместить?")
-                .setItems(labels, (dialog, from) -> show(new AlertDialog.Builder(this)
-                        .setTitle("Выберите новую позицию")
-                        .setItems(labels, (picker, to) -> {
-                            StringBuilder result = new StringBuilder(order);
-                            result.deleteCharAt(from).insert(to, order.charAt(from));
-                            prefs.edit().putString(key, result.toString()).apply();
-                            notify.run();
-                            editHeatOrder(stacked, notify);
-                        })))
-                .setNeutralButton("Сбросить порядок", (dialog, which) -> {
-                    prefs.edit().remove(key).apply();
-                    notify.run();
-                })
-                .setPositiveButton("Готово", null));
+        if (layout != 2) rows.addView(hint("Удерживайте строку и перетащите её на нужное место."
+                + (stacked ? " Первые четыре значка — верхний ряд, остальные — нижний." : "")));
     }
 
     private void barChoice(LinearLayout parent, String label, String key, String[] choices, Runnable notify) {
@@ -2787,21 +2805,25 @@ public final class SettingsActivity extends ScaledActivity {
                     break;
                 case BarOptions.TEMPERATURE:
                 case BarOptions.HEATING:
-                    for (int i = 0; i < BarOptions.VEHICLE.length; i++) {
-                        if (!id.equals(BarOptions.group(i))) continue;
-                        toggle(box, BarOptions.LABELS[i], BarOptions.vehicle(BarOptions.VEHICLE[i]), true, notify);
-                    }
                     if (BarOptions.TEMPERATURE.equals(id)) {
+                        for (int i = 0; i < BarOptions.VEHICLE.length; i++) {
+                            if (!id.equals(BarOptions.group(i))) continue;
+                            toggle(box, BarOptions.LABELS[i], BarOptions.vehicle(BarOptions.VEHICLE[i]), true, notify);
+                        }
                         addBarSlider(box, "Размер текста", BarOptions.TEMP_TEXT, 75, 150, notify);
                         toggle(box, "В две строки", BarOptions.TEMP_STACK, false, notify);
                         toggle(box, "Показывать иконки", BarOptions.TEMP_ICONS, true, notify);
                         box.addView(hint("В первой строке — на улице, во второй — в салоне."));
                     } else {
+                        LinearLayout rows = column();
+                        box.addView(rows);
+                        fillHeatRows(rows, notify);
                         box.addView(hint("В баре видны только работающие обогревы и обдув."));
                         barChoice(box, "Расположение", BarOptions.HEAT_LAYOUT,
-                                new String[]{"В одну строку", "В две строки", "Схема автомобиля"}, notify);
-                        action(box, "Порядок обогревов · одна строка", () -> editHeatOrder(false, notify));
-                        action(box, "Порядок обогревов · две строки", () -> editHeatOrder(true, notify));
+                                new String[]{"В одну строку", "В две строки", "Схема автомобиля"}, () -> {
+                                    fillHeatRows(rows, notify);
+                                    notify.run();
+                                });
                         box.addView(hint("На схеме стрелки слева означают обдув, подсветка стекла — обогрев."));
                         barChoice(box, "Иконки", BarOptions.HEAT_ICONS,
                                 new String[]{"Atlas", "Штатные Geely"}, notify);
