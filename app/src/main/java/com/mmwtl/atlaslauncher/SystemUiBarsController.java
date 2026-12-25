@@ -168,8 +168,11 @@ final class SystemUiBarsController {
     private SystemUiBarsController(Context context) {
         this.appContext = context.getApplicationContext();
         this.adb = new LocalAdbClient(this.appContext);
-        if (DalvikCachePluginPatcher.isPinnedLocally(resolveTargetApkPath())) {
+        String targetApk = resolveTargetApkPath();
+        if (DalvikCachePluginPatcher.isPinnedLocally(targetApk)) {
             this.snapshot = new Snapshot(State.ON, "Активны (прибиты)", true, true);
+        } else if (isMountedLocally(targetApk)) {
+            this.snapshot = new Snapshot(State.ON, "Активны", true, false);
         }
     }
 
@@ -642,6 +645,7 @@ final class SystemUiBarsController {
     }
 
     private void pinOn(ShellTarget target) throws IOException {
+        requireActiveStockPlugin();
         String targetApk = resolveTargetApkPath();
         // Ensure we read the real stock APK on /system, not a previously bind-mounted Atlas APK.
         unmountPlugin(target, false);
@@ -773,6 +777,7 @@ final class SystemUiBarsController {
     }
 
     private void enableOn(ShellTarget target) throws IOException {
+        requireActiveStockPlugin();
         File extracted = extractPluginApk();
         String targetApk = resolveTargetApkPath();
         String script = buildEnableScript(extracted.getAbsolutePath(), targetApk, oatDirForApk(targetApk), systemUiUid());
@@ -1130,6 +1135,56 @@ final class SystemUiBarsController {
             throw new IOException("Не удалось распаковать APK плагина");
         }
         return outFile;
+    }
+
+    private void requireActiveStockPlugin() throws IOException {
+        PackageManager pm = appContext.getPackageManager();
+        try {
+            ApplicationInfo info = pm.getApplicationInfo(PLUGIN_PACKAGE, 0);
+            if (info != null && !info.enabled) {
+                throw new IOException("Штатный плагин SystemUI отключён другим приложением");
+            }
+        } catch (PackageManager.NameNotFoundException notInstalledForUser) {
+            try {
+                if (pm.getApplicationInfo(PLUGIN_PACKAGE, PackageManager.MATCH_UNINSTALLED_PACKAGES) != null) {
+                    throw new IOException("Штатный плагин SystemUI выгружен другим приложением (например, SysDock)");
+                }
+            } catch (PackageManager.NameNotFoundException ignored) {
+                // Non-OneOS device where the package is absent; keep existing path fallback.
+            }
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    static int resolveDesktopBottomInset(int rawBottom, boolean climateHidden, boolean trackAtlasDock,
+                                         int atlasDockPx, int previousDockInset, boolean expectingCustomBars,
+                                         int widgetBottomMargin) {
+        if (climateHidden) return 0;
+        if (trackAtlasDock) {
+            boolean matchesAtlasDock = atlasDockPx > 0 && rawBottom == atlasDockPx;
+            if (rawBottom == 0 && (previousDockInset == atlasDockPx || expectingCustomBars)) {
+                return atlasDockPx;
+            }
+            if (expectingCustomBars || matchesAtlasDock) {
+                return rawBottom;
+            }
+        }
+        // External docks (e.g. forwarded insets) overlap the desktop's own bottom margin; keep only the remainder.
+        return Math.max(0, rawBottom - Math.max(0, widgetBottomMargin));
+    }
+
+    static boolean isMountedLocally(String targetApkPath) {
+        return isMountedLocally(new File("/proc/self/mounts"), targetApkPath);
+    }
+
+    static boolean isMountedLocally(File mountsFile, String targetApkPath) {
+        if (mountsFile == null || targetApkPath == null || targetApkPath.isEmpty()) return false;
+        try {
+            if (!mountsFile.isFile()) return false;
+            return isMountedFromProcMounts(new String(readFileBytes(mountsFile), StandardCharsets.UTF_8), targetApkPath);
+        } catch (IOException | SecurityException ignored) {
+            return false;
+        }
     }
 
     private String resolveTargetApkPath() {

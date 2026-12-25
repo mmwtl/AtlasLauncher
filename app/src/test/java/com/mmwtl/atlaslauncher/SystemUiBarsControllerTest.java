@@ -612,4 +612,52 @@ public class SystemUiBarsControllerTest {
             tempDir.delete();
         }
     }
+
+    @Test
+    public void detectsBindMountLocallyFromProcMountsFile() throws Exception {
+        java.io.File mounts = java.io.File.createTempFile("atlas_mounts", ".txt");
+        try {
+            java.nio.file.Files.write(mounts.toPath(),
+                    ("/dev/block/dm-0 /system ext4 ro 0 0\n"
+                            + "/dev/block/userdata " + SystemUiBarsController.TARGET_APK_PATH + " ext4 rw 0 0\n")
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            assertTrue(SystemUiBarsController.isMountedLocally(mounts, SystemUiBarsController.TARGET_APK_PATH));
+            assertFalse(SystemUiBarsController.isMountedLocally(mounts, "/system/priv-app/other/other.apk"));
+
+            java.nio.file.Files.write(mounts.toPath(),
+                    "/dev/block/dm-0 /system ext4 ro 0 0\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            assertFalse(SystemUiBarsController.isMountedLocally(mounts, SystemUiBarsController.TARGET_APK_PATH));
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            mounts.delete();
+        }
+        assertFalse(SystemUiBarsController.isMountedLocally(mounts, SystemUiBarsController.TARGET_APK_PATH));
+    }
+
+    @Test
+    public void desktopBottomInsetDeduplicatesExternalBarsWithoutBreakingAtlasBars() {
+        // Stock OneOS (no external inset): 0 inset, desktop relies on widgetBottomMargin.
+        assertEquals(0, SystemUiBarsController.resolveDesktopBottomInset(0, false, false, 0, 0, false, 150));
+
+        // Climate panel hidden always clears bottom inset.
+        assertEquals(0, SystemUiBarsController.resolveDesktopBottomInset(124, true, true, 120, 120, true, 150));
+        assertEquals(0, SystemUiBarsController.resolveDesktopBottomInset(124, true, false, 0, 0, false, 0));
+
+        // External dock (e.g. SysDock forwarded inset 124 px) with Atlas bars OFF:
+        // overlaps widgetBottomMargin rather than stacking 124 + 150 = 274 px.
+        assertEquals(0, SystemUiBarsController.resolveDesktopBottomInset(124, false, false, 0, 0, false, 150));
+        assertEquals(0, SystemUiBarsController.resolveDesktopBottomInset(124, false, true, 120, 0, false, 150));
+        assertEquals(74, SystemUiBarsController.resolveDesktopBottomInset(124, false, false, 0, 0, false, 50));
+        assertEquals(124, SystemUiBarsController.resolveDesktopBottomInset(124, false, false, 0, 0, false, 0));
+        assertEquals(124, SystemUiBarsController.resolveDesktopBottomInset(124, false, true, 120, 0, false, 0));
+
+        // Atlas custom bars active with AUTO_INSET: keeps full dock inset steady across swipes.
+        assertEquals(120, SystemUiBarsController.resolveDesktopBottomInset(120, false, true, 120, 120, true, 150));
+        assertEquals(120, SystemUiBarsController.resolveDesktopBottomInset(0, false, true, 120, 120, true, 150));
+        assertEquals(120, SystemUiBarsController.resolveDesktopBottomInset(0, false, true, 120, 0, true, 150));
+
+        // Manually bind-mounted Atlas bars (state UNKNOWN, matched previously via bottom == dock).
+        assertEquals(120, SystemUiBarsController.resolveDesktopBottomInset(120, false, true, 120, 0, false, 150));
+        assertEquals(120, SystemUiBarsController.resolveDesktopBottomInset(0, false, true, 120, 120, false, 150));
+    }
 }

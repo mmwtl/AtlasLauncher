@@ -24,6 +24,8 @@
         <package android:name="com.android.launcher3" />
         <!-- Standalone climate dock installed by 2026 OneOS firmware. -->
         <package android:name="com.geely.dockbar" />
+        <!-- Stock OneOS SystemUI plugin replaced when custom bars are enabled. -->
+        <package android:name="com.ecarx.systemui.plugin" />
         <!-- OneOS media center for the media widget. -->
         <package android:name="com.geely.mediacenterservice" />
         <!-- DIM key service: reports boot complete so QNX hides the boot logo. -->
@@ -98,7 +100,7 @@
             android:name=".AllAppsActivity"
             android:autoRemoveFromRecents="true"
             android:excludeFromRecents="true"
-            android:exported="false"
+            android:exported="true"
             android:launchMode="singleTask"
             android:taskAffinity="com.geely.atlaslauncher.allapps"
             android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />

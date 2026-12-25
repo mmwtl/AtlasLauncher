@@ -578,12 +578,13 @@ public final class HomeActivity extends Activity {
     private TelemetryHub.Snapshot latestTelemetry;
     private SystemUiBarsController.Snapshot latestSystemUiBars;
     private final SystemUiBarsController.Listener systemUiBarsListener = snapshot -> {
-        boolean changed = latestSystemUiBars != null && latestSystemUiBars.customActive != snapshot.customActive;
+        boolean activeChanged = latestSystemUiBars != null && latestSystemUiBars.customActive != snapshot.customActive;
+        boolean offChanged = latestSystemUiBars != null
+                && (latestSystemUiBars.state == SystemUiBarsController.State.OFF)
+                != (snapshot.state == SystemUiBarsController.State.OFF);
         latestSystemUiBars = snapshot;
-        if (changed) {
-            updateRecoveryBanner();
-            desktopContent.requestApplyInsets();
-        }
+        if (activeChanged) updateRecoveryBanner();
+        if (activeChanged || offChanged) desktopContent.requestApplyInsets();
         updateDesktopBuiltIns(SYSTEM_UI_BARS_WIDGET_ID);
     };
     private final TelemetryHub.Listener telemetryListener = snapshot -> {
@@ -875,9 +876,10 @@ public final class HomeActivity extends Activity {
         boolean onMainPage = currentPage == 0;
         if (editingWidgets) setEditingWidgets(false);
         if (AllAppsActivity.draggedShortcut != null) return;
+        boolean homePress = intent.getBooleanExtra(StockHomeRedirectService.EXTRA_PANEL_HOME, false)
+                || Intent.ACTION_MAIN.equals(intent.getAction());
         if (intent.getBooleanExtra(StockHomeRedirectService.EXTRA_OPEN_ALL_APPS, false)) AllAppsActivity.open(this);
-        else if (intent.getBooleanExtra(StockHomeRedirectService.EXTRA_PANEL_HOME, false)
-                && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(HIDE_BY_PANEL_HOME, false)) {
+        else if (homePress && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(HIDE_BY_PANEL_HOME, false)) {
             // As in Launcher3: first return to the main desktop with its widgets, then toggle them on another press.
             boolean popup = sourceListPopup != null && sourceListPopup.isShowing();
             boolean hidden = !pausedSinceResume && onMainPage && !AllAppsActivity.shown && !widgetsHidden;
@@ -1035,28 +1037,33 @@ public final class HomeActivity extends Activity {
                 }
             }
             int bottom = insets.getSystemWindowInsetBottom();
-            if (prefs.getBoolean(CLIMATE_PANEL_HIDDEN, false)) {
-                // Keep transient space above the grid even when OneOS drops both top insets.
-                top = Math.max(top, desktopStatusBarInset);
-                bottom = 0;
-            } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !standaloneClimateDock
+            int widgetBottomMargin = prefs.getInt(WIDGET_BOTTOM_MARGIN, CLIMATE_PANEL_PX);
+            boolean climateHidden = prefs.getBoolean(CLIMATE_PANEL_HIDDEN, false);
+            boolean trackAtlasDock = !climateHidden
+                    && Build.VERSION.SDK_INT == Build.VERSION_CODES.R && !standaloneClimateDock
                     && SystemUiBarsConfig.isEnabled(prefs, SystemUiBarsConfig.AUTO_INSET)
                     // With a fixed dock OneOS already ends the HOME window above the bar.
                     && SystemUiBarsController.fixedBottomDp(this) == 0
-                    && latestSystemUiBars.state != SystemUiBarsController.State.OFF) {
+                    && latestSystemUiBars.state != SystemUiBarsController.State.OFF;
+            int atlasDockPx = 0;
+            boolean expectingCustomBars = false;
+            if (trackAtlasDock) {
                 // OneOS clears even the stable inset on swipe. Keep only the dock's space on HOME,
                 // and reserve it upfront during boot while pinned or auto-enabled bars are starting.
                 int height = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP);
-                int dock = Math.round(height * getApplicationContext().getResources().getDisplayMetrics().density);
-                if (bottom == dock) desktopDockInset = dock;
-                boolean expectingCustomBars = latestSystemUiBars.customActive
+                atlasDockPx = Math.round(height * getApplicationContext().getResources().getDisplayMetrics().density);
+                if (bottom == atlasDockPx) desktopDockInset = atlasDockPx;
+                expectingCustomBars = latestSystemUiBars.customActive
                         || prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false);
-                if (bottom == 0 && (desktopDockInset == dock || expectingCustomBars)) {
-                    bottom = dock;
-                }
             } else {
                 desktopDockInset = 0;
             }
+            if (climateHidden) {
+                // Keep transient space above the grid even when OneOS drops both top insets.
+                top = Math.max(top, desktopStatusBarInset);
+            }
+            bottom = SystemUiBarsController.resolveDesktopBottomInset(bottom, climateHidden, trackAtlasDock,
+                    atlasDockPx, desktopDockInset, expectingCustomBars, widgetBottomMargin);
             if (top != insets.getSystemWindowInsetTop() || bottom != insets.getSystemWindowInsetBottom()) {
                 insets = insets.replaceSystemWindowInsets(insets.getSystemWindowInsetLeft(),
                         top, insets.getSystemWindowInsetRight(), bottom);
@@ -1613,6 +1620,7 @@ public final class HomeActivity extends Activity {
         params.rightMargin = margin;
         params.bottomMargin = prefs.getInt(WIDGET_BOTTOM_MARGIN, CLIMATE_PANEL_PX);
         widgetRow.setLayoutParams(params);
+        desktopContent.requestApplyInsets();
     }
 
     private void applyGestures() {
