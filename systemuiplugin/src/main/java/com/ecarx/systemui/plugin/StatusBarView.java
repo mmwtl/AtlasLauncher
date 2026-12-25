@@ -991,7 +991,7 @@ final class StatusBarView extends FrameLayout {
         mediaTheme = r;
         applyMediaTint();
         mediaTitleView.setTextColor(primary);
-        mediaArtistView.setTextColor(muted);
+        mediaArtistView.setTextColor(primary);
 
         volumePillBg.setColor(pillFill);
         volumeTextView.setTextColor(primary);
