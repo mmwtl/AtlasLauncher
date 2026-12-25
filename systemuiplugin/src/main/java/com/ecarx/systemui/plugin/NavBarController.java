@@ -168,7 +168,7 @@ final class NavBarController {
     private final Runnable autoCollapseTask = this::runAutoCollapse;
 
     private void runAutoCollapse() {
-        if (!revealedBySwipe || navWindowRoot == null || forceVisible) {
+        if (!revealedBySwipe || navWindowRoot == null || forceVisible || hideDelayMs() < 0L) {
             revealKeepOpenUntilMs = 0L;
             return;
         }
@@ -542,7 +542,7 @@ final class NavBarController {
             revealedBySwipe = false;
             hiddenBySwipe = false;
         }
-        if (hideDelayMs() == 0L) {
+        if (hideDelayMs() <= 0L) {
             clearRevealTimer();
         } else if (revealedBySwipe && revealKeepOpenUntilMs == 0L) {
             extendRevealWindow();
@@ -575,7 +575,8 @@ final class NavBarController {
 
     private long hideDelayMs() {
         if (config == null || config.options == null) return 0L;
-        return BarOptions.clampHideDelay(config.options.getInt(BarOptions.HIDE_DELAY, 0)) * 1_000L;
+        int seconds = BarOptions.clampHideDelay(config.options.getInt(BarOptions.HIDE_DELAY, 0));
+        return seconds == BarOptions.HIDE_DELAY_NEVER ? BarOptions.HIDE_DELAY_NEVER : seconds * 1_000L;
     }
 
     private void clearRevealTimer() {
@@ -597,7 +598,10 @@ final class NavBarController {
     static boolean shouldKeepRevealed(boolean revealedBySwipe, boolean shouldAutoHide,
                                       boolean isLauncherOrHome, boolean windowChanged,
                                       long delayMs, boolean withinDelayWindow) {
-        if (!revealedBySwipe || isLauncherOrHome) return false;
+        if (!revealedBySwipe || (isLauncherOrHome && (!shouldAutoHide || windowChanged))) return false;
+        if (delayMs < 0L) {
+            return true;
+        }
         if (delayMs > 0L) {
             return withinDelayWindow;
         }
@@ -754,7 +758,7 @@ final class NavBarController {
                         super.dispatchTouchEvent(cancel);
                         cancel.recycle();
                         boolean autoTarget = shouldAutoHideFor(lastWindowState);
-                        hiddenBySwipe = !handle && !(config.bottomFixed && autoTarget);
+                        hiddenBySwipe = !handle && !autoTarget;
                         revealedBySwipe = handle && autoTarget;
                         if (revealedBySwipe) extendRevealWindow();
                         else clearRevealTimer();

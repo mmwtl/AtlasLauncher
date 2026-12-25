@@ -3086,6 +3086,11 @@ public final class SettingsActivity extends ScaledActivity {
         }
     }
 
+    private static String hideDelayLabel(int seconds) {
+        if (seconds == BarOptions.HIDE_DELAY_NEVER) return "Никогда";
+        return seconds == 0 ? "Сразу" : seconds + " с";
+    }
+
     private String bottomCollapseSummary() {
         int mode = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HIDE_MODE);
         Set<String> appsSet = SystemUiBarsConfig.parsePackageSet(
@@ -3097,6 +3102,7 @@ public final class SettingsActivity extends ScaledActivity {
             base = appsSet.isEmpty() ? "Выключено" : appsSet.size() + " прил.";
         }
         int delay = SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY);
+        if (delay == BarOptions.HIDE_DELAY_NEVER) return base + " · вручную";
         return delay > 0 ? base + " · " + delay + " с" : base;
     }
 
@@ -3130,7 +3136,7 @@ public final class SettingsActivity extends ScaledActivity {
         delayHead.setGravity(Gravity.CENTER_VERTICAL);
         TextView delayTitle = Ui.text(this, "Задержка сворачивания", 14, Ui.TEXT_SECONDARY);
         delayHead.addView(delayTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView delayValue = Ui.text(this, currentDelay == 0 ? "Сразу" : currentDelay + " с", 14, Ui.TEXT);
+        TextView delayValue = Ui.text(this, hideDelayLabel(currentDelay), 14, Ui.TEXT);
         delayValue.setTypeface(Typeface.DEFAULT_BOLD);
         delayHead.addView(delayValue);
         parent.addView(delayHead);
@@ -3138,14 +3144,15 @@ public final class SettingsActivity extends ScaledActivity {
 
         SeekBar delaySlider = new SeekBar(this);
         delaySlider.setContentDescription("Задержка сворачивания");
-        delaySlider.setMax(BarOptions.MAX_HIDE_DELAY);
-        delaySlider.setProgress(currentDelay);
+        delaySlider.setMax(BarOptions.HIDE_DELAY_VALUES.length - 1);
+        delaySlider.setProgress(BarOptions.hideDelayIndex(currentDelay));
         delaySlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar bar, int progress, boolean user) {
-                delayValue.setText(progress == 0 ? "Сразу" : progress + " с");
+                int value = BarOptions.HIDE_DELAY_VALUES[progress];
+                delayValue.setText(hideDelayLabel(value));
                 if (!user) return;
-                prefs.edit().putInt(BarOptions.HIDE_DELAY, progress).apply();
+                prefs.edit().putInt(BarOptions.HIDE_DELAY, value).apply();
                 notify.run();
             }
 
@@ -3157,7 +3164,8 @@ public final class SettingsActivity extends ScaledActivity {
         });
         parent.addView(delaySlider, margin(4, -2));
         parent.addView(hint("Таймаут перед повторным сворачиванием бара после свайпа вверх и нажатия кнопок. "
-                + "При «Сразу» бар сворачивается сразу при смене окна или потере фокуса."));
+                + "При «Сразу» бар сворачивается сразу при смене окна или потере фокуса, "
+                + "при «Никогда» — остаётся на экране, пока вы не свернёте его вручную свайпом вниз."));
 
         parent.addView(Ui.text(this, "Индикатор свёрнутой панели", 17, Ui.TEXT), margin(16, -2));
         choice(parent, new String[]{"Полоса", "Тонкая", "Точка", "Скрыт"},

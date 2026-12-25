@@ -46,11 +46,36 @@ public final class BarOptions {
     public static final String ZONES = "sysui_bar_bottom_zone_transparency";
     public static final String SPACES = "sysui_bar_bottom_spaces";
     public static final String HIDE_DELAY = "sysui_bar_bottom_hide_delay_sec";
-    public static final int MAX_HIDE_DELAY = 15;
+    public static final int MAX_HIDE_DELAY = 30;
+    public static final int HIDE_DELAY_NEVER = -1;
+    public static final int[] HIDE_DELAY_VALUES = {
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, HIDE_DELAY_NEVER
+    };
     public static final String GLASS = "sysui_bar_windshield_model";
 
     public static int clampHideDelay(int seconds) {
-        return Math.max(0, Math.min(MAX_HIDE_DELAY, seconds));
+        if (seconds == HIDE_DELAY_NEVER) return HIDE_DELAY_NEVER;
+        if (seconds <= 0) return 0;
+        if (seconds >= MAX_HIDE_DELAY) return MAX_HIDE_DELAY;
+        int nearest = 0;
+        int bestDiff = Integer.MAX_VALUE;
+        for (int value : HIDE_DELAY_VALUES) {
+            if (value < 0) continue;
+            int diff = Math.abs(value - seconds);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                nearest = value;
+            }
+        }
+        return nearest;
+    }
+
+    public static int hideDelayIndex(int seconds) {
+        int clamped = clampHideDelay(seconds);
+        for (int i = 0; i < HIDE_DELAY_VALUES.length; i++) {
+            if (HIDE_DELAY_VALUES[i] == clamped) return i;
+        }
+        return 0;
     }
 
     public static float backdropRadius(int height, int rounding) {

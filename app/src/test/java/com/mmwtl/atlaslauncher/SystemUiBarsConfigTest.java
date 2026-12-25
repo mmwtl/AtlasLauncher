@@ -170,10 +170,24 @@ public class SystemUiBarsConfigTest {
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
         values.put(BarOptions.HIDE_DELAY, 7);
         assertEquals(7, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
+        values.put(BarOptions.HIDE_DELAY, 12);
+        assertEquals(10, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
+        values.put(BarOptions.HIDE_DELAY, 13);
+        assertEquals(15, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
+        values.put(BarOptions.HIDE_DELAY, 20);
+        assertEquals(20, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
+        values.put(BarOptions.HIDE_DELAY, 25);
+        assertEquals(25, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
+        values.put(BarOptions.HIDE_DELAY, 30);
+        assertEquals(30, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
         values.put(BarOptions.HIDE_DELAY, 99);
         assertEquals(BarOptions.MAX_HIDE_DELAY, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
+        values.put(BarOptions.HIDE_DELAY, BarOptions.HIDE_DELAY_NEVER);
+        assertEquals(BarOptions.HIDE_DELAY_NEVER, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
+        assertEquals(BarOptions.HIDE_DELAY_VALUES.length - 1, BarOptions.hideDelayIndex(BarOptions.HIDE_DELAY_NEVER));
         values.put(BarOptions.HIDE_DELAY, -3);
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
+        assertEquals(0, BarOptions.hideDelayIndex(0));
     }
 
     @Test

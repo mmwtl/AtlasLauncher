@@ -49,6 +49,19 @@ public class NavBarHideDelayTest {
     }
 
     @Test
+    public void neverModeKeepsBarRevealedUntilManualCollapseOrReturningHome() {
+        assertTrue(NavBarController.shouldKeepRevealed(true, true, false, false, -1L, false));
+        assertTrue(NavBarController.shouldKeepRevealed(true, true, false, true, -1L, false));
+        assertTrue(NavBarController.shouldKeepRevealed(true, false, false, true, -1L, false));
+        // Swiping up on Home when climate panel is hidden stays revealed until hidden manually.
+        assertTrue(NavBarController.shouldKeepRevealed(true, true, true, false, -1L, false));
+        // Returning to Home clears temporary reveal state.
+        assertFalse(NavBarController.shouldKeepRevealed(true, false, true, true, -1L, false));
+        assertFalse(NavBarController.shouldKeepRevealed(true, true, true, true, -1L, false));
+        assertFalse(NavBarController.shouldKeepRevealed(false, true, false, false, -1L, false));
+    }
+
+    @Test
     public void detectsVolumeOverlayHorizontalOverlapWithPadding() {
         assertTrue(StatusBarView.overlapsHorizontally(400, 520, 500, 760, 4));
         assertTrue(StatusBarView.overlapsHorizontally(762, 840, 500, 760, 4));
