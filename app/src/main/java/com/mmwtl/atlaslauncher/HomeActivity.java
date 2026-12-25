@@ -808,7 +808,10 @@ public final class HomeActivity extends Activity {
         if (startupPending) {
             sendBroadcast(new Intent("com.android.launcher3.startup"));
             // Posted before the window is attached, the delays count from the first frame.
-            getWindow().getDecorView().postDelayed(this::preloadLauncher3, LAUNCHER3_PRELOAD_DELAY_MS);
+            boolean forceLauncher3 = getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false);
+            getWindow().getDecorView().postDelayed(this::preloadLauncher3,
+                    forceLauncher3 ? 0 : LAUNCHER3_PRELOAD_DELAY_MS);
             getWindow().getDecorView().postDelayed(this::bindDimKeyService, BOOT_LOGO_HOLD_MS);
         }
         startupPending = false;
