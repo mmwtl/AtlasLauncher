@@ -111,6 +111,7 @@ final class SystemUiBarsConfig {
     };
 
     // Opt-in autostart state (stored in HomeActivity.PREFS; not sent to SystemUI plugin)
+    static final String FORCE_LAUNCHER3 = "sysui_bar_force_launcher3";
     static final String AUTO_ENABLE = "sysui_bar_auto_enable";
     static final String AUTO_STRIKES = "sysui_bar_auto_strikes";
     static final String AUTO_DISABLED_REASON = "sysui_bar_auto_disabled_reason";

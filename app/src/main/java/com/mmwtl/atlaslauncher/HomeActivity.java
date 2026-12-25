@@ -68,6 +68,7 @@ import android.net.NetworkRequest;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.text.TextUtils;
+import android.hardware.display.DisplayManager;
 import android.view.Display;
 import android.view.DragEvent;
 import android.view.Gravity;
@@ -821,10 +822,12 @@ public final class HomeActivity extends Activity {
         // The DIM key service does not see Launcher3 start there, only once the service itself starts; if GIB stopped
         // it, binding from HOME restarts it, otherwise its own fallback timer reports.
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        // Preload runs before the delayed auto-start attempt. Keep the DIM boot report on its normal schedule.
-        if (latestSystemUiBars.customActive || prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false)
-                || !prefs.getBoolean(StockHomeRedirectService.ENABLED, false)
-                || !StockHomeRedirectService.isActive(this)) return;
+        if (!prefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false)) {
+            if (latestSystemUiBars.customActive || prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false)
+                    || !prefs.getBoolean(StockHomeRedirectService.ENABLED, false)
+                    || !StockHomeRedirectService.isActive(this)) return;
+        }
+        if (getSystemService(DisplayManager.class).getDisplay(HIDDEN_DISPLAY_ID) == null) return;
         try {
             startActivity(new Intent(Intent.ACTION_MAIN).setClassName("com.android.launcher3", "com.android.launcher3.Launcher")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

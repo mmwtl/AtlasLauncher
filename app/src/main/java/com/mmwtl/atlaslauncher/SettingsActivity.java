@@ -2294,6 +2294,7 @@ public final class SettingsActivity extends ScaledActivity {
             List<String> parts = new ArrayList<>();
             if (pinnedNow) parts.add("Прибиты со старта");
             else if (autoNow) parts.add("Через лаунчер");
+            if (prefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false)) parts.add("Launcher3");
             if (fixedBottom > 0) parts.add("Отступ " + currentNavInsetPx + " px");
             return parts.isEmpty() ? "Выключено" : TextUtils.join(" · ", parts);
         };
@@ -2307,6 +2308,14 @@ public final class SettingsActivity extends ScaledActivity {
                 }
             }
         };
+
+        toggle(autostart, "Принудительно запускать Launcher3",
+                prefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false), on -> {
+                    prefs.edit().putBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, on).apply();
+                    refreshAutostartHeader.run();
+                });
+        autostart.addView(hint("При загрузке ГУ открывать штатный лаунчер на экране в бардачке "
+                + "(дисплей № 2) независимо от режима баров и перехвата Home."));
 
         TextView autoSubheading = Ui.heading(this, "Через лаунчер (mount --bind)", 16);
         LinearLayout.LayoutParams firstSubLp = new LinearLayout.LayoutParams(-1, -2);
