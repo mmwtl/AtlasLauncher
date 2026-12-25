@@ -856,6 +856,8 @@ final class StatusBarView extends FrameLayout {
         timeGroup.removeAllViews();
         boolean stacked = stackTime();
         if (stacked) {
+            int align = config.options.getInt(BarOptions.TIME_ALIGN, 1);
+            timeGroup.setHorizontalGravity(align == 0 ? Gravity.START : align == 2 ? Gravity.END : Gravity.CENTER_HORIZONTAL);
             timeGroup.addView(clockView, wrapParams());
             timeGroup.addView(dateView, wrapParams());
         }

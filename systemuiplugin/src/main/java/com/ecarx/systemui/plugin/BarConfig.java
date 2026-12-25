@@ -379,13 +379,15 @@ final class BarConfig {
         options.putBoolean(BarOptions.ONLINE_APP_ICON, colBool(c, BarOptions.ONLINE_APP_ICON, false));
         options.putBoolean(BarOptions.HEAT_STACK, colBool(c, BarOptions.HEAT_STACK, false));
         options.putBoolean(BarOptions.AA_BT_AUTO, colBool(c, BarOptions.AA_BT_AUTO, false));
+        options.putString(BarOptions.HEAT_ORDER, colStr(c, BarOptions.HEAT_ORDER));
+        options.putString(BarOptions.HEAT_ROWS, colStr(c, BarOptions.HEAT_ROWS));
         options.putString(BarOptions.AA_BT_PHONE, colStr(c, BarOptions.AA_BT_PHONE));
         options.putBoolean(BarOptions.AA_NO_UI, colBool(c, BarOptions.AA_NO_UI, false));
         options.putBoolean(BarOptions.WPC_PIN, colBool(c, BarOptions.WPC_PIN, false));
         options.putBoolean(BarOptions.GPS_COUNT, colBool(c, BarOptions.GPS_COUNT, false));
         options.putBoolean(BarOptions.SPACES, colBool(c, BarOptions.SPACES, false));
         for (String key : new String[]{BarOptions.CLOCK_TEXT, BarOptions.DATE_TEXT, BarOptions.TEMP_TEXT, BarOptions.FUEL_TEXT,
-                BarOptions.FUEL_COLOR, BarOptions.HEAT_COLOR, BarOptions.HEAT_ICONS, BarOptions.HEAT_LAYOUT, BarOptions.ROUNDING, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON,
+                BarOptions.FUEL_COLOR, BarOptions.HEAT_COLOR, BarOptions.HEAT_ICONS, BarOptions.HEAT_LAYOUT, BarOptions.TIME_ALIGN, BarOptions.ROUNDING, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON,
                 BarOptions.MEDIA_TRANSPARENCY, BarOptions.ZONES, BarOptions.BOTTOM_TEMP_STYLE, BarOptions.BOTTOM_TEMP_SPACING,
                 BarOptions.HIDE_DELAY, BarOptions.GLASS}) {
             if (c.getColumnIndex(key) >= 0) options.putInt(key, colInt(c, key, 0));

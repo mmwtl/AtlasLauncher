@@ -75,14 +75,11 @@ final class AccessoryStatus {
     private float multiplier;
     private float offset;
     // Each column pairs a glass indicator with a cabin indicator, then the two rear seats.
-    private static final int[] HEAT_TOP = {2, 3, 4, 8};
-    private static final int[] HEAT_BOTTOM = {5, 6, 7, 9};
+    private String heatOrder = BarOptions.heatOrder(null, false);
     private int activeHeat;
     private final HeatingDiagram diagram;
     private int diagramHeight;
     private boolean showDiagram;
-    private final View topDivider;
-    private final View bottomDivider;
     private final LinearLayout heating;
     private final LinearLayout topHeatRow;
     private final LinearLayout bottomHeatRow;
@@ -124,8 +121,6 @@ final class AccessoryStatus {
         diagram = new HeatingDiagram(wpc.getContext());
         diagram.setVisibility(View.GONE);
         heating.addView(diagram, new LinearLayout.LayoutParams(-2, -2));
-        topDivider = rearDivider(wpc.getContext());
-        bottomDivider = rearDivider(wpc.getContext());
         fuel = group(wpc.getContext());
         fuel.setOrientation(LinearLayout.VERTICAL);
         free = fuelRow();
@@ -166,15 +161,6 @@ final class AccessoryStatus {
         row.setBaselineAligned(false);
         row.setVisibility(View.GONE);
         return row;
-    }
-
-    private static View rearDivider(Context context) {
-        View divider = new View(context);
-        float density = context.getResources().getDisplayMetrics().density;
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, Math.round(2 * density)), -1);
-        lp.leftMargin = lp.rightMargin = Math.round(5 * density);
-        divider.setLayoutParams(lp);
-        return divider;
     }
 
     private TextView fuelRow() {
@@ -233,17 +219,15 @@ final class AccessoryStatus {
         showDiagram = layout == 2;
         diagram.setOemIcons(oemHeat);
         boolean background = options.getBoolean(BarOptions.HEAT_BACKGROUND) && heatTransparency < 100;
-        if (heatStack != (heating.getOrientation() == LinearLayout.VERTICAL)) {
+        String order = BarOptions.heatOrder(options.getString(heatStack ? BarOptions.HEAT_ROWS : BarOptions.HEAT_ORDER), heatStack);
+        if (!order.equals(heatOrder) || heatStack != (heating.getOrientation() == LinearLayout.VERTICAL)) {
+            heatOrder = order;
             heating.setOrientation(heatStack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
             topHeatRow.removeAllViews();
             bottomHeatRow.removeAllViews();
-            if (heatStack) {
-                for (int index : HEAT_TOP) topHeatRow.addView(indicators[index]);
-                for (int index : HEAT_BOTTOM) bottomHeatRow.addView(indicators[index]);
-                topHeatRow.addView(topDivider, 3);
-                bottomHeatRow.addView(bottomDivider, 3);
-            } else {
-                for (int i = 2; i < indicators.length; i++) topHeatRow.addView(indicators[i]);
+            for (int i = 0; i < order.length(); i++) {
+                LinearLayout row = heatStack && i >= 4 ? bottomHeatRow : topHeatRow;
+                row.addView(indicators[order.charAt(i) - '0']);
             }
         }
         heating.setBackground(background ? heatBackground : null);
@@ -296,9 +280,9 @@ final class AccessoryStatus {
         boolean stacked = heating.getOrientation() == LinearLayout.VERTICAL;
         boolean top = false;
         boolean bottom = false;
-        for (int column = 0; column < HEAT_TOP.length; column++) {
-            int a = HEAT_TOP[column];
-            int b = HEAT_BOTTOM[column];
+        for (int column = 0; column < 4; column++) {
+            int a = heatOrder.charAt(column) - '0';
+            int b = heatOrder.charAt(column + 4) - '0';
             boolean upper = (activeHeat & (1 << a)) != 0;
             boolean lower = (activeHeat & (1 << b)) != 0;
             top |= upper;
@@ -309,9 +293,6 @@ final class AccessoryStatus {
         }
         topHeatRow.setVisibility(top || (!stacked && bottom) ? View.VISIBLE : View.GONE);
         bottomHeatRow.setVisibility(stacked && bottom ? View.VISIBLE : View.GONE);
-        int divider = (activeHeat & ((1 << 8) | (1 << 9))) != 0 ? View.VISIBLE : View.GONE;
-        topDivider.setVisibility(divider);
-        bottomDivider.setVisibility(divider);
     }
 
     private void updateFuelDescription() {
@@ -350,8 +331,6 @@ final class AccessoryStatus {
         free.setTextColor(primary);
         updateFuelTint();
         diagram.tint(primary, heat);
-        topDivider.setBackgroundColor((heat & 0xFFFFFF) | 0x99000000);
-        bottomDivider.setBackgroundColor((heat & 0xFFFFFF) | 0x99000000);
         // Preserve the original tint at 85%, and keep the icons distinct on opaque backgrounds.
         int heatFill = (int) backdropBlend.evaluate(15f / Math.max(15, 100 - heatTransparency),
                 light ? 0xFFCAD2DB : 0xFF404854, heat);

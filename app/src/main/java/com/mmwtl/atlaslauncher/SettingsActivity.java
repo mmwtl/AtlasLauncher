@@ -2679,6 +2679,31 @@ public final class SettingsActivity extends ScaledActivity {
         }
     }
 
+    private void editHeatOrder(boolean stacked, Runnable notify) {
+        String key = stacked ? BarOptions.HEAT_ROWS : BarOptions.HEAT_ORDER;
+        String order = BarOptions.heatOrder(prefs.getString(key, ""), stacked);
+        String[] labels = new String[order.length()];
+        for (int i = 0; i < labels.length; i++) {
+            String position = stacked ? (i < 4 ? "Верх " : "Низ ") + (i % 4 + 1) : String.valueOf(i + 1);
+            labels[i] = position + " · " + BarOptions.LABELS[order.charAt(i) - '0'];
+        }
+        show(new AlertDialog.Builder(this).setTitle("Что переместить?")
+                .setItems(labels, (dialog, from) -> show(new AlertDialog.Builder(this)
+                        .setTitle("Выберите новую позицию")
+                        .setItems(labels, (picker, to) -> {
+                            StringBuilder result = new StringBuilder(order);
+                            result.deleteCharAt(from).insert(to, order.charAt(from));
+                            prefs.edit().putString(key, result.toString()).apply();
+                            notify.run();
+                            editHeatOrder(stacked, notify);
+                        })))
+                .setNeutralButton("Сбросить порядок", (dialog, which) -> {
+                    prefs.edit().remove(key).apply();
+                    notify.run();
+                })
+                .setPositiveButton("Готово", null));
+    }
+
     private void barChoice(LinearLayout parent, String label, String key, String[] choices, Runnable notify) {
         Button button = action(parent, "", null);
         Runnable refresh = () -> button.setText(TextUtils.concat(label, " · ", choices[SystemUiBarsConfig.getInt(prefs, key)]));
@@ -2775,7 +2800,9 @@ public final class SettingsActivity extends ScaledActivity {
                         box.addView(hint("В баре видны только работающие обогревы и обдув."));
                         barChoice(box, "Расположение", BarOptions.HEAT_LAYOUT,
                                 new String[]{"В одну строку", "В две строки", "Схема автомобиля"}, notify);
-                        box.addView(hint("В двух строках задние сиденья отделены чертой. На схеме стрелки слева означают обдув, подсветка стекла — обогрев."));
+                        action(box, "Порядок обогревов · одна строка", () -> editHeatOrder(false, notify));
+                        action(box, "Порядок обогревов · две строки", () -> editHeatOrder(true, notify));
+                        box.addView(hint("На схеме стрелки слева означают обдув, подсветка стекла — обогрев."));
                         barChoice(box, "Иконки", BarOptions.HEAT_ICONS,
                                 new String[]{"Atlas", "Штатные Geely"}, notify);
                         box.addView(hint("В штатных иконках уровень обогрева руля и сидений показывается числом полосок."));
@@ -2805,6 +2832,8 @@ public final class SettingsActivity extends ScaledActivity {
                             addBackdropOptions(backdropOptions, id, notify);
                             notify.run();
                         });
+                        barChoice(box, "Выравнивание в две строки", BarOptions.TIME_ALIGN,
+                                new String[]{"По левому краю", "По центру", "По правому краю"}, notify);
                         box.addView(hint("Если включены оба блока, дата появится под временем на месте часов."));
                     }
                     toggle(box, app ? "Скрывать на домашнем экране" : "Скрывать часы и дату на домашнем экране",

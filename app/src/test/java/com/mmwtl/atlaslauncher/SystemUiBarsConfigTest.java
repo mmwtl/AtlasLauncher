@@ -109,6 +109,22 @@ public class SystemUiBarsConfigTest {
     }
 
     @Test
+    public void heatOrderRequiresEachIndicatorOnce() {
+        assertEquals("23456789", BarOptions.heatOrder("", false));
+        assertEquals("23485679", BarOptions.heatOrder("23456788", true));
+        assertEquals("65234789", BarOptions.heatOrder("65234789", true));
+    }
+
+    @Test
+    public void stackedTimeDefaultsToCenter() {
+        assertEquals(1, SystemUiBarsConfig.getInt(prefs, BarOptions.TIME_ALIGN));
+        values.put(BarOptions.TIME_ALIGN, 0);
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.TIME_ALIGN));
+        values.put(BarOptions.TIME_ALIGN, 3);
+        assertEquals(1, SystemUiBarsConfig.getInt(prefs, BarOptions.TIME_ALIGN));
+    }
+
+    @Test
     public void heatingLayoutRespectsLegacyChoiceUntilExplicitlyChanged() {
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_LAYOUT));
         values.put(BarOptions.HEAT_STACK, true);

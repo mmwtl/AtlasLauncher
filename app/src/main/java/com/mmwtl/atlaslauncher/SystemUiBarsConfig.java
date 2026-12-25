@@ -207,7 +207,7 @@ final class SystemUiBarsConfig {
     };
 
     static final String[] STRING_KEYS = {
-            BarOptions.AA_BT_PHONE,
+            BarOptions.AA_BT_PHONE, BarOptions.HEAT_ORDER, BarOptions.HEAT_ROWS,
             BarOptions.icon("back"), BarOptions.icon("home"), BarOptions.icon("recents"),
             BarOptions.icon("all_apps"), BarOptions.icon("car_settings"), BarOptions.icon("climate"),
             BOTTOM_ALL_APPS_TARGET,
@@ -230,7 +230,7 @@ final class SystemUiBarsConfig {
 
     static final String[] INT_KEYS = {
             BarOptions.CLOCK_TEXT, BarOptions.DATE_TEXT, BarOptions.TEMP_TEXT, BarOptions.FUEL_TEXT,
-            BarOptions.FUEL_COLOR, BarOptions.HEAT_COLOR, BarOptions.HEAT_ICONS, BarOptions.HEAT_LAYOUT, BarOptions.ROUNDING, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON, BarOptions.MEDIA_TRANSPARENCY,
+            BarOptions.FUEL_COLOR, BarOptions.HEAT_COLOR, BarOptions.HEAT_ICONS, BarOptions.HEAT_LAYOUT, BarOptions.TIME_ALIGN, BarOptions.ROUNDING, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON, BarOptions.MEDIA_TRANSPARENCY,
             Backdrop.TIME.transparency, Backdrop.DATE.transparency, Backdrop.TEMP.transparency, Backdrop.CONNECTIONS.transparency,
             Backdrop.PROJECTION.transparency, Backdrop.FUEL.transparency, Backdrop.HEATING.transparency,
             BarOptions.ZONES, BarOptions.BOTTOM_TEMP_STYLE, BarOptions.BOTTOM_TEMP_SPACING,
@@ -360,6 +360,7 @@ final class SystemUiBarsConfig {
     }
 
     static int defaultInt(String key) {
+        if (BarOptions.TIME_ALIGN.equals(key)) return 1;
         if (BarOptions.ROUNDING.equals(key)) return BarOptions.DEFAULT_ROUNDING;
         if (BarOptions.CLOCK_TEXT.equals(key) || BarOptions.DATE_TEXT.equals(key)
                 || BarOptions.TEMP_TEXT.equals(key) || BarOptions.FUEL_TEXT.equals(key) || BarOptions.TEXT.equals(key)
@@ -453,6 +454,7 @@ final class SystemUiBarsConfig {
                 || BarOptions.ZONES.equals(key) || BarOptions.BOTTOM_TEMP_SPACING.equals(key)) return Math.max(0, Math.min(100, raw));
         if (BarOptions.BOTTOM_TEMP_STYLE.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
         if (BarOptions.FUEL_COLOR.equals(key) || BarOptions.HEAT_COLOR.equals(key)) return raw >= 0 && raw <= 3 ? raw : 0;
+        if (BarOptions.TIME_ALIGN.equals(key)) return raw >= 0 && raw <= 2 ? raw : 1;
         if (BarOptions.HEAT_ICONS.equals(key)) return raw == 1 ? 1 : 0;
         if (BarOptions.HEAT_LAYOUT.equals(key) || BarOptions.MEDIA_COLOR.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
         if (BarOptions.COLORS.equals(key)) return Math.max(0, Math.min(2, raw));

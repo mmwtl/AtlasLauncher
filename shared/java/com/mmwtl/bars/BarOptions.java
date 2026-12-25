@@ -19,6 +19,20 @@ public final class BarOptions {
     public static final String TIME_STACK = "sysui_bar_time_stack";
     public static final String CLOCK_TEXT = "sysui_bar_clock_text_pct";
     public static final String DATE_TEXT = "sysui_bar_date_text_pct";
+    public static final String TIME_ALIGN = "sysui_bar_time_align";
+    public static final String HEAT_ORDER = "sysui_bar_heat_order";
+    public static final String HEAT_ROWS = "sysui_bar_heat_rows";
+
+    // VEHICLE indices in reading order, four per row when stacked.
+    public static String heatOrder(String value, boolean stacked) {
+        String fallback = stacked ? "23485679" : "23456789";
+        if (value == null || value.length() != fallback.length()) return fallback;
+        for (int i = 0; i < fallback.length(); i++) {
+            if (value.indexOf(fallback.charAt(i)) < 0) return fallback;
+        }
+        return value;
+    }
+
     public static final String HEATING = "heating";
     public static final String HEAT_COLOR = "sysui_bar_heating_color";
     public static final String HEAT_ICONS = "sysui_bar_heating_icons";
