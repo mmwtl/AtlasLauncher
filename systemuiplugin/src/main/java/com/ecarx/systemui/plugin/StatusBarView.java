@@ -977,7 +977,7 @@ final class StatusBarView extends FrameLayout {
             if (BarOrder.DIVIDER.equals(child.getTag())) child.setBackgroundColor((primary & 0xFFFFFF) | 0x60000000);
         }
         clockView.setTextColor(primary);
-        dateView.setTextColor(muted);
+        dateView.setTextColor(primary);
         appChipView.setTextColor(primary);
         appChipBg.setColor(pillFill);
 
