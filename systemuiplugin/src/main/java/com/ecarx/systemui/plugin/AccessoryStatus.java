@@ -229,6 +229,7 @@ final class AccessoryStatus {
         }
         int layout = options.getInt(BarOptions.HEAT_LAYOUT, options.getBoolean(BarOptions.HEAT_STACK) ? 1 : 0);
         boolean heatStack = layout == 1;
+        boolean oemHeat = options.getInt(BarOptions.HEAT_ICONS) == 1;
         showDiagram = layout == 2;
         boolean background = options.getBoolean(BarOptions.HEAT_BACKGROUND) && heatTransparency < 100;
         if (heatStack != (heating.getOrientation() == LinearLayout.VERTICAL)) {
@@ -275,6 +276,7 @@ final class AccessoryStatus {
             } else {
                 side = Math.min(side, heatHeight);
                 fitRow(label, heatHeight);
+                icons[i].setOemHeat(oemHeat);
             }
             icons[i].setBounds(0, 0, side, side);
             label.setCompoundDrawables(temperature && !showIcons ? null : icons[i], null, null, null);

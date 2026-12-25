@@ -291,6 +291,7 @@ final class BarIcons {
         }
 
         private String heatLevel;
+        private boolean oemHeat;
 
         String heatLevel() {
             return heatLevel;
@@ -299,6 +300,13 @@ final class BarIcons {
         void setHeatLevel(String value) {
             heatLevel = value;
             invalidateSelf();
+        }
+
+        void setOemHeat(boolean value) {
+            if (oemHeat != value) {
+                oemHeat = value;
+                invalidateSelf();
+            }
         }
 
         private void drawHeatLevel(Canvas canvas, float u, float x, float baseline, float size) {
@@ -397,6 +405,8 @@ final class BarIcons {
                 }
                 rect.set(3f * u, 3f * u, 21f * u, 21f * u);
                 canvas.drawBitmap(customBitmap, null, rect, bitmapPaint);
+            } else if (oemHeat && OemHeatIcons.draw(canvas, kind, heatLevel, size, activeColor, fillPaint)) {
+                // Drawn by OemHeatIcons.
             } else switch (kind) {
                 case BACK:
                     path.reset();

@@ -119,6 +119,12 @@ public class SystemUiBarsConfigTest {
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_LAYOUT));
         values.put(BarOptions.HEAT_LAYOUT, 3);
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_LAYOUT));
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.INT_KEYS).contains(BarOptions.HEAT_ICONS));
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_ICONS));
+        values.put(BarOptions.HEAT_ICONS, 1);
+        assertEquals(1, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_ICONS));
+        values.put(BarOptions.HEAT_ICONS, 2);
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_ICONS));
     }
 
     @Test
