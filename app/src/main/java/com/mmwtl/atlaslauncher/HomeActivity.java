@@ -143,7 +143,7 @@ public final class HomeActivity extends Activity {
     private static final int BIND_SOURCE_LIST = 5;
     static final int FUEL_WIDGET_ID = -1;
     private static final int CLOCK_WIDGET_ID = -2;
-    private static final int DOCK_WIDGET_ID = -3;
+    static final int DOCK_WIDGET_ID = -3;
     private static final int VOLUME_WIDGET_ID = -4;
     private static final int CONNECTIVITY_WIDGET_ID = -5;
     private static final int TEXT_WIDGET_ID = -6;
@@ -715,7 +715,7 @@ public final class HomeActivity extends Activity {
         int sourceListId = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getInt(SOURCE_LIST_WIDGET, AppWidgetManager.INVALID_APPWIDGET_ID);
         // Power loss during binding or configuration leaves bound IDs that no placement owns.
-        if (hadLayout && !layoutUnreadable && !HomeSnapshots.recovered) {
+        if (hadLayout && !layoutUnreadable && !HomeSnapshots.recovered && !HomeSnapshots.paused()) {
             for (int id : widgetHost.getAppWidgetIds())
                 if (id != pendingWidgetId && id != sourceListId && widgets.stream().noneMatch(placement -> placement.id == id))
                     widgetHost.deleteAppWidgetId(id);
@@ -790,6 +790,7 @@ public final class HomeActivity extends Activity {
 
     @Override public void onResume() {
         super.onResume();
+        HomeSnapshots.offerRecovery(this);
         wallpaperView.removeCallbacks(markPaused);
         pausedSinceResume = false;
         // The system 12/24-hour setting may have changed while HOME was in the background.

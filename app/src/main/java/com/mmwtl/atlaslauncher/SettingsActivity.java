@@ -1148,6 +1148,7 @@ public final class SettingsActivity extends ScaledActivity {
                         + "тему и масштаб. Экспорт отправляет файл через «Поделиться» — например, себе в Telegram. "
                         + "Разрешения не переносятся. Свои картинки и видео фона и виджеты приложений восстанавливаются, "
                         + "только пока они есть на этом ГУ: после переустановки виджеты приложений нужно добавить заново.");
+        action(backup, "Восстановить из локальной копии", () -> HomeSnapshots.choose(this));
         action(backup, "Экспортировать настройки в JSON", this::exportBackup);
         action(backup, "Импортировать настройки из JSON", this::chooseBackup);
 
