@@ -2653,7 +2653,8 @@ public final class SettingsActivity extends ScaledActivity {
                     boolean settings = isTop
                             ? Backdrop.forItem(id) != null || "wpc".equals(id) || "media".equals(id) || "app_chip".equals(id)
                             : java.util.Arrays.asList(BarOptions.ACTIONS).contains(id)
-                                    || id.startsWith("shortcut_") || "volume".equals(id);
+                                    || id.startsWith("shortcut_") || "volume".equals(id)
+                                    || "temp_left".equals(id) || "temp_right".equals(id);
                     if (settings) {
                         ImageView gear = new ImageView(this);
                         gear.setImageResource(R.drawable.ic_bar_settings);
@@ -2811,6 +2812,12 @@ public final class SettingsActivity extends ScaledActivity {
         } else if ("volume".equals(id)) {
             toggle(box, "Компактная громкость", SystemUiBarsConfig.BOTTOM_VOLUME_COMPACT, false, notify);
             box.addView(hint("Вместо кнопок «−» и «+» останется уровень громкости. Нажатие открывает шкалу."));
+        } else if ("temp_left".equals(id) || "temp_right".equals(id)) {
+            barChoice(box, "Кнопки регулировки", BarOptions.BOTTOM_TEMP_STYLE,
+                    new String[]{"− и +", "< и >"}, notify);
+            addBarSlider(box, "Расстояние до кнопок", BarOptions.BOTTOM_TEMP_SPACING, 0, 100, notify);
+            box.addView(hint("Общая настройка для температуры водителя и пассажира. "
+                    + "Меньшее значение сдвигает кнопки ближе к цифрам."));
         } else {
             boolean shortcut = id.startsWith("shortcut_");
             String key = barElementPrefKey(id, false);
@@ -4856,7 +4863,8 @@ public final class SettingsActivity extends ScaledActivity {
                 boolean hasGear = isTop
                         ? Backdrop.forItem(id) != null || "wpc".equals(id) || "media".equals(id) || "app_chip".equals(id)
                         : Arrays.asList(BarOptions.ACTIONS).contains(id)
-                                || id.startsWith("shortcut_") || "volume".equals(id);
+                                || id.startsWith("shortcut_") || "volume".equals(id)
+                                || "temp_left".equals(id) || "temp_right".equals(id);
                 if (!hasGear) continue;
                 Runnable openGear = () -> showBarOptions(id, label, isTop, notify);
                 String itemPath = basePath + " → " + label;
@@ -4912,6 +4920,10 @@ public final class SettingsActivity extends ScaledActivity {
                 } else if ("volume".equals(id)) {
                     extra.add(new SettingsSearch.Entry(barsTab, "Компактная громкость", itemPath,
                             "убрать плюс минус шкала звук", true, target, expList, openGear));
+                } else if ("temp_left".equals(id) || "temp_right".equals(id)) {
+                    extra.add(new SettingsSearch.Entry(barsTab, "Кнопки и расстояние · " + label, itemPath,
+                            "стрелки плюс минус < > отступ расстояние ближе цифры температура климат",
+                            true, target, expList, openGear));
                 } else {
                     String extraKw = "иконка значок свои иконки импорт png webp монохром";
                     if (id.startsWith("shortcut_") || "all_apps".equals(id) || "climate".equals(id)) {

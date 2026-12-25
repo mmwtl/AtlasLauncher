@@ -142,6 +142,8 @@ final class NavBarController {
     private BarIcons.IconDrawable shortcutCustom3Fallback;
     private TextView tempLeftView;
     private TextView tempRightView;
+    private TempControls tempLeftControls;
+    private TempControls tempRightControls;
     private BarIcons.IconDrawable climateIcon;
     private LinearLayout volGroupView;
     private View volDownBtnView;
@@ -430,6 +432,8 @@ final class NavBarController {
         shortcutCustom3Fallback = null;
         tempLeftView = null;
         tempRightView = null;
+        tempLeftControls = null;
+        tempRightControls = null;
         climateIcon = null;
         volGroupView = null;
         volDownBtnView = null;
@@ -553,6 +557,7 @@ final class NavBarController {
         applyWindowState(lastWindowState);
         applyElementVisibility();
         applyVolumeStyle();
+        applyTempStyle();
         refreshShortcutIcons();
         if (navWindowRoot != null && hasHvacControls()) {
             hvacControl.refreshAsync();
@@ -870,19 +875,21 @@ final class NavBarController {
                 custom3ImgOut, custom3FbOut, bindLiveRefs, () -> launchShortcutSlot(config.bottomShortcutCustom3Target));
 
         // Climate cluster: [Driver Temp] [Climate button] [Passenger Temp]
-        TextView[] leftTempHolder = new TextView[1];
-        LinearLayout leftTemp = buildTempGroup(context, HvacControl.AREA_DRIVER, "Температура водителя",
-                leftTempHolder, bindLiveRefs);
+        TempControls leftTempCtl = buildTempGroup(context, HvacControl.AREA_DRIVER, "Температура водителя",
+                bindLiveRefs);
+        LinearLayout leftTemp = leftTempCtl.group;
         row.addView(leftTemp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.65f));
+        applyTempControlsStyle(leftTempCtl);
 
         View climate = addNavButton(context, row, BarIcons.Kind.CLIMATE, "Климат", 0.88f, climateIconDp, bindLiveRefs,
                 v -> triggerClimateAction(),
                 this::triggerClimatePowerToggle);
 
-        TextView[] rightTempHolder = new TextView[1];
-        LinearLayout rightTemp = buildTempGroup(context, HvacControl.AREA_PASSENGER, "Температура пассажира",
-                rightTempHolder, bindLiveRefs);
+        TempControls rightTempCtl = buildTempGroup(context, HvacControl.AREA_PASSENGER, "Температура пассажира",
+                bindLiveRefs);
+        LinearLayout rightTemp = rightTempCtl.group;
         row.addView(rightTemp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.65f));
+        applyTempControlsStyle(rightTempCtl);
 
         // Volume group: [-] [Mute / Level] [+] or compact [Icon + Level] with vertical popup
         LinearLayout volGroup = new LinearLayout(context);
@@ -981,8 +988,10 @@ final class NavBarController {
             shortcutCustom2Fallback = custom2FbOut[0];
             shortcutCustom3Img = custom3ImgOut[0];
             shortcutCustom3Fallback = custom3FbOut[0];
-            tempLeftView = leftTempHolder[0];
-            tempRightView = rightTempHolder[0];
+            tempLeftView = leftTempCtl.value;
+            tempRightView = rightTempCtl.value;
+            tempLeftControls = leftTempCtl;
+            tempRightControls = rightTempCtl;
             volGroupView = volGroup;
             volDownBtnView = volDown;
             volUpBtnView = volUp;
@@ -997,6 +1006,7 @@ final class NavBarController {
 
             applyElementVisibility();
             applyVolumeStyle();
+            applyTempStyle();
             refreshShortcutIcons();
             applyCurrentTheme();
             refreshVolumeDisplay();
@@ -1134,15 +1144,112 @@ final class NavBarController {
         img.setImageDrawable(appIcon != null ? appIcon : fallback);
     }
 
-    private LinearLayout buildTempGroup(Context context, int area, String labelDesc,
-                                        TextView[] valueOut, boolean bindLiveRefs) {
-        LinearLayout group = new LinearLayout(context);
-        group.setOrientation(LinearLayout.HORIZONTAL);
-        group.setGravity(Gravity.CENTER);
+    private static final class TempGroupLayout extends LinearLayout {
+        int maxWidthPx;
+
+        TempGroupLayout(Context context) {
+            super(context);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER);
+            setClipChildren(false);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int mode = MeasureSpec.getMode(widthSpec);
+            int size = MeasureSpec.getSize(widthSpec);
+            int pad = (maxWidthPx > 0 && mode == MeasureSpec.EXACTLY && size > maxWidthPx)
+                    ? (size - maxWidthPx) / 2 : 0;
+            if (getPaddingLeft() != pad || getPaddingRight() != pad) {
+                setPadding(pad, 0, pad, 0);
+            }
+            super.onMeasure(widthSpec, heightSpec);
+        }
+    }
+
+    private static final class TempControls {
+        final TempGroupLayout group;
+        final FrameLayout downBtn;
+        final FrameLayout valBtn;
+        final FrameLayout upBtn;
+        final ImageView downImg;
+        final ImageView upImg;
+        final BarIcons.IconDrawable downIcon;
+        final BarIcons.IconDrawable upIcon;
+        final TextView value;
+
+        TempControls(TempGroupLayout group, FrameLayout downBtn, FrameLayout valBtn, FrameLayout upBtn,
+                     ImageView downImg, ImageView upImg,
+                     BarIcons.IconDrawable downIcon, BarIcons.IconDrawable upIcon, TextView value) {
+            this.group = group;
+            this.downBtn = downBtn;
+            this.valBtn = valBtn;
+            this.upBtn = upBtn;
+            this.downImg = downImg;
+            this.upImg = upImg;
+            this.downIcon = downIcon;
+            this.upIcon = upIcon;
+            this.value = value;
+        }
+    }
+
+    private void applyTempStyle() {
+        applyTempControlsStyle(tempLeftControls);
+        applyTempControlsStyle(tempRightControls);
+    }
+
+    private void applyTempControlsStyle(TempControls controls) {
+        if (controls == null) return;
+        boolean arrows = config != null && config.options != null
+                && config.options.getInt(BarOptions.BOTTOM_TEMP_STYLE, 0) == 1;
+        int spacingPct = config != null && config.options != null
+                ? Math.max(0, Math.min(100, config.options.getInt(BarOptions.BOTTOM_TEMP_SPACING, 100))) : 100;
+        float t = spacingPct / 100f;
+
+        controls.downIcon.setIcon(arrows ? BarIcons.Kind.TEMP_DOWN : BarIcons.Kind.VOL_DOWN, null);
+        controls.upIcon.setIcon(arrows ? BarIcons.Kind.TEMP_UP : BarIcons.Kind.VOL_UP, null);
+
+        float groupWeight = 1.95f + 0.70f * t;
+        updateWeight(controls.group, groupWeight);
+        float stepWeight = 0.56f + 0.06f * t;
+        float valWeight = 1.05f + 0.25f * t;
+        updateWeight(controls.downBtn, stepWeight);
+        updateWeight(controls.valBtn, valWeight);
+        updateWeight(controls.upBtn, stepWeight);
+
+        int maxW = spacingPct >= 100 ? 0 : dp(Math.round((204f + 106f * t) * contentScale()));
+        if (controls.group.maxWidthPx != maxW) {
+            controls.group.maxWidthPx = maxW;
+            controls.group.requestLayout();
+        }
+
+        float shift = dp(Math.round((1f - t) * scaledDp(arrows ? 16 : 10)));
+        controls.downImg.setTranslationX(shift);
+        controls.upImg.setTranslationX(-shift);
+    }
+
+    private static void updateWeight(View view, float targetWeight) {
+        ViewGroup.LayoutParams raw = view.getLayoutParams();
+        if (raw instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) raw;
+            if (Math.abs(lp.weight - targetWeight) > 0.001f) {
+                lp.weight = targetWeight;
+                view.setLayoutParams(lp);
+            }
+        }
+    }
+
+    private TempControls buildTempGroup(Context context, int area, String labelDesc,
+                                        boolean bindLiveRefs) {
+        TempGroupLayout group = new TempGroupLayout(context);
 
         int tempIconDp = scaledDp(58);
-        addNavButton(context, group, BarIcons.Kind.VOL_DOWN, labelDesc + " меньше", 0.62f, tempIconDp, bindLiveRefs,
+        FrameLayout downBtn = (FrameLayout) addNavButton(context, group, BarIcons.Kind.VOL_DOWN,
+                labelDesc + " меньше", 0.62f, tempIconDp, bindLiveRefs,
                 v -> hvacControl.stepTemperature(area, -HvacControl.TEMP_STEP), null);
+        downBtn.setClipChildren(false);
+        ImageView downImg = (ImageView) downBtn.getChildAt(0);
+        BarIcons.IconDrawable downIcon = (BarIcons.IconDrawable) downImg.getDrawable();
 
         FrameLayout valBtn = new FrameLayout(context);
         valBtn.setContentDescription(labelDesc);
@@ -1160,15 +1267,18 @@ final class NavBarController {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         group.addView(valBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.30f));
 
-        addNavButton(context, group, BarIcons.Kind.VOL_UP, labelDesc + " больше", 0.62f, tempIconDp, bindLiveRefs,
+        FrameLayout upBtn = (FrameLayout) addNavButton(context, group, BarIcons.Kind.VOL_UP,
+                labelDesc + " больше", 0.62f, tempIconDp, bindLiveRefs,
                 v -> hvacControl.stepTemperature(area, HvacControl.TEMP_STEP), null);
+        upBtn.setClipChildren(false);
+        ImageView upImg = (ImageView) upBtn.getChildAt(0);
+        BarIcons.IconDrawable upIcon = (BarIcons.IconDrawable) upImg.getDrawable();
 
-        valueOut[0] = value;
         if (bindLiveRefs) {
             themedTexts.add(value);
             rippleButtons.add(valBtn);
         }
-        return group;
+        return new TempControls(group, downBtn, valBtn, upBtn, downImg, upImg, downIcon, upIcon, value);
     }
 
     private void applyElementVisibility() {

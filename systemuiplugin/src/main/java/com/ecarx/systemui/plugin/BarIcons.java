@@ -159,6 +159,8 @@ final class BarIcons {
         CLIMATE,
         VOL_DOWN,
         VOL_UP,
+        TEMP_DOWN,
+        TEMP_UP,
         VOLUME,
         VOLUME_MUTE,
         BELL,
@@ -912,6 +914,22 @@ final class BarIcons {
                 case VOL_UP:
                     canvas.drawLine(6f * u, 12f * u, 18f * u, 12f * u, strokePaint);
                     canvas.drawLine(12f * u, 6f * u, 12f * u, 18f * u, strokePaint);
+                    break;
+
+                case TEMP_DOWN:
+                    path.reset();
+                    path.moveTo(14.75f * u, 6.5f * u);
+                    path.lineTo(9.25f * u, 12f * u);
+                    path.lineTo(14.75f * u, 17.5f * u);
+                    canvas.drawPath(path, strokePaint);
+                    break;
+
+                case TEMP_UP:
+                    path.reset();
+                    path.moveTo(9.25f * u, 6.5f * u);
+                    path.lineTo(14.75f * u, 12f * u);
+                    path.lineTo(9.25f * u, 17.5f * u);
+                    canvas.drawPath(path, strokePaint);
                     break;
 
                 case VOLUME:

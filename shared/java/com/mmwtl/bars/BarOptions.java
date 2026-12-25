@@ -45,6 +45,8 @@ public final class BarOptions {
     public static final String MEDIA_TRANSPARENCY = "sysui_bar_media_transparency";
     public static final String ZONES = "sysui_bar_bottom_zone_transparency";
     public static final String SPACES = "sysui_bar_bottom_spaces";
+    public static final String BOTTOM_TEMP_STYLE = "sysui_bar_bottom_temp_style";
+    public static final String BOTTOM_TEMP_SPACING = "sysui_bar_bottom_temp_spacing_pct";
     public static final String HIDE_DELAY = "sysui_bar_bottom_hide_delay_sec";
     public static final int MAX_HIDE_DELAY = 30;
     public static final int HIDE_DELAY_NEVER = -1;

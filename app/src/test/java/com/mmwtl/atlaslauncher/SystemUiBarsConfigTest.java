@@ -188,6 +188,21 @@ public class SystemUiBarsConfigTest {
         values.put(BarOptions.HIDE_DELAY, -3);
         assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.HIDE_DELAY));
         assertEquals(0, BarOptions.hideDelayIndex(0));
+
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.INT_KEYS).contains(BarOptions.BOTTOM_TEMP_STYLE));
+        assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.INT_KEYS).contains(BarOptions.BOTTOM_TEMP_SPACING));
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.BOTTOM_TEMP_STYLE));
+        assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.BOTTOM_TEMP_SPACING));
+        values.put(BarOptions.BOTTOM_TEMP_STYLE, 1);
+        assertEquals(1, SystemUiBarsConfig.getInt(prefs, BarOptions.BOTTOM_TEMP_STYLE));
+        values.put(BarOptions.BOTTOM_TEMP_STYLE, 7);
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.BOTTOM_TEMP_STYLE));
+        values.put(BarOptions.BOTTOM_TEMP_SPACING, 35);
+        assertEquals(35, SystemUiBarsConfig.getInt(prefs, BarOptions.BOTTOM_TEMP_SPACING));
+        values.put(BarOptions.BOTTOM_TEMP_SPACING, -10);
+        assertEquals(0, SystemUiBarsConfig.getInt(prefs, BarOptions.BOTTOM_TEMP_SPACING));
+        values.put(BarOptions.BOTTOM_TEMP_SPACING, 150);
+        assertEquals(100, SystemUiBarsConfig.getInt(prefs, BarOptions.BOTTOM_TEMP_SPACING));
     }
 
     @Test

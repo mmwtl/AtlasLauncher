@@ -233,7 +233,8 @@ final class SystemUiBarsConfig {
             BarOptions.FUEL_COLOR, BarOptions.HEAT_COLOR, BarOptions.HEAT_LAYOUT, BarOptions.ROUNDING, BarOptions.TEXT, BarOptions.COLORS, BarOptions.MEDIA_COLOR, BarOptions.MEDIA_ICON, BarOptions.MEDIA_TRANSPARENCY,
             Backdrop.TIME.transparency, Backdrop.DATE.transparency, Backdrop.TEMP.transparency, Backdrop.CONNECTIONS.transparency,
             Backdrop.PROJECTION.transparency, Backdrop.FUEL.transparency, Backdrop.HEATING.transparency,
-            BarOptions.ZONES, BarOptions.HIDE_DELAY, BarOptions.GLASS,
+            BarOptions.ZONES, BarOptions.BOTTOM_TEMP_STYLE, BarOptions.BOTTOM_TEMP_SPACING,
+            BarOptions.HIDE_DELAY, BarOptions.GLASS,
             TOP_HEIGHT_DP,
             BOTTOM_HEIGHT_DP,
             MEDIA_TEXT_PCT, TOP_SCALE_PCT,
@@ -361,7 +362,8 @@ final class SystemUiBarsConfig {
     static int defaultInt(String key) {
         if (BarOptions.ROUNDING.equals(key)) return BarOptions.DEFAULT_ROUNDING;
         if (BarOptions.CLOCK_TEXT.equals(key) || BarOptions.DATE_TEXT.equals(key)
-                || BarOptions.TEMP_TEXT.equals(key) || BarOptions.FUEL_TEXT.equals(key) || BarOptions.TEXT.equals(key) || BarOptions.ZONES.equals(key)) return 100;
+                || BarOptions.TEMP_TEXT.equals(key) || BarOptions.FUEL_TEXT.equals(key) || BarOptions.TEXT.equals(key)
+                || BarOptions.ZONES.equals(key) || BarOptions.BOTTOM_TEMP_SPACING.equals(key)) return 100;
         if (BarOptions.MEDIA_TRANSPARENCY.equals(key) || Backdrop.HEATING.transparency.equals(key)) return 85;
         if (Backdrop.TIME.transparency.equals(key) || Backdrop.DATE.transparency.equals(key) || Backdrop.TEMP.transparency.equals(key)
                 || Backdrop.CONNECTIONS.transparency.equals(key) || Backdrop.PROJECTION.transparency.equals(key)) return 35;
@@ -447,7 +449,9 @@ final class SystemUiBarsConfig {
         if (MEDIA_TEXT_PCT.equals(key) || TOP_SCALE_PCT.equals(key) || BOTTOM_SCALE_PCT.equals(key)) return clampScalePct(raw);
         if (BarOptions.CLOCK_TEXT.equals(key) || BarOptions.DATE_TEXT.equals(key)
                 || BarOptions.TEMP_TEXT.equals(key) || BarOptions.FUEL_TEXT.equals(key) || BarOptions.TEXT.equals(key)) return clampScalePct(raw);
-        if (BarOptions.ROUNDING.equals(key) || key.endsWith("_background_transparency") || BarOptions.MEDIA_TRANSPARENCY.equals(key) || BarOptions.ZONES.equals(key)) return Math.max(0, Math.min(100, raw));
+        if (BarOptions.ROUNDING.equals(key) || key.endsWith("_background_transparency") || BarOptions.MEDIA_TRANSPARENCY.equals(key)
+                || BarOptions.ZONES.equals(key) || BarOptions.BOTTOM_TEMP_SPACING.equals(key)) return Math.max(0, Math.min(100, raw));
+        if (BarOptions.BOTTOM_TEMP_STYLE.equals(key)) return raw == 1 ? 1 : 0;
         if (BarOptions.FUEL_COLOR.equals(key) || BarOptions.HEAT_COLOR.equals(key)) return raw >= 0 && raw <= 3 ? raw : 0;
         if (BarOptions.HEAT_LAYOUT.equals(key) || BarOptions.MEDIA_COLOR.equals(key)) return raw >= 0 && raw <= 2 ? raw : 0;
         if (BarOptions.COLORS.equals(key)) return Math.max(0, Math.min(2, raw));
