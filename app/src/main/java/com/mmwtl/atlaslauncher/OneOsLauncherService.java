@@ -1,5 +1,6 @@
 package com.mmwtl.atlaslauncher;
 
+import com.mmwtl.bars.LauncherTrace;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -78,6 +79,7 @@ final class OneOsLauncherService implements ServiceConnection {
         protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
             if (code == TX_GET_SHORTCUTS) {
                 data.enforceInterface(SHORTCUTS_SERVICE);
+                LauncherTrace.transaction(SERVICE_SHORTCUTS, code);
                 data.readString();
                 if (reply != null) {
                     reply.writeNoException();
@@ -100,6 +102,7 @@ final class OneOsLauncherService implements ServiceConnection {
                 return super.onTransact(code, data, reply, flags);
             }
             data.enforceInterface(LAUNCHER_SERVICE);
+            LauncherTrace.transaction(SERVICE_LAUNCHER, code);
             switch (code) {
                 case TX_REGISTER_HOME_LISTENER:
                     registerListener(homeListeners, data.readStrongBinder());
@@ -155,6 +158,7 @@ final class OneOsLauncherService implements ServiceConnection {
             bound = context.bindService(
                     new Intent().setClassName(API_PACKAGE, API_SERVICE),
                     this, Context.BIND_AUTO_CREATE);
+            LauncherTrace.event("OneOS bind=" + bound);
             if (!bound) return;
             thread.start();
             worker = new Handler(thread.getLooper());
@@ -239,8 +243,12 @@ final class OneOsLauncherService implements ServiceConnection {
             data.writeStrongBinder(binder);
             if (manager.transact(TX_ADD_SERVICE, data, reply, 0)) {
                 reply.readException();
+                LauncherTrace.event("addService returned " + type);
+            } else {
+                LauncherTrace.event("addService rejected " + type);
             }
         } catch (RemoteException | RuntimeException e) {
+            LauncherTrace.event("addService failed " + type + " " + e.getClass().getSimpleName());
             Log.w(TAG, "Cannot register OneOS service " + type, e);
         } finally {
             data.recycle();

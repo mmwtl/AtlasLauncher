@@ -1,5 +1,6 @@
 package com.mmwtl.atlaslauncher;
 
+import com.mmwtl.bars.LauncherTrace;
 import android.Manifest;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -471,6 +472,7 @@ public final class HomeActivity extends Activity {
     // Settings only write the prefs; HOME applies each change, also while it is hidden under them.
     private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener = (prefs, key) -> {
         if (key == null) return;
+        if (LauncherTrace.LOG.equals(key)) LauncherTrace.enabled = prefs.getBoolean(key, false);
         // Settings of the second and later built-in widgets of a kind end with the widget ID.
         switch (BuiltInWidgets.baseKey(key)) {
             case WALLPAPER_BY_MODE: switchWallpaperMode(); break;
@@ -714,9 +716,16 @@ public final class HomeActivity extends Activity {
         multiplePagesEnabled(this);
         widgetsHidden = prefs.getBoolean(WIDGETS_HIDDEN, false)
                 && (prefs.getBoolean(HIDE_BY_DOUBLE_TAP, false) || prefs.getBoolean(HIDE_BY_PANEL_HOME, false));
-        oneOsLauncher = new OneOsLauncherService(this);
-        oneOsLauncher.setState(false, !widgetsHidden, currentPage);
-        oneOsLauncher.start();
+        SharedPreferences bootPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        LauncherTrace.enabled = bootPrefs.getBoolean(LauncherTrace.LOG, false);
+        boolean emulate = bootPrefs.getBoolean(LauncherTrace.EMULATE, false);
+        LauncherTrace.event("HOME create emulate=" + emulate + " forceLauncher3="
+                + bootPrefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false));
+        if (emulate) {
+            oneOsLauncher = new OneOsLauncherService(this);
+            oneOsLauncher.setState(false, !widgetsHidden, currentPage);
+            oneOsLauncher.start();
+        }
         int sourceListId = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getInt(SOURCE_LIST_WIDGET, AppWidgetManager.INVALID_APPWIDGET_ID);
         // Power loss during binding or configuration leaves bound IDs that no placement owns.
@@ -811,6 +820,7 @@ public final class HomeActivity extends Activity {
         // Like Launcher3: OneOS LifeControlService starts its last boot stage (hvac, settings, gesture and
         // other OEM services, night mode) only on this broadcast from the first resume of HOME.
         if (startupPending) {
+            LauncherTrace.event("HOME resume, sending launcher3.startup");
             sendBroadcast(new Intent("com.android.launcher3.startup"));
             // Posted before the window is attached, the delays count from the first frame.
             boolean forceLauncher3 = getSharedPreferences(PREFS, MODE_PRIVATE)
@@ -835,13 +845,18 @@ public final class HomeActivity extends Activity {
                     || !prefs.getBoolean(StockHomeRedirectService.ENABLED, false)
                     || !StockHomeRedirectService.isActive(this)) return;
         }
-        if (getSystemService(DisplayManager.class).getDisplay(HIDDEN_DISPLAY_ID) == null) return;
+        if (getSystemService(DisplayManager.class).getDisplay(HIDDEN_DISPLAY_ID) == null) {
+            LauncherTrace.event("Launcher3 display missing");
+            return;
+        }
         try {
             startActivity(new Intent(Intent.ACTION_MAIN).setClassName("com.android.launcher3", "com.android.launcher3.Launcher")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     ActivityOptions.makeBasic().setLaunchDisplayId(HIDDEN_DISPLAY_ID).toBundle());
+            LauncherTrace.event("Launcher3 start requested on display " + HIDDEN_DISPLAY_ID);
             launcher3Preloaded = true;
         } catch (ActivityNotFoundException | SecurityException e) {
+            LauncherTrace.event("Launcher3 start failed " + e.getClass().getSimpleName());
             Log.w("AtlasLauncher", "Cannot open Launcher3 under the boot logo", e);
         }
     }

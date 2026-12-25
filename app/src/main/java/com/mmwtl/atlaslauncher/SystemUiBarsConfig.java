@@ -1,5 +1,6 @@
 package com.mmwtl.atlaslauncher;
 
+import com.mmwtl.bars.LauncherTrace;
 import com.mmwtl.bars.BarOptions;
 import com.mmwtl.bars.BarOptions.Backdrop;
 import com.mmwtl.bars.BarOrder;
@@ -160,6 +161,7 @@ final class SystemUiBarsConfig {
     static final int SCALE_STEP_PCT = 5;
 
     static final String[] BOOL_KEYS = {
+            LauncherTrace.EMULATE, LauncherTrace.LOG,
             Backdrop.TIME.enabled, Backdrop.DATE.enabled, Backdrop.TEMP.enabled, Backdrop.CONNECTIONS.enabled, Backdrop.PROJECTION.enabled,
             BarOptions.FUEL_BACKGROUND, BarOptions.FUEL_ICON,
             BarOptions.FUEL_ONLY, BarOptions.TEMP_STACK, BarOptions.TEMP_ICONS, BarOptions.TIME_STACK, BarOptions.vehicle(BarOptions.FUEL),
@@ -272,6 +274,7 @@ final class SystemUiBarsConfig {
     }
 
     static boolean defaultBool(String key) {
+        if (LauncherTrace.EMULATE.equals(key) || LauncherTrace.LOG.equals(key)) return false;
         if (Backdrop.TIME.enabled.equals(key) || Backdrop.DATE.enabled.equals(key) || Backdrop.TEMP.enabled.equals(key)
                 || Backdrop.CONNECTIONS.enabled.equals(key) || Backdrop.PROJECTION.enabled.equals(key)) return false;
         if (BarOptions.FUEL_ICON.equals(key) || BarOptions.FUEL_ONLY.equals(key) || BarOptions.TIME_STACK.equals(key) || BarOptions.TEMP_STACK.equals(key)

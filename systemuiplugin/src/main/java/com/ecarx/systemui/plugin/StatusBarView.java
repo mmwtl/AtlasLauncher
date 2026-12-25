@@ -1,5 +1,6 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.LauncherTrace;
 import com.mmwtl.bars.BarOptions;
 import com.mmwtl.bars.BarOptions.Backdrop;
 
@@ -671,6 +672,8 @@ final class StatusBarView extends FrameLayout {
 
     void applyConfig(BarConfig newConfig) {
         this.config = newConfig != null ? newConfig : BarConfig.DEFAULT;
+        LauncherTrace.enabled = config.options.getBoolean(LauncherTrace.LOG);
+        if (attachedToWindow && calls != null) calls.setDockEmulation(config.options.getBoolean(LauncherTrace.EMULATE));
         projectionController.setCarPlayUsbAuto(config.carPlayUsbAuto);
         projectionController.setAndroidAutoNoUi(config.options.getBoolean(BarOptions.AA_NO_UI));
         if (this.config.onHomeHint) {
@@ -1045,6 +1048,7 @@ final class StatusBarView extends FrameLayout {
         mediaTracker.start();
         calls = new OneOsCalls(safeContext, this::showCall, MainActivity::currentDockStatus);
         calls.start();
+        calls.setDockEmulation(config.options.getBoolean(LauncherTrace.EMULATE));
         projectionController.start();
         syncLocationTracking();
         accessories.update(config);

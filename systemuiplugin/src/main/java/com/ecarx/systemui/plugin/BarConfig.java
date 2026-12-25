@@ -1,5 +1,6 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.LauncherTrace;
 import com.mmwtl.bars.BarOptions;
 import com.mmwtl.bars.BarOptions.Backdrop;
 import com.mmwtl.bars.BarAppearance;
@@ -382,6 +383,8 @@ final class BarConfig {
         options.putString(BarOptions.HEAT_ORDER, colStr(c, BarOptions.HEAT_ORDER));
         options.putString(BarOptions.HEAT_ROWS, colStr(c, BarOptions.HEAT_ROWS));
         options.putString(BarOptions.AA_BT_PHONE, colStr(c, BarOptions.AA_BT_PHONE));
+        options.putBoolean(LauncherTrace.EMULATE, colBool(c, LauncherTrace.EMULATE, false));
+        options.putBoolean(LauncherTrace.LOG, colBool(c, LauncherTrace.LOG, false));
         options.putBoolean(BarOptions.AA_NO_UI, colBool(c, BarOptions.AA_NO_UI, false));
         options.putBoolean(BarOptions.WPC_PIN, colBool(c, BarOptions.WPC_PIN, false));
         options.putBoolean(BarOptions.GPS_COUNT, colBool(c, BarOptions.GPS_COUNT, false));

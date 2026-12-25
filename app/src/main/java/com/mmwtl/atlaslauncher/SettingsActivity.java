@@ -1,5 +1,6 @@
 package com.mmwtl.atlaslauncher;
 
+import com.mmwtl.bars.LauncherTrace;
 import com.mmwtl.bars.BarOptions;
 import com.mmwtl.bars.BarOptions.Backdrop;
 import com.mmwtl.bars.BarOrder;
@@ -2295,6 +2296,8 @@ public final class SettingsActivity extends ScaledActivity {
             if (pinnedNow) parts.add("Прибиты со старта");
             else if (autoNow) parts.add("Через лаунчер");
             if (prefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false)) parts.add("Launcher3");
+            if (prefs.getBoolean(LauncherTrace.EMULATE, false)) parts.add("Binder");
+            if (prefs.getBoolean(LauncherTrace.LOG, false)) parts.add("Лог");
             if (fixedBottom > 0) parts.add("Отступ " + currentNavInsetPx + " px");
             return parts.isEmpty() ? "Выключено" : TextUtils.join(" · ", parts);
         };
@@ -2316,6 +2319,14 @@ public final class SettingsActivity extends ScaledActivity {
                 });
         autostart.addView(hint("При загрузке ГУ открывать штатный лаунчер на экране в бардачке "
                 + "(дисплей № 2) независимо от режима баров и перехвата Home."));
+
+        toggle(autostart, "Эмулировать Binder Launcher3 и дока", LauncherTrace.EMULATE, false, refreshAutostartHeader);
+        autostart.addView(hint("Экспериментальная замена служб OneOS. Для проверки выключите принудительный "
+                + "запуск Launcher3. После смены режима перезагрузите ГУ."));
+        toggle(autostart, "Собирать лог запуска", LauncherTrace.LOG, false, refreshAutostartHeader);
+        action(autostart, "Сохранить лог запуска", controller::saveLauncherTrace);
+        autostart.addView(hint("Включите до перезагрузки. Сразу после теста сохраните лог в Download через "
+                + "локальный ADB или Telnet. Старые записи могут вытесняться из системного журнала."));
 
         TextView autoSubheading = Ui.heading(this, "Через лаунчер (mount --bind)", 16);
         LinearLayout.LayoutParams firstSubLp = new LinearLayout.LayoutParams(-1, -2);

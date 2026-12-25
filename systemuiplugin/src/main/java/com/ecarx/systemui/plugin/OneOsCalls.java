@@ -1,5 +1,6 @@
 package com.ecarx.systemui.plugin;
 
+import com.mmwtl.bars.LauncherTrace;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -83,6 +84,7 @@ final class OneOsCalls implements ServiceConnection {
                 throws RemoteException {
             if (code < 1 || code > 11) return super.onTransact(code, data, reply, flags);
             data.enforceInterface(DOCK);
+            LauncherTrace.transaction(SERVICE_DOCK_BAR, code);
             if (reply != null) {
                 reply.writeNoException();
                 if (code == 7) reply.writeInt(dockStatus.getAsInt());
@@ -131,16 +133,35 @@ final class OneOsCalls implements ServiceConnection {
         });
     }
 
+    private boolean emulateDock;
+
+    void setDockEmulation(boolean enabled) {
+        if (!bound) return;
+        worker.post(() -> {
+            if (emulateDock == enabled) return;
+            emulateDock = enabled;
+            registerDockService();
+        });
+    }
+
     private void registerDockService() {
         if (manager == null) return;
+        LauncherTrace.event("SystemUI dock emulate=" + emulateDock);
+        if (!emulateDock) return;
         Parcel data = Parcel.obtain();
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(MANAGER);
             data.writeInt(SERVICE_DOCK_BAR);
             data.writeStrongBinder(dockService);
-            if (manager.transact(1, data, reply, 0)) reply.readException();
+            if (manager.transact(1, data, reply, 0)) {
+                reply.readException();
+                LauncherTrace.event("addService returned 21");
+            } else {
+                LauncherTrace.event("addService rejected 21");
+            }
         } catch (RemoteException | RuntimeException e) {
+            LauncherTrace.event("addService failed 21 " + e.getClass().getSimpleName());
             Log.w(SystemActions.TAG, "OneOS dock binder registration failed", e);
         } finally {
             data.recycle();

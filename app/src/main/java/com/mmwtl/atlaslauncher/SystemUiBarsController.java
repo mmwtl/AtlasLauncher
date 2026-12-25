@@ -912,6 +912,22 @@ final class SystemUiBarsController {
         return dp;
     }
 
+    void saveLauncherTrace() {
+        worker.execute(() -> {
+            String name = "AtlasBoot-" + System.currentTimeMillis() + ".txt";
+            try {
+                String result = exec(connect(false), ANDROID_PATH_PREFIX
+                        + "; out=/sdcard/Download/" + name
+                        + "; logcat -d -b main -v threadtime AtlasBoot:I '*:S' > \"$out\""
+                        + " && grep -q 'AtlasBoot:' \"$out\" && echo TRACE_SAVED || echo TRACE_EMPTY", 10_000);
+                showToast(result.contains("TRACE_SAVED") ? "Сохранено в Download/" + name
+                        : "Нет записей AtlasBoot или не удалось сохранить лог");
+            } catch (IOException error) {
+                showToast(shortError(error));
+            }
+        });
+    }
+
     void checkExternalInset(java.util.function.IntConsumer onFound) {
         worker.execute(() -> {
             try {

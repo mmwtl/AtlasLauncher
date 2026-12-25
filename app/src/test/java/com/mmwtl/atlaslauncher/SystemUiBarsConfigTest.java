@@ -7,6 +7,7 @@ import static org.junit.Assert.assertFalse;
 import android.content.SharedPreferences;
 
 import com.mmwtl.bars.BarOptions;
+import com.mmwtl.bars.LauncherTrace;
 
 import org.junit.Test;
 
@@ -15,6 +16,14 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class SystemUiBarsConfigTest {
+    @Test
+    public void launcherExperimentsAreOptInAndExposedToSystemUi() {
+        for (String key : new String[]{LauncherTrace.EMULATE, LauncherTrace.LOG}) {
+            assertFalse(SystemUiBarsConfig.isEnabled(null, key));
+            assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(key));
+        }
+    }
+
     private final Map<String, Object> values = new HashMap<>();
     private final SharedPreferences prefs = (SharedPreferences) Proxy.newProxyInstance(
             SharedPreferences.class.getClassLoader(), new Class<?>[]{SharedPreferences.class},
