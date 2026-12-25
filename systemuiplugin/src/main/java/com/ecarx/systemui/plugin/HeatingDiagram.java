@@ -17,6 +17,7 @@ final class HeatingDiagram extends View {
     private final Path rear = new Path();
     private final BarIcons.IconDrawable air = BarIcons.of(BarIcons.Kind.FRONT_AIR, Color.WHITE);
     private final BarIcons.IconDrawable wheel = BarIcons.of(BarIcons.Kind.WHEEL, Color.WHITE);
+    private boolean oemIcons;
     private final String[] levels = new String[5];
     private int active;
     private int tint;
@@ -49,6 +50,15 @@ final class HeatingDiagram extends View {
         front.close();
         rear.moveTo(16, 79);
         rear.quadTo(36, 84, 56, 79);
+    }
+
+    void setOemIcons(boolean value) {
+        if (oemIcons == value) return;
+        oemIcons = value;
+        air.setOemHeat(value);
+        wheel.setOemHeat(value);
+        wheel.setHeatLevel(value ? levels[0] : null);
+        invalidate();
     }
 
     void tint(int primary, int heat) {
@@ -85,6 +95,7 @@ final class HeatingDiagram extends View {
                 if (i >= 5) levels[i - 5] = icons[i].heatLevel();
             }
         }
+        wheel.setHeatLevel(oemIcons ? levels[0] : null);
         setContentDescription(description.toString());
         invalidate();
     }
@@ -102,17 +113,23 @@ final class HeatingDiagram extends View {
         canvas.translate((getWidth() - width * scale) / 2, (getHeight() - 92 * scale) / 2);
         canvas.scale(scale, scale);
         if (on(2)) {
-            int y = on(5) ? 0 : 28;
-            air.setBounds(-3, y, 34, y + 37);
+            int y = on(5) ? (oemIcons ? 7 : 0) : 28;
+            if (oemIcons) air.setBounds(-1, y, 34, y + 35);
+            else air.setBounds(-3, y, 34, y + 37);
             air.draw(canvas);
         }
         if (on(5)) {
-            int y = on(2) ? 34 : 18;
-            wheel.setBounds(-3, y, 34, y + 37);
-            wheel.draw(canvas);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(tint);
-            canvas.drawText(levels[0], 15.5f, y + 51, paint);
+            int y = on(2) ? (oemIcons ? 49 : 34) : (oemIcons ? 28 : 18);
+            if (oemIcons) {
+                wheel.setBounds(-1, y, 34, y + 35);
+                wheel.draw(canvas);
+            } else {
+                wheel.setBounds(-3, y, 34, y + 37);
+                wheel.draw(canvas);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(tint);
+                canvas.drawText(levels[0], 15.5f, y + 51, paint);
+            }
         }
         if ((active & GLASS_AND_SEATS) != 0) {
             if ((active & AIR_AND_WHEEL) != 0) canvas.translate(33, 0);

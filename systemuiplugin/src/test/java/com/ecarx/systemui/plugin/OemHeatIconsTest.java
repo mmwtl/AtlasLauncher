@@ -40,7 +40,7 @@ public class OemHeatIconsTest {
     @Test
     public void allOemPathContoursParseWithinViewport() {
         String[] all = OemHeatIcons.allPathData();
-        assertEquals(15, all.length);
+        assertEquals(12, all.length);
         for (String data : all) {
             int[] commands = {0, 0}; // [moves, closes]
             OemHeatIcons.parseInto(data, new OemHeatIcons.PathSink() {

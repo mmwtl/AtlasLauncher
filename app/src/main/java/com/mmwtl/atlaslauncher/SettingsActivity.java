@@ -2772,20 +2772,12 @@ public final class SettingsActivity extends ScaledActivity {
                         box.addView(hint("В первой строке — на улице, во второй — в салоне."));
                     } else {
                         box.addView(hint("В баре видны только работающие обогревы и обдув."));
-                        LinearLayout heatIconsBox = column();
-                        Runnable showHeatIcons = () -> heatIconsBox.setVisibility(
-                                SystemUiBarsConfig.getInt(prefs, BarOptions.HEAT_LAYOUT) != 2 ? View.VISIBLE : View.GONE);
                         barChoice(box, "Расположение", BarOptions.HEAT_LAYOUT,
-                                new String[]{"В одну строку", "В две строки", "Схема автомобиля"}, () -> {
-                                    showHeatIcons.run();
-                                    notify.run();
-                                });
+                                new String[]{"В одну строку", "В две строки", "Схема автомобиля"}, notify);
                         box.addView(hint("В двух строках задние сиденья отделены чертой. На схеме стрелки слева означают обдув, подсветка стекла — обогрев."));
-                        barChoice(heatIconsBox, "Иконки", BarOptions.HEAT_ICONS,
+                        barChoice(box, "Иконки", BarOptions.HEAT_ICONS,
                                 new String[]{"Atlas", "Штатные Geely"}, notify);
-                        heatIconsBox.addView(hint("В штатных иконках уровень обогрева руля и сидений показывается числом полосок."));
-                        showHeatIcons.run();
-                        box.addView(heatIconsBox);
+                        box.addView(hint("В штатных иконках уровень обогрева руля и сидений показывается числом полосок."));
                         barChoice(box, "Цвет индикаторов", BarOptions.HEAT_COLOR,
                                 new String[]{"Как в верхнем баре", "Монохромные", "Акцент темы", "Цветные"}, notify);
                         barChoice(box, "Обогрев лобового стекла", BarOptions.GLASS,

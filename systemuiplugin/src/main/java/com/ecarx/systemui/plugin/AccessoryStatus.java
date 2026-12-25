@@ -231,6 +231,7 @@ final class AccessoryStatus {
         boolean heatStack = layout == 1;
         boolean oemHeat = options.getInt(BarOptions.HEAT_ICONS) == 1;
         showDiagram = layout == 2;
+        diagram.setOemIcons(oemHeat);
         boolean background = options.getBoolean(BarOptions.HEAT_BACKGROUND) && heatTransparency < 100;
         if (heatStack != (heating.getOrientation() == LinearLayout.VERTICAL)) {
             heating.setOrientation(heatStack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
