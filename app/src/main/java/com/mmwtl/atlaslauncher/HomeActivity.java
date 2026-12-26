@@ -426,16 +426,32 @@ public final class HomeActivity extends Activity {
     private OneOsLauncherService oneOsLauncher;
     private final BroadcastReceiver wakeReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
-                LauncherTrace.event("screen off");
-                ButtonWake.screenOff(context);
-            } else if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
-                LauncherTrace.event("screen on");
-                if (oneOsLauncher != null) oneOsLauncher.onWake();
-                ButtonWake.recover(HomeActivity.this);
-            }
+            if (!Intent.ACTION_SCREEN_ON.equals(intent.getAction())) return;
+            LauncherTrace.event("screen on");
+            if (oneOsLauncher != null) oneOsLauncher.onWake();
+            refreshPlacedWidgets();
         }
     };
+
+    private void refreshPlacedWidgets() {
+        int[] ids = WidgetPlacement.externalIds(widgets);
+        if (ids.length == 0) return;
+        appLoader.execute(() -> {
+            for (int id : ids) {
+                if (Thread.currentThread().isInterrupted()) return;
+                try {
+                    if (widgetManager.getAppWidgetInfo(id) == null) continue;
+                    // G636 merges the options and notifies the provider even for an empty delta.
+                    // Only the system can send APPWIDGET_UPDATE to another package.
+                    widgetManager.updateAppWidgetOptions(id, Bundle.EMPTY);
+                    LauncherTrace.event("widget options sent id=" + id);
+                } catch (RuntimeException e) {
+                    Log.w("AtlasLauncher", "Cannot refresh widget " + id, e);
+                }
+            }
+        });
+    }
+
     private final Binder powerCallback = new Binder() {
         { attachInterface(null, POWER_CALLBACK); }
 
@@ -753,10 +769,7 @@ public final class HomeActivity extends Activity {
         packages.addAction(Intent.ACTION_PACKAGE_CHANGED);
         packages.addDataScheme("package");
         registerReceiver(packageReceiver, packages);
-        IntentFilter wake = new IntentFilter(Intent.ACTION_SCREEN_OFF);
-        wake.addAction(Intent.ACTION_SCREEN_ON);
-        registerReceiver(wakeReceiver, wake);
-        if (getSystemService(android.os.PowerManager.class).isInteractive()) ButtonWake.recover(this);
+        registerReceiver(wakeReceiver, new IntentFilter(Intent.ACTION_SCREEN_ON));
         IntentFilter volume = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
         volume.addAction("android.media.STREAM_MUTE_CHANGED_ACTION");
         registerReceiver(volumeReceiver, volume);
@@ -836,6 +849,7 @@ public final class HomeActivity extends Activity {
         // Like Launcher3: OneOS LifeControlService starts its last boot stage (hvac, settings, gesture and
         // other OEM services, night mode) only on this broadcast from the first resume of HOME.
         if (startupPending) {
+            refreshPlacedWidgets();
             LauncherTrace.event("HOME resume, sending launcher3.startup");
             sendBroadcast(new Intent("com.android.launcher3.startup"));
             // Posted before the window is attached, the delays count from the first frame.
@@ -5843,6 +5857,11 @@ public final class HomeActivity extends Activity {
     }
 
     static final class WidgetPlacement {
+        static int[] externalIds(List<WidgetPlacement> placements) {
+            return placements.stream().mapToInt(widget -> widget.id)
+                    .filter(id -> id > 0).distinct().toArray();
+        }
+
         int id;
         int x;
         int y;

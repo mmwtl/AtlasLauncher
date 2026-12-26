@@ -164,6 +164,7 @@ final class OneOsLauncherService implements ServiceConnection {
                     this, Context.BIND_AUTO_CREATE);
             LauncherTrace.event("OneOS bind=" + bound);
             if (!bound) return;
+            if (worker != null) return;
             thread.start();
             worker = new Handler(thread.getLooper());
         } catch (RuntimeException e) {
@@ -172,22 +173,28 @@ final class OneOsLauncherService implements ServiceConnection {
         }
     }
 
-    void stop() {
+    @Override public void onBindingDied(ComponentName name) {
         if (!bound) return;
+        onServiceDisconnected(name);
+        context.unbindService(this);
         bound = false;
+        start();
+    }
+
+    void stop() {
+        if (worker == null) return;
         try {
-            context.unbindService(this);
+            if (bound) context.unbindService(this);
         } catch (RuntimeException ignored) {
         }
-        Handler h = worker;
-        if (h != null) {
-            h.post(() -> {
-                clearListeners(homeListeners);
-                clearListeners(widgetListeners);
-                clearListeners(pageListeners);
-                thread.quitSafely();
-            });
-        }
+        bound = false;
+        manager = null;
+        worker.post(() -> {
+            clearListeners(homeListeners);
+            clearListeners(widgetListeners);
+            clearListeners(pageListeners);
+            thread.quitSafely();
+        });
     }
 
     void setState(boolean home, boolean widgets, int page) {
@@ -241,10 +248,14 @@ final class OneOsLauncherService implements ServiceConnection {
     }
 
     void onWake() {
+        if (!bound) start();
         if (!bound || worker == null) return;
         worker.post(() -> {
             IBinder service = manager;
-            if (!bound || service == null) return;
+            if (!bound || service == null) {
+                LauncherTrace.event("wake OneOS manager disconnected");
+                return;
+            }
             if (OneOsRegistry.missing(service, SERVICE_LAUNCHER, launcherBinder)) {
                 addService(service, SERVICE_LAUNCHER, launcherBinder);
             }
@@ -252,6 +263,9 @@ final class OneOsLauncherService implements ServiceConnection {
                 addService(service, SERVICE_SHORTCUTS, shortcutsBinder);
             }
         });
+        postNotifyAll(homeListeners, HOME_LISTENER, homeVisible ? 1 : 0);
+        postNotifyAll(pageListeners, PAGE_LISTENER, currentPage);
+        postNotifyAll(widgetListeners, WIDGET_LISTENER, widgetsVisible ? 1 : 0);
     }
 
     private static void addService(IBinder manager, int type, IBinder binder) {

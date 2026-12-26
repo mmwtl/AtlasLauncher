@@ -2297,7 +2297,6 @@ public final class SettingsActivity extends ScaledActivity {
             else if (autoNow) parts.add("Через лаунчер");
             if (prefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false)) parts.add("Launcher3");
             if (prefs.getBoolean(LauncherTrace.EMULATE, false)) parts.add("Binder");
-            if (prefs.getBoolean(ButtonWake.WAKE_BUTTON, false)) parts.add("Button");
             if (prefs.getBoolean(LauncherTrace.LOG, false)) parts.add("Лог");
             if (fixedBottom > 0) parts.add("Отступ " + currentNavInsetPx + " px");
             return parts.isEmpty() ? "Выключено" : TextUtils.join(" · ", parts);
@@ -2324,12 +2323,6 @@ public final class SettingsActivity extends ScaledActivity {
         toggle(autostart, "Эмулировать Binder Launcher3 и дока", LauncherTrace.EMULATE, false, refreshAutostartHeader);
         autostart.addView(hint("Экспериментальная замена служб OneOS. Для проверки выключите принудительный "
                 + "запуск Launcher3. После смены режима перезагрузите ГУ."));
-        toggle(autostart, "Будить Button после глубокого сна", ButtonWake.WAKE_BUTTON, false, refreshAutostartHeader);
-        autostart.addView(hint("Тест для Button 3.0.6. Быстрый запуск может поднять даже остановленный Button "
-                + "и повторить его автоматизацию ADB и Wi-Fi. Кнопка ниже отправляет тот же запрос один раз."));
-        action(autostart, "Проверить запуск Button сейчас", () -> Toast.makeText(this,
-                ButtonWake.request(this) ? "Запрос отправлен в Button" : "Приёмник Button недоступен",
-                Toast.LENGTH_SHORT).show());
         toggle(autostart, "Собирать лог запуска", LauncherTrace.LOG, false, refreshAutostartHeader);
         action(autostart, "Сохранить лог запуска", controller::saveLauncherTrace);
         autostart.addView(hint("Включите до перезагрузки. Сразу после теста сохраните лог в Download через "

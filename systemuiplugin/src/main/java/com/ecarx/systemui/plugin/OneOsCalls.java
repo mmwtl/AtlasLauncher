@@ -50,7 +50,7 @@ final class OneOsCalls implements ServiceConnection {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread thread = new HandlerThread("AtlasCalls");
     private Handler worker;
-    private boolean bound;
+    private volatile boolean bound;
     private IBinder manager;
     private IBinder phone;
     private final Runnable connect = this::connectPhone;
@@ -106,6 +106,7 @@ final class OneOsCalls implements ServiceConnection {
             bound = context.bindService(new Intent().setClassName(API, API + ".OneOSApiService"),
                     this, Context.BIND_AUTO_CREATE);
             if (!bound) return;
+            if (worker != null) return;
             thread.start();
             worker = new Handler(thread.getLooper());
             context.getContentResolver().registerContentObserver(Settings.System.getUriFor(PRIVACY), false, privacy);
@@ -114,11 +115,19 @@ final class OneOsCalls implements ServiceConnection {
         }
     }
 
-    void stop() {
+    @Override public void onBindingDied(ComponentName name) {
         if (!bound) return;
-        bound = false;
-        context.getContentResolver().unregisterContentObserver(privacy);
+        onServiceDisconnected(name);
         context.unbindService(this);
+        bound = false;
+        start();
+    }
+
+    void stop() {
+        if (worker == null) return;
+        context.getContentResolver().unregisterContentObserver(privacy);
+        if (bound) context.unbindService(this);
+        bound = false;
         worker.post(() -> {
             disconnect();
             thread.quit();
@@ -137,7 +146,10 @@ final class OneOsCalls implements ServiceConnection {
     private boolean emulateDock;
 
     void setDockEmulation(boolean enabled) {
-        if (!bound) return;
+        if (worker == null) {
+            emulateDock = enabled;
+            return;
+        }
         worker.post(() -> {
             if (emulateDock == enabled) return;
             emulateDock = enabled;
@@ -146,9 +158,14 @@ final class OneOsCalls implements ServiceConnection {
     }
 
     void onWake() {
-        if (!bound || worker == null) return;
+        if (!bound) {
+            start();
+            return;
+        }
         worker.post(() -> {
-            if (emulateDock && manager != null && OneOsRegistry.missing(manager, SERVICE_DOCK_BAR, dockService)) {
+            if (manager == null) return;
+            if (phone == null || !phone.isBinderAlive()) reconnect();
+            if (emulateDock && OneOsRegistry.missing(manager, SERVICE_DOCK_BAR, dockService)) {
                 registerDockService();
             }
         });
