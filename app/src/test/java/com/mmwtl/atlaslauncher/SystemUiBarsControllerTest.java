@@ -1,5 +1,6 @@
 package com.mmwtl.atlaslauncher;
 
+import com.mmwtl.atlaslauncher.SystemUiBarsController.StartupGate;
 import com.mmwtl.bars.BarOrder;
 
 import static org.junit.Assert.assertEquals;
@@ -363,6 +364,40 @@ public class SystemUiBarsControllerTest {
         assertTrue(restoreScript.contains("rm -f \"$T\""));
         assertTrue(restoreScript.contains(SystemUiBarsController.MARKER_IDMAP_RESTORED));
         assertFalse("Must never remount RO partitions", restoreScript.contains("remount"));
+    }
+
+    @Test
+    public void homeWaitsForBootAndEnablesBarsOnlyOnce() {
+        StartupGate gate = new StartupGate();
+        assertEquals(StartupGate.Action.WAIT_FOR_BOOT, gate.onHomeStarted(true, false));
+        assertEquals(StartupGate.Action.NONE, gate.onHomeStarted(true, false));
+        assertTrue(gate.onBootCompleted());
+        assertFalse(gate.onBootCompleted());
+        assertEquals(StartupGate.Action.NONE, gate.onHomeStarted(true, true));
+    }
+
+    @Test
+    public void bootWithoutHomeDoesNotStartBars() {
+        StartupGate gate = new StartupGate();
+        assertFalse(gate.onBootCompleted());
+        assertEquals(StartupGate.Action.ENABLE, gate.onHomeStarted(true, false));
+        assertFalse(gate.onBootCompleted());
+    }
+
+    @Test
+    public void recreatedProcessCanUseBootAlreadyDelivered() {
+        StartupGate gate = new StartupGate();
+        assertEquals(StartupGate.Action.ENABLE, gate.onHomeStarted(true, true));
+        assertEquals(StartupGate.Action.NONE, gate.onHomeStarted(true, true));
+        assertFalse(gate.onBootCompleted());
+    }
+
+    @Test
+    public void disabledAutoStartDoesNotDelayPinnedBarsPolicyOrEnableOnBoot() {
+        StartupGate gate = new StartupGate();
+        assertEquals(StartupGate.Action.SYNC_POLICY, gate.onHomeStarted(false, false));
+        assertFalse(gate.onBootCompleted());
+        assertEquals(StartupGate.Action.NONE, gate.onHomeStarted(true, true));
     }
 
     @Test

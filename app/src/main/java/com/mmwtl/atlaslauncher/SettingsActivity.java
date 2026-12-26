@@ -2378,7 +2378,7 @@ public final class SettingsActivity extends ScaledActivity {
                 autoHintView.setText("Не требуется, пока бары прибиты со старта. "
                         + "Обычный автозапуск включает бары уже после загрузки лаунчера через mount --bind.");
             } else {
-                autoHintView.setText("После загрузки ГУ лаунчер сам подключится к ADB/Telnet, подменит плагин в памяти "
+                autoHintView.setText("Когда Android сообщит о завершении загрузки, лаунчер подключится к ADB/Telnet, подменит плагин в памяти "
                         + "и перезапустит SystemUI. После 2 сбоев подряд отключится сам и оставит штатные бары.");
             }
         };

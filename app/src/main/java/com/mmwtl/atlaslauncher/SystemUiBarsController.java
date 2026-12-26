@@ -24,7 +24,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Manages toggling the custom OneOS SystemUI bars plugin via local ADB/Telnet root +
@@ -71,7 +70,6 @@ final class SystemUiBarsController {
     static final String MARKER_IDMAP_OK = "ATLAS_IDMAP_OK";
     static final String MARKER_IDMAP_RESTORED = "ATLAS_IDMAP_RESTORED";
     static final int MAX_AUTO_STRIKES = 2;
-    private static final long AUTO_START_INITIAL_DELAY_MS = 3_000L;
     private static final long AUTO_START_ADB_RETRY_DELAY_MS = 4_000L;
     private static final long HEALTH_CHECK_FIRST_WAIT_MS = 3_000L;
     private static final long HEALTH_CHECK_STABILITY_WAIT_MS = 4_000L;
@@ -162,7 +160,7 @@ final class SystemUiBarsController {
         return t;
     });
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
-    private final AtomicBoolean autoStartScheduled = new AtomicBoolean(false);
+    private final StartupGate startup = new StartupGate();
     private volatile Snapshot snapshot = new Snapshot(State.UNKNOWN, "");
     private volatile boolean busy;
     private boolean redirectStatusRequested;
@@ -277,15 +275,43 @@ final class SystemUiBarsController {
                 .apply();
     }
 
-    /**
-     * Runs once per launcher process if the user opted in to {@link SystemUiBarsConfig#AUTO_ENABLE}.
-     * Uses a 2-strike persistent circuit breaker and post-mount {@code com.android.systemui} PID
-     * stability check with automatic rollback to stock OneOS bars on failure.
-     */
+    // Both callbacks run on the main thread. sys.boot_completed is set before Android delivers
+    // the ordered broadcast, so it cannot tell us when SystemUI has finished its receivers.
+    static final class StartupGate {
+        enum Action { NONE, SYNC_POLICY, WAIT_FOR_BOOT, ENABLE }
+
+        private boolean homeStarted;
+        private boolean bootReceived;
+        private boolean waiting;
+
+        Action onHomeStarted(boolean autoEnable, boolean receivedThisBoot) {
+            if (homeStarted) return Action.NONE;
+            homeStarted = true;
+            if (!autoEnable) return Action.SYNC_POLICY;
+            if (bootReceived || receivedThisBoot) return Action.ENABLE;
+            waiting = true;
+            return Action.WAIT_FOR_BOOT;
+        }
+
+        boolean onBootCompleted() {
+            bootReceived = true;
+            if (!waiting) return false;
+            waiting = false;
+            return true;
+        }
+    }
+
+    void onBootCompleted() {
+        if (startup.onBootCompleted()) scheduleAutoEnable();
+    }
+
     void maybeAutoEnableOnStartup() {
-        if (!autoStartScheduled.compareAndSet(false, true)) return;
         SharedPreferences prefs = appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
-        if (!prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false)) {
+        boolean autoEnable = prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false);
+        StartupGate.Action action = startup.onHomeStarted(autoEnable,
+                autoEnable && BarsBootReceiver.receivedThisBoot(appContext));
+        if (action == StartupGate.Action.NONE) return;
+        if (action == StartupGate.Action.SYNC_POLICY) {
             // Pinned bars start with SystemUI independently of the launcher auto-enable switch.
             if (snapshot.pinned || fixedBottomDp(appContext) > 0) {
                 worker.execute(() -> {
@@ -304,7 +330,17 @@ final class SystemUiBarsController {
             tripAutoEnableBreaker(prefs, "2 неудачные попытки подряд");
             return;
         }
-        main.postDelayed(() -> worker.execute(this::runAutoEnableAttempt), AUTO_START_INITIAL_DELAY_MS);
+        if (action == StartupGate.Action.ENABLE) {
+            scheduleAutoEnable();
+        } else {
+            LauncherTrace.event("bars waiting for BOOT_COMPLETED");
+        }
+    }
+
+    private void scheduleAutoEnable() {
+        // Do not hold the ordered broadcast while connecting, mounting or checking SystemUI.
+        LauncherTrace.event("bars auto-enable scheduled after BOOT_COMPLETED");
+        worker.execute(this::runAutoEnableAttempt);
     }
 
     @SuppressLint("ApplySharedPref")
@@ -364,6 +400,7 @@ final class SystemUiBarsController {
 
             publish(State.BUSY, "Автозапуск баров…");
             ShellTarget rootTarget = connect(true);
+            LauncherTrace.event("bars auto-enable applying mount");
             enableOn(rootTarget);
 
             if (systemUiStarted(rootTarget)) {
@@ -784,6 +821,7 @@ final class SystemUiBarsController {
         String targetApk = resolveTargetApkPath();
         String script = buildEnableScript(extracted.getAbsolutePath(), targetApk, oatDirForApk(targetApk), systemUiUid());
         String output = execRootScript(target, script, 10_000);
+        LauncherTrace.event("bars mount confirmed=" + output.contains(MARKER_MOUNT_OK));
         Log.i(TAG, "Enable output: " + output.trim());
         if (!output.contains(MARKER_MOUNT_OK)) {
             throw new IOException("mount --bind не подтверждён: " + firstLine(output));
