@@ -542,6 +542,10 @@ final class NavBarController {
         return Math.max(0.78f, Math.min(1.25f, actualBarHeightPx / ref));
     }
 
+    private float valueTextSizeSp() {
+        return Math.max(24f, 36f * contentScale());
+    }
+
     private float contentScale() {
         int pct = config != null ? config.bottomScalePct : BarConfig.DEFAULT_SCALE_PCT;
         return heightScale() * (Math.max(75, Math.min(150, pct)) / 100f);
@@ -973,7 +977,7 @@ final class NavBarController {
         muteBtn.addView(muteImg, new LinearLayout.LayoutParams(dp(speakerDp), dp(speakerDp)));
 
         TextView levelTxt = new TextView(context);
-        levelTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(16f, 22f * contentScale()));
+        levelTxt.setTextSize(TypedValue.COMPLEX_UNIT_SP, valueTextSizeSp());
         levelTxt.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         levelTxt.setIncludeFontPadding(false);
         levelTxt.setSingleLine(true);
@@ -1296,7 +1300,7 @@ final class NavBarController {
 
         TextView value = new TextView(context);
         value.setText("--°");
-        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(24f, 36f * contentScale()));
+        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, valueTextSizeSp());
         value.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         value.setIncludeFontPadding(false);
         value.setSingleLine(true);
