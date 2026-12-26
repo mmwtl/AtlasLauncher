@@ -1,6 +1,7 @@
 package com.ecarx.systemui.plugin;
 
 import com.mmwtl.bars.LauncherTrace;
+import com.mmwtl.bars.OneOsRegistry;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -141,6 +142,15 @@ final class OneOsCalls implements ServiceConnection {
             if (emulateDock == enabled) return;
             emulateDock = enabled;
             registerDockService();
+        });
+    }
+
+    void onWake() {
+        if (!bound || worker == null) return;
+        worker.post(() -> {
+            if (emulateDock && manager != null && OneOsRegistry.missing(manager, SERVICE_DOCK_BAR, dockService)) {
+                registerDockService();
+            }
         });
     }
 

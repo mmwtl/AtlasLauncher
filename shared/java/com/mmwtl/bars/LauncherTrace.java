@@ -12,8 +12,9 @@ public final class LauncherTrace {
 
     private LauncherTrace() {}
 
+    // G636 filters INFO by default. Keep diagnostics opt-in even at ERROR priority.
     public static void event(String message) {
-        if (enabled) Log.i("AtlasBoot", SystemClock.elapsedRealtime() + "ms " + message);
+        if (enabled) Log.e("AtlasBoot", SystemClock.elapsedRealtime() + "ms " + message);
     }
 
     public static void transaction(int service, int code) {

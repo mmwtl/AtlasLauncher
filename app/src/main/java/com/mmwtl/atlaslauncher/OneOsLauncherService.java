@@ -1,6 +1,7 @@
 package com.mmwtl.atlaslauncher;
 
 import com.mmwtl.bars.LauncherTrace;
+import com.mmwtl.bars.OneOsRegistry;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -50,7 +51,8 @@ final class OneOsLauncherService implements ServiceConnection {
     private final Context context;
     private final HandlerThread thread = new HandlerThread("AtlasOneOsLauncher");
     private Handler worker;
-    private boolean bound;
+    private volatile boolean bound;
+    private volatile IBinder manager;
 
     private volatile boolean homeVisible;
     private volatile boolean widgetsVisible = true;
@@ -105,7 +107,9 @@ final class OneOsLauncherService implements ServiceConnection {
             LauncherTrace.transaction(SERVICE_LAUNCHER, code);
             switch (code) {
                 case TX_REGISTER_HOME_LISTENER:
-                    registerListener(homeListeners, data.readStrongBinder());
+                    IBinder homeListener = data.readStrongBinder();
+                    registerListener(homeListeners, homeListener);
+                    postNotifySingle(homeListeners, homeListener, HOME_LISTENER, homeVisible ? 1 : 0);
                     break;
                 case TX_UNREGISTER_HOME_LISTENER:
                     unregisterListener(homeListeners, data.readStrongBinder());
@@ -222,8 +226,9 @@ final class OneOsLauncherService implements ServiceConnection {
     public void onServiceConnected(ComponentName name, IBinder service) {
         Handler h = worker;
         if (!bound || h == null || service == null) return;
+        manager = service;
         h.post(() -> {
-            if (!bound) return;
+            if (!bound || manager != service) return;
             addService(service, SERVICE_LAUNCHER, launcherBinder);
             addService(service, SERVICE_SHORTCUTS, shortcutsBinder);
         });
@@ -231,7 +236,22 @@ final class OneOsLauncherService implements ServiceConnection {
 
     @Override
     public void onServiceDisconnected(ComponentName name) {
+        manager = null;
         // ServiceConnection stays bound; Android calls onServiceConnected again if OneOSApiService restarts.
+    }
+
+    void onWake() {
+        if (!bound || worker == null) return;
+        worker.post(() -> {
+            IBinder service = manager;
+            if (!bound || service == null) return;
+            if (OneOsRegistry.missing(service, SERVICE_LAUNCHER, launcherBinder)) {
+                addService(service, SERVICE_LAUNCHER, launcherBinder);
+            }
+            if (OneOsRegistry.missing(service, SERVICE_SHORTCUTS, shortcutsBinder)) {
+                addService(service, SERVICE_SHORTCUTS, shortcutsBinder);
+            }
+        });
     }
 
     private static void addService(IBinder manager, int type, IBinder binder) {

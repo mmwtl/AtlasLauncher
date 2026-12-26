@@ -9,6 +9,14 @@ import static org.junit.Assert.assertTrue;
 public class OneOsLauncherServiceTest {
 
     @Test
+    public void buttonRecoveryRequiresSuspendWithinSameBoot() {
+        assertTrue(ButtonWake.shouldWakeButton(15, 15, 400, 1400));
+        assertFalse(ButtonWake.shouldWakeButton(15, 15, 400, 405));
+        assertFalse(ButtonWake.shouldWakeButton(15, 16, 400, 5000));
+        assertFalse(ButtonWake.shouldWakeButton(15, 15, -1, 5000));
+    }
+
+    @Test
     public void serviceIdsAndWireTransactionsMatchOneOsContract() {
         assertEquals(20, OneOsLauncherService.SERVICE_SHORTCUTS);
         assertEquals(22, OneOsLauncherService.SERVICE_LAUNCHER);

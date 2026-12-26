@@ -305,6 +305,10 @@ final class StatusBarView extends FrameLayout {
         public void onReceive(Context context, Intent intent) {
             try {
                 String action = intent != null ? intent.getAction() : null;
+                if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                    if (calls != null) calls.onWake();
+                    return;
+                }
                 if (BluetoothDevice.ACTION_PAIRING_REQUEST.equals(action)) {
                     if (isOrderedBroadcast() && popupController.showPairingRequest(intent)) abortBroadcast();
                     return;
@@ -1182,6 +1186,7 @@ final class StatusBarView extends FrameLayout {
         if (!receiverRegistered) {
             try {
                 IntentFilter filter = new IntentFilter();
+                filter.addAction(Intent.ACTION_SCREEN_ON);
                 filter.addAction(Intent.ACTION_TIME_TICK);
                 filter.addAction(Intent.ACTION_TIME_CHANGED);
                 filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
