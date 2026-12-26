@@ -443,10 +443,22 @@ public final class HomeActivity extends Activity {
             wallpaperView.postDelayed(this, BOOT_WALLPAPER_POLL_MS);
         }
     };
+    private final android.os.Handler traceHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    private void scheduleBootTrace() {
+        traceHandler.removeCallbacksAndMessages(null);
+        if (!LauncherTrace.enabled) return;
+        for (int seconds : new int[]{0, 15, 30, 60, 120}) {
+            traceHandler.postDelayed(() -> appLoader.execute(() ->
+                    BootDiagnostics.snapshot(getApplicationContext(), "HOME+" + seconds + "s")), seconds * 1000L);
+        }
+    }
+
     private final BroadcastReceiver wakeReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (!Intent.ACTION_SCREEN_ON.equals(intent.getAction())) return;
             LauncherTrace.event("screen on");
+            if (LauncherTrace.enabled) appLoader.execute(() -> BootDiagnostics.snapshot(getApplicationContext(), "wake"));
             if (oneOsLauncher != null) oneOsLauncher.onWake();
             refreshPlacedWidgets();
         }
@@ -519,7 +531,10 @@ public final class HomeActivity extends Activity {
     // Settings only write the prefs; HOME applies each change, also while it is hidden under them.
     private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener = (prefs, key) -> {
         if (key == null) return;
-        if (LauncherTrace.LOG.equals(key)) LauncherTrace.enabled = prefs.getBoolean(key, false);
+        if (LauncherTrace.LOG.equals(key)) {
+            LauncherTrace.enabled = prefs.getBoolean(key, false);
+            scheduleBootTrace();
+        }
         // Settings of the second and later built-in widgets of a kind end with the widget ID.
         switch (BuiltInWidgets.baseKey(key)) {
             case WALLPAPER_BY_MODE: switchWallpaperMode(); break;
@@ -765,6 +780,8 @@ public final class HomeActivity extends Activity {
                 && (prefs.getBoolean(HIDE_BY_DOUBLE_TAP, false) || prefs.getBoolean(HIDE_BY_PANEL_HOME, false));
         SharedPreferences bootPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         LauncherTrace.enabled = bootPrefs.getBoolean(LauncherTrace.LOG, false);
+        scheduleBootTrace();
+        SystemUiBarsController.get(this).configureTraceTags();
         holdWallpaperUntilBootCompleted();
         boolean emulate = bootPrefs.getBoolean(LauncherTrace.EMULATE, false);
         LauncherTrace.event("HOME create emulate=" + emulate + " forceLauncher3="
@@ -848,15 +865,20 @@ public final class HomeActivity extends Activity {
     }
 
     @SuppressLint("PrivateApi")
-    static boolean isBootCompleted() {
+    static String bootCompletedProperty() {
         try {
             Class<?> sp = Class.forName("android.os.SystemProperties");
             Object value = sp.getMethod("get", String.class, String.class)
                     .invoke(null, "sys.boot_completed", "");
-            return "1".equals(value);
+            return String.valueOf(value);
         } catch (Throwable ignored) {
-            return true;
+            return "unknown";
         }
+    }
+
+    static boolean isBootCompleted() {
+        String value = bootCompletedProperty();
+        return "unknown".equals(value) || "1".equals(value);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -1046,6 +1068,7 @@ public final class HomeActivity extends Activity {
         setWallpaperPlaying(false);
         wallpaperView.removeCallbacks(slideshowStep);
         wallpaperView.removeCallbacks(bootWallpaperCheck);
+        traceHandler.removeCallbacksAndMessages(null);
         appLoader.shutdownNow();
         wallpaperLoader.shutdownNow();
         if (oneOsLauncher != null) oneOsLauncher.stop();

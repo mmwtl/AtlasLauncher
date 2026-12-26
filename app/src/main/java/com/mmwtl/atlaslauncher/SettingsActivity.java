@@ -2355,10 +2355,14 @@ public final class SettingsActivity extends ScaledActivity {
         toggle(autostart, "Эмулировать Binder Launcher3 и дока", LauncherTrace.EMULATE, false, refreshAutostartHeader);
         autostart.addView(hint("Экспериментальная замена служб OneOS. Для проверки выключите принудительный "
                 + "запуск Launcher3. После смены режима перезагрузите ГУ."));
-        toggle(autostart, "Собирать лог запуска", LauncherTrace.LOG, false, refreshAutostartHeader);
+        toggle(autostart, "Собирать лог запуска", LauncherTrace.LOG, false, () -> {
+            refreshAutostartHeader.run();
+            controller.configureTraceTags();
+        });
         action(autostart, "Сохранить лог запуска", controller::saveLauncherTrace);
-        autostart.addView(hint("Включите до перезагрузки. Сразу после теста сохраните лог в Download через "
-                + "локальный ADB или Telnet. Старые записи могут вытесняться из системного журнала."));
+        autostart.addView(hint("Включите до перезагрузки. Через 2 минуты сохраните лог в Download через "
+                + "локальный ADB или Telnet. Лог содержит список приложений, служб и системные события. "
+                + "После теста выключите сбор для восстановления уровней журнала."));
 
         TextView autoSubheading = Ui.heading(this, "Через лаунчер (mount --bind)", 16);
         LinearLayout.LayoutParams firstSubLp = new LinearLayout.LayoutParams(-1, -2);

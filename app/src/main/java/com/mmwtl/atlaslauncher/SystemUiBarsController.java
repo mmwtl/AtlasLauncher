@@ -1,5 +1,7 @@
 package com.mmwtl.atlaslauncher;
 
+import com.mmwtl.bars.LauncherTrace;
+
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -912,16 +914,64 @@ final class SystemUiBarsController {
         return dp;
     }
 
+    void configureTraceTags() {
+        boolean enabled = appContext.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE)
+                .getBoolean(LauncherTrace.LOG, false);
+        SharedPreferences saved = appContext.getSharedPreferences("boot_trace_levels", Context.MODE_PRIVATE);
+        worker.execute(() -> {
+            if (!enabled && saved.getAll().isEmpty()) return;
+            try {
+                ShellTarget target = connect(false);
+                boolean complete = true;
+                for (String tag : new String[]{"LifeControlService", "BroadcastQueue", "CAR.POWER"}) {
+                    String key = "persist.log.tag." + tag;
+                    if (!enabled && !saved.contains(key)) continue;
+                    String response = exec(target, ANDROID_PATH_PREFIX + "; echo LEVEL=$(getprop " + key + ")", 3000);
+                    java.util.regex.Matcher match = java.util.regex.Pattern.compile("(?m)^LEVEL=([a-zA-Z]*)\\r?$")
+                            .matcher(response);
+                    if (!match.find()) {
+                        complete = false;
+                        continue;
+                    }
+                    String current = match.group(1);
+                    if (enabled && !saved.contains(key)) {
+                        if (current.matches("(?i)V|VERBOSE|D|DEBUG|I|INFO")) continue;
+                        if (!saved.edit().putString(key, current).commit()) throw new IOException("Не сохранён уровень " + tag);
+                    }
+                    String desired = enabled ? "I" : saved.getString(key, "");
+                    if (!enabled && !current.equals("I")) {
+                        saved.edit().remove(key).apply();
+                        continue;
+                    }
+                    if (!current.equals(desired)) {
+                        String value = shellQuote(desired);
+                        String output = exec(target, ANDROID_PATH_PREFIX + "; setprop " + key + " " + value
+                                + " && [ \"$(getprop " + key + ")\" = " + value + " ] && echo LEVEL_OK", 3000);
+                        if (!output.contains("LEVEL_OK")) {
+                            complete = false;
+                            LauncherTrace.event("Cannot set " + key);
+                            continue;
+                        }
+                    }
+                    if (!enabled) saved.edit().remove(key).apply();
+                }
+                if (!complete) showToast(enabled ? "Часть системных тегов недоступна, AtlasBoot включён"
+                        : "Не все уровни журнала восстановлены. Проверьте подключение и перезапустите Atlas");
+            } catch (IOException e) {
+                showToast((enabled ? "Только AtlasBoot. " : "Не удалось восстановить уровни журнала. ") + shortError(e));
+            }
+        });
+    }
+
     void saveLauncherTrace() {
         worker.execute(() -> {
             String name = "AtlasBoot-" + System.currentTimeMillis() + ".txt";
             try {
-                String result = exec(connect(false), ANDROID_PATH_PREFIX
-                        + "; out=/sdcard/Download/" + name
-                        + "; logcat -d -b main -v threadtime AtlasBoot:I '*:S' > \"$out\""
-                        + " && grep -q 'AtlasBoot:' \"$out\" && echo TRACE_SAVED || echo TRACE_EMPTY", 10_000);
+                ShellTarget target = connect(false);
+                BootDiagnostics.snapshot(appContext, "export");
+                String result = exec(target, ANDROID_PATH_PREFIX + "; " + BootDiagnostics.exportCommand(name), 30_000);
                 showToast(result.contains("TRACE_SAVED") ? "Сохранено в Download/" + name
-                        : "Нет записей AtlasBoot или не удалось сохранить лог");
+                        : "Не удалось сохранить полный лог запуска");
             } catch (IOException error) {
                 showToast(shortError(error));
             }
