@@ -5,7 +5,6 @@ import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
 
@@ -14,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 final class LauncherPermissions {
+    static final String USER_SETUP_COMPLETE = "user_setup_complete";
     private static final AtomicBoolean running = new AtomicBoolean();
 
     static void grant(Context context, Consumer<String> callback) {
@@ -61,37 +61,55 @@ final class LauncherPermissions {
             commands.append(grant).append(Manifest.permission.ACCESS_FINE_LOCATION).append("; ");
         if (commands.length() > 0) widgets = hasWidgetGrant(connection.execLocal(commands + query, 12000), pkg);
         recordWidgetGrant(app, widgets);
-        String recents = fixRecents(app);
         if (!StockHomeRedirectService.isActive(app) && granted(app, Manifest.permission.WRITE_SECURE_SETTINGS)
-                && !enableRedirectService(app)) return "Включите службу Atlas вручную в специальных возможностях Android." + recents;
-        return "Проверено через " + connection.address() + ". Статусы в разделе «Выдать вручную»." + recents;
+                && !enableRedirectService(app)) return "Включите службу Atlas вручную в специальных возможностях Android.";
+        return "Проверено через " + connection.address() + ". Статусы в разделе «Выдать вручную».";
     }
 
-    private static String fixRecents(Context app) {
+    static int recentsSetting(Context app) {
+        return Settings.Secure.getInt(app.getContentResolver(), USER_SETUP_COMPLETE, -1);
+    }
+
+    static String recentsStatusLabel(int setupComplete) {
+        if (setupComplete == 1) return "включены";
+        if (setupComplete == 0) return "выключены";
+        return "неизвестно";
+    }
+
+    static boolean shouldProvisionDevice(int deviceProvisioned, boolean enableRecents) {
+        return enableRecents && deviceProvisioned == 0;
+    }
+
+    static int targetSetupComplete(boolean enableRecents) {
+        return enableRecents ? 1 : 0;
+    }
+
+    static String setRecentsEnabled(Context app, boolean enabled) {
+        int target = targetSetupComplete(enabled);
+        if (!granted(app, Manifest.permission.WRITE_SECURE_SETTINGS)) {
+            return "Нет права «Защищённые настройки». Сначала нажмите «Выдать всё автоматически» "
+                    + "или выполните через ADB:\nadb shell settings put secure " + USER_SETUP_COMPLETE + " " + target;
+        }
         ContentResolver resolver = app.getContentResolver();
-        String key = "user_setup_complete";
         try {
-            ApplicationInfo info = app.getPackageManager().getActivityInfo(GestureActions.RECENTS, 0).applicationInfo;
             String deviceKey = Settings.Global.DEVICE_PROVISIONED;
             int device = Settings.Global.getInt(resolver, deviceKey, -1);
-            int user = Settings.Secure.getInt(resolver, key, -1);
-            if (!needsRecentsFix((info.flags & ApplicationInfo.FLAG_SYSTEM) != 0, device, user)) return "";
-            if (device == 0) Settings.Global.putInt(resolver, deviceKey, 1);
-            if (user == 0) Settings.Secure.putInt(resolver, key, 1);
-            if (Settings.Global.getInt(resolver, deviceKey, -1) == 1
-                    && Settings.Secure.getInt(resolver, key, -1) == 1)
-                return "\nНастройка ГУ и пользователя отмечена как завершённая. Заново откройте нужные приложения.";
-        } catch (PackageManager.NameNotFoundException missing) {
-            return "";
+            if (shouldProvisionDevice(device, enabled)) {
+                Settings.Global.putInt(resolver, deviceKey, 1);
+            }
+            Settings.Secure.putInt(resolver, USER_SETUP_COMPLETE, target);
+            boolean ok = Settings.Secure.getInt(resolver, USER_SETUP_COMPLETE, -1) == target
+                    && (!enabled || Settings.Global.getInt(resolver, deviceKey, -1) != 0);
+            if (!ok) return "Не удалось изменить настройку «Недавних».";
+            if (enabled) {
+                return "«Недавние» включены (user_setup_complete=1). Новые открытые приложения появятся в списке. "
+                        + "При глубоком сне OneOS остановит их через force-stop и отключит им автозапуск.";
+            }
+            return "«Недавние» выключены (user_setup_complete=0). Новые приложения не попадут в список и не будут "
+                    + "остановлены при глубоком сне. Уже открытые задачи исчезнут после перезагрузки или смахивания.";
         } catch (SecurityException denied) {
-            // Report the failure without interrupting accessibility setup.
+            return "Нет доступа к защищённым настройкам Android.";
         }
-        return "\nНе удалось подтвердить завершение настройки ГУ и пользователя.";
-    }
-
-    static boolean needsRecentsFix(boolean systemRecents, int provisioned, int setupComplete) {
-        return systemRecents && ((provisioned == 0 && (setupComplete == 0 || setupComplete == 1))
-                || (provisioned == 1 && setupComplete == 0));
     }
 
     // The public API checks binding only while adding a concrete widget.

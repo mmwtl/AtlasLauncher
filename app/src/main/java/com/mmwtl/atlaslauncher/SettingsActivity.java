@@ -960,9 +960,7 @@ public final class SettingsActivity extends ScaledActivity {
                 .setMessage("Через локальный ADB или Telnet Atlas получит права на привязку виджетов, "
                         + "изменение системных и защищённых настроек, показ поверх окон и точную геолокацию.\n\n"
                         + "Также включится служба специальных возможностей Atlas. Она может читать содержимое окон "
-                        + "для кнопок «Домой» и «Все приложения». Действия кнопок настраиваются отдельно.\n\n"
-                        + "На OneOS Atlas также отметит первоначальную настройку ГУ и пользователя Android "
-                        + "как завершённую, чтобы приложения появились в «Недавних».")
+                        + "для кнопок «Домой» и «Все приложения». Действия кнопок настраиваются отдельно.")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Выдать", (dialog, which) -> {
                     result.setVisibility(View.VISIBLE);
@@ -975,6 +973,38 @@ public final class SettingsActivity extends ScaledActivity {
                         updateRedirectState();
                     }));
                 })));
+        Button recentsBtn = action(system, "", () -> {
+            int current = LauncherPermissions.recentsSetting(this);
+            String status = LauncherPermissions.recentsStatusLabel(current)
+                    + (current >= 0 ? " (user_setup_complete=" + current + ")" : "");
+            AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                    .setTitle("Недавние приложения OneOS")
+                    .setMessage("Сейчас: " + status + ".\n\n"
+                            + "Включить (1): экран «Недавние» OneOS начнёт собирать открытые приложения. "
+                            + "Важно: при уходе в глубокий сон служба OneOS (LifeControlService) "
+                            + "принудительно останавливает (force-stop) все приложения из «Недавних» "
+                            + "кроме штатного Launcher3 — из-за этого у сторонних приложений вроде Button "
+                            + "или GVision перестаёт срабатывать автозапуск даже после следующих "
+                            + "перезагрузок, пока их не открыть вручную.\n\n"
+                            + "Выключить (0): новые приложения не будут попадать в «Недавние», "
+                            + "и при глубоком сне OneOS не будет их останавливать, сохраняя автозапуск. "
+                            + "Уже собранные задачи исчезнут после перезагрузки или смахивания.")
+                    .setNegativeButton("Отмена", null);
+            Consumer<Boolean> applyRecents = enable -> {
+                result.setVisibility(View.VISIBLE);
+                result.setText(LauncherPermissions.setRecentsEnabled(this, enable));
+                refreshPermissions.run();
+            };
+            if (current == 1) {
+                dialog.setPositiveButton("Выключить (0)", (d, w) -> applyRecents.accept(false));
+            } else if (current == 0) {
+                dialog.setPositiveButton("Включить (1)", (d, w) -> applyRecents.accept(true));
+            } else {
+                dialog.setPositiveButton("Включить (1)", (d, w) -> applyRecents.accept(true));
+                dialog.setNeutralButton("Выключить (0)", (d, w) -> applyRecents.accept(false));
+            }
+            show(dialog);
+        });
         system.addView(result);
         LinearLayout manual = expandable(system, "Выдать вручную");
         Button accessibility = action(manual, "", () -> openPermissionSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -999,6 +1029,8 @@ public final class SettingsActivity extends ScaledActivity {
                         + "adb shell pm grant --user 0 " + getPackageName() + " android.permission.WRITE_SECURE_SETTINGS")
                 .setPositiveButton("Закрыть", null)));
         refreshPermissions = () -> {
+            recentsBtn.setText(getString(R.string.permission_recents,
+                    LauncherPermissions.recentsStatusLabel(LauncherPermissions.recentsSetting(this))));
             String service = StockHomeRedirectService.isActive(this) ? "служба работает"
                     : LauncherPermissions.redirectEnabled(this) ? "включена, нет связи" : "выключены";
             accessibility.setText(getString(R.string.permission_accessibility, service));

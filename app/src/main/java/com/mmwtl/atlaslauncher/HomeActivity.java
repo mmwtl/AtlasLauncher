@@ -285,6 +285,12 @@ public final class HomeActivity extends Activity {
     // Android display 2 is the passenger screen (PSD), which the target cars do not have; Launcher3 opened there
     // stays out of sight. Display 4 shows through transparent parts of the cluster, display 1 on cars with a HUD.
     private static final int HIDDEN_DISPLAY_ID = 2;
+    // OneOS enables config_checkWallpaperAtBoot: WindowManagerService delays sys.boot_completed and
+    // ACTION_BOOT_COMPLETED by 30 s (BOOT TIMEOUT) until TYPE_WALLPAPER draws on display 0.
+    // Holding FLAG_SHOW_WALLPAPER on HOME until sys.boot_completed=1 lets boot finish immediately
+    // without keeping the stock live wallpaper running afterwards.
+    private static final long BOOT_WALLPAPER_POLL_MS = 500;
+    private static final long BOOT_WALLPAPER_MAX_HOLD_MS = 40_000;
     private final List<AppEntry> apps = new ArrayList<>();
     // The catalog activity shows the list HOME last loaded instead of loading it again.
     static List<AppEntry> loadedApps;
@@ -424,6 +430,19 @@ public final class HomeActivity extends Activity {
     private IBinder powerService;
     private boolean powerBound;
     private OneOsLauncherService oneOsLauncher;
+    private boolean bootWallpaperHeld;
+    private long bootWallpaperDeadline;
+    private final Runnable bootWallpaperCheck = new Runnable() {
+        @Override public void run() {
+            if (!bootWallpaperHeld || isDestroyed()) return;
+            boolean completed = isBootCompleted();
+            if (completed || SystemClock.elapsedRealtime() >= bootWallpaperDeadline) {
+                releaseBootWallpaperHold(completed);
+                return;
+            }
+            wallpaperView.postDelayed(this, BOOT_WALLPAPER_POLL_MS);
+        }
+    };
     private final BroadcastReceiver wakeReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (!Intent.ACTION_SCREEN_ON.equals(intent.getAction())) return;
@@ -746,6 +765,7 @@ public final class HomeActivity extends Activity {
                 && (prefs.getBoolean(HIDE_BY_DOUBLE_TAP, false) || prefs.getBoolean(HIDE_BY_PANEL_HOME, false));
         SharedPreferences bootPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         LauncherTrace.enabled = bootPrefs.getBoolean(LauncherTrace.LOG, false);
+        holdWallpaperUntilBootCompleted();
         boolean emulate = bootPrefs.getBoolean(LauncherTrace.EMULATE, false);
         LauncherTrace.event("HOME create emulate=" + emulate + " forceLauncher3="
                 + bootPrefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false));
@@ -786,6 +806,7 @@ public final class HomeActivity extends Activity {
         SystemUiBarsController barsController = SystemUiBarsController.get(this);
         latestSystemUiBars = barsController.snapshot();
         buildHome();
+        if (bootWallpaperHeld) wallpaperView.postDelayed(bootWallpaperCheck, BOOT_WALLPAPER_POLL_MS);
         TelemetryHub telemetryHub = TelemetryHub.get(this);
         telemetryHub.addListener(telemetryListener);
         latestTelemetry = telemetryHub.snapshot();
@@ -807,6 +828,34 @@ public final class HomeActivity extends Activity {
                     new ComponentName("com.geely.dimservice", "com.geely.dimservice.service.DimService")));
         } catch (SecurityException | IllegalStateException e) {
             Log.w("AtlasLauncher", "Cannot start DIM service", e);
+        }
+    }
+
+    private void holdWallpaperUntilBootCompleted() {
+        if (isBootCompleted()) return;
+        bootWallpaperHeld = true;
+        bootWallpaperDeadline = SystemClock.elapsedRealtime() + BOOT_WALLPAPER_MAX_HOLD_MS;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+        LauncherTrace.event("boot wallpaper hold enabled");
+    }
+
+    private void releaseBootWallpaperHold(boolean completed) {
+        if (!bootWallpaperHeld) return;
+        bootWallpaperHeld = false;
+        if (wallpaperView != null) wallpaperView.removeCallbacks(bootWallpaperCheck);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+        LauncherTrace.event("boot wallpaper hold released bootCompleted=" + completed);
+    }
+
+    @SuppressLint("PrivateApi")
+    static boolean isBootCompleted() {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Object value = sp.getMethod("get", String.class, String.class)
+                    .invoke(null, "sys.boot_completed", "");
+            return "1".equals(value);
+        } catch (Throwable ignored) {
+            return true;
         }
     }
 
@@ -996,6 +1045,7 @@ public final class HomeActivity extends Activity {
         wallpaperGeneration++;
         setWallpaperPlaying(false);
         wallpaperView.removeCallbacks(slideshowStep);
+        wallpaperView.removeCallbacks(bootWallpaperCheck);
         appLoader.shutdownNow();
         wallpaperLoader.shutdownNow();
         if (oneOsLauncher != null) oneOsLauncher.stop();

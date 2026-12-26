@@ -5,6 +5,7 @@
     <string name="permission_location">Точная геолокация · %1$s ↗</string>
     <string name="permission_widgets">Привязка виджетов · %1$s · Подробнее</string>
     <string name="permission_secure">Защищённые настройки · %1$s · Подробнее</string>
+    <string name="permission_recents">Недавние приложения OneOS · %1$s</string>
 
     <string name="app_name">AtlasLauncher</string>
     <string name="stock_home_redirect_label">AtlasLauncher: кнопки панели климата</string>
