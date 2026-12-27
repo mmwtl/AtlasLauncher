@@ -2534,6 +2534,11 @@ public final class SettingsActivity extends ScaledActivity {
         controller.addListener(barsListener);
         controller.refreshStatus();
 
+        View resetDivider = new View(this);
+        resetDivider.setBackgroundColor(Ui.SURFACE_RAISED);
+        advanced.addView(resetDivider, new LinearLayout.LayoutParams(insetDivLp));
+        advanced.addView(Ui.heading(this, "Сброс настроек баров", 16));
+        advanced.addView(hint("Обе панели вернутся к исходным настройкам, включая расположение кнопок и назначения ярлыков."));
         action(advanced, "Сбросить настройки баров", () -> {
             SharedPreferences.Editor editor = prefs.edit();
             editor.remove(SystemUiBarsConfig.EDGE_TO_EDGE);
