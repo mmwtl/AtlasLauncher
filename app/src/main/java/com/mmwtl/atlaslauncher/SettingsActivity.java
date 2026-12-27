@@ -2343,7 +2343,7 @@ public final class SettingsActivity extends ScaledActivity {
             }
         };
 
-        TextView autoSubheading = Ui.heading(this, "Через лаунчер (mount --bind)", 16);
+        TextView autoSubheading = Ui.heading(this, "Через лаунчер", 16);
         LinearLayout.LayoutParams firstSubLp = new LinearLayout.LayoutParams(-1, -2);
         firstSubLp.topMargin = dp(6);
         autostart.addView(autoSubheading, firstSubLp);
@@ -2354,11 +2354,10 @@ public final class SettingsActivity extends ScaledActivity {
                 autoHintView.setText("Автозапуск был отключён (" + disabledReason
                         + "). Включите тумблер снова после проверки.");
             } else if (controller.snapshot().pinned) {
-                autoHintView.setText("Не требуется, пока бары прибиты со старта. "
-                        + "Обычный автозапуск включает бары уже после загрузки лаунчера через mount --bind.");
+                autoHintView.setText("Бары уже прибиты со старта. Включать автозапуск через лаунчер не нужно.");
             } else {
-                autoHintView.setText("Когда Android сообщит о завершении загрузки, лаунчер подключится к ADB/Telnet, подменит плагин в памяти "
-                        + "и перезапустит SystemUI. После 2 сбоев подряд отключится сам и оставит штатные бары.");
+                autoHintView.setText("Пока загружается система, видны штатные бары. Затем их заменят бары Atlas. "
+                        + "После двух сбоев подряд автозапуск отключится.");
             }
         };
         boolean[] syncingAutoSwitch = {false};
@@ -2381,11 +2380,9 @@ public final class SettingsActivity extends ScaledActivity {
         divLp.topMargin = dp(18);
         divLp.bottomMargin = dp(14);
         autostart.addView(pinDivider, divLp);
-        autostart.addView(Ui.heading(this, "Прибить бары со старта (экспериментально)", 16));
-        autostart.addView(hint("Компилирует бары в RW-кэш ART (/data/dalvik-cache/arm64/), не трогая системные "
-                + "RO-разделы. Бары загружаются сразу при старте ГУ — без мелькания штатных панелей, "
-                + "без mount --bind и без ожидания ADB/Telnet."));
-        autostart.addView(hint("При обновлении прошивки или сбое SystemUI автоматически вернутся штатные бары."));
+        autostart.addView(Ui.heading(this, "Прибить бары со старта", 16));
+        autostart.addView(hint("Бары Atlas появятся сразу при включении ГУ, ещё до запуска лаунчера. "
+                + "После обновления прошивки или сбоя могут вернуться штатные бары."));
         Button pinBtn = action(autostart, "Прибить бары со старта", null);
         Button unpinBtn = action(autostart, "Снять прибитие и вернуть штатные", () -> controller.toggle(this));
         unpinBtn.setVisibility(View.GONE);
@@ -3661,9 +3658,8 @@ public final class SettingsActivity extends ScaledActivity {
                                 Runnable onCompleteUi) {
         boolean alreadyPinned = controller.snapshot().pinned;
         String title = alreadyPinned ? "Пересобрать прибитые бары?" : "Прибить бары со старта?";
-        String message = "Экспериментальный режим. Скомпилирует плагин баров в /data/dalvik-cache/arm64/ "
-                + "(RO-разделы не затрагиваются), отключит обычный автозапуск и перезапустит SystemUI для проверки.\n\n"
-                + "Если SystemUI не запустится стабильно, выполнится автоматический откат на штатные бары. "
+        String message = "Автозапуск через лаунчер отключится. Для проверки бары ненадолго исчезнут. "
+                + "Если проверка не пройдёт, вернутся штатные бары.\n\n"
                 + "Выполняйте это на стоянке.";
         show(new AlertDialog.Builder(this)
                 .setTitle(title)

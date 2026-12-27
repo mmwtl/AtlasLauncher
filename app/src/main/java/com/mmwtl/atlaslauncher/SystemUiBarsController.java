@@ -412,7 +412,7 @@ final class SystemUiBarsController {
                 boolean tripBreaker = nextStrikes >= MAX_AUTO_STRIKES;
                 rollbackUnstableBars(rootTarget,
                         tripBreaker ? prefs : null,
-                        "SystemUI не запустился стабильно (" + MAX_AUTO_STRIKES + " попытки)");
+                        "Не удалось запустить бары (" + MAX_AUTO_STRIKES + " попытки)");
             }
         } catch (IOException error) {
             Log.w(TAG, "Auto-enable failed", error);
@@ -663,7 +663,7 @@ final class SystemUiBarsController {
                             .remove(SystemUiBarsConfig.AUTO_DISABLED_REASON)
                             .commit();
                     publish(State.ON, "Активны (прибиты)", true);
-                    showToast("Бары прибиты со старта (dalvik-cache)");
+                    showToast("Бары прибиты со старта");
                     if (onCompleteUi != null) main.post(onCompleteUi);
                 } else {
                     rollbackUnstablePinnedBars(target);
@@ -731,7 +731,7 @@ final class SystemUiBarsController {
                 throw new IOException("Не удалось записать dalvik-cache: " + firstLine(installOut));
             }
             syncNavigationPolicy(target, true);
-            publish(State.BUSY, "Проверка SystemUI…");
+            publish(State.BUSY, "Проверка запуска баров…");
         } finally {
             deleteQuietly(stagedApk);
             deleteQuietly(rawOdex);
