@@ -2,8 +2,8 @@ plugins {
     id("com.android.application")
 }
 
-val appVersionCode = 493
-val appVersionName = "3.1.0"
+val appVersionCode = 510
+val appVersionName = "3.1.1"
 val branchName = providers.exec {
     commandLine("git", "branch", "--show-current")
 }.standardOutput.asText.get().trim()
