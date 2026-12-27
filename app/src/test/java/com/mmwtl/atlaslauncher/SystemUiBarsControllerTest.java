@@ -625,8 +625,8 @@ public class SystemUiBarsControllerTest {
             java.nio.file.Files.write(fakeVdex.toPath(), new byte[]{1, 2, 3, 4});
 
             String checkScript = SystemUiBarsController.buildPinnedCheckSnippet(SystemUiBarsController.TARGET_APK_PATH)
-                    .replace(DalvikCachePluginPatcher.dalvikCacheDexPath(SystemUiBarsController.TARGET_APK_PATH), fakeDex.getAbsolutePath())
-                    .replace(DalvikCachePluginPatcher.dalvikCacheVdexPath(SystemUiBarsController.TARGET_APK_PATH), fakeVdex.getAbsolutePath());
+                    .replace(PinnedBarFiles.dalvikCacheDexPath(SystemUiBarsController.TARGET_APK_PATH), fakeDex.getAbsolutePath())
+                    .replace(PinnedBarFiles.dalvikCacheVdexPath(SystemUiBarsController.TARGET_APK_PATH), fakeVdex.getAbsolutePath());
             Process checkProc = new ProcessBuilder("sh", "-c", checkScript).start();
             assertEquals(0, checkProc.waitFor());
             String checkOut = new String(checkProc.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
@@ -634,8 +634,8 @@ public class SystemUiBarsControllerTest {
 
             String unpinScript = "settings() { :; }; sync() { :; }; "
                     + SystemUiBarsController.buildUnpinScript(SystemUiBarsController.TARGET_APK_PATH, false, 10015)
-                    .replace(DalvikCachePluginPatcher.dalvikCacheDexPath(SystemUiBarsController.TARGET_APK_PATH), fakeDex.getAbsolutePath())
-                    .replace(DalvikCachePluginPatcher.dalvikCacheVdexPath(SystemUiBarsController.TARGET_APK_PATH), fakeVdex.getAbsolutePath());
+                    .replace(PinnedBarFiles.dalvikCacheDexPath(SystemUiBarsController.TARGET_APK_PATH), fakeDex.getAbsolutePath())
+                    .replace(PinnedBarFiles.dalvikCacheVdexPath(SystemUiBarsController.TARGET_APK_PATH), fakeVdex.getAbsolutePath());
             Process unpinProc = new ProcessBuilder("sh", "-c", unpinScript).start();
             assertEquals(0, unpinProc.waitFor());
             String unpinOut = new String(unpinProc.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);

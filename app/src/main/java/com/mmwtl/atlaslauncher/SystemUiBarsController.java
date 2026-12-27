@@ -57,7 +57,7 @@ final class SystemUiBarsController {
     private static final String DALVIK_RAW_VDEX_NAME = "atlas_dalvik_raw.vdex";
     private static final String DALVIK_PATCHED_ODEX_NAME = "atlas_dalvik_patched.odex";
     private static final String DALVIK_PATCHED_VDEX_NAME = "atlas_dalvik_patched.vdex";
-    private static final String TMP_DALVIK_STAGE_APK = "/data/local/tmp/" + DalvikCachePluginPatcher.STAGED_DEX2OAT_APK_NAME;
+    private static final String TMP_DALVIK_STAGE_APK = "/data/local/tmp/" + PinnedBarFiles.STAGED_DEX2OAT_APK_NAME;
     private static final String TMP_DALVIK_OUT_ODEX = "/data/local/tmp/atlas_dalvik_out.odex";
     private static final String TMP_DALVIK_OUT_VDEX = "/data/local/tmp/atlas_dalvik_out.vdex";
 
@@ -691,7 +691,7 @@ final class SystemUiBarsController {
 
         int[] stockCrcs = DalvikCachePluginPatcher.readDexCrcs(new File(targetApk));
         File extractedPlugin = extractPluginApk();
-        File stagedApk = new File(appContext.getNoBackupFilesDir(), DalvikCachePluginPatcher.STAGED_DEX2OAT_APK_NAME);
+        File stagedApk = new File(appContext.getNoBackupFilesDir(), PinnedBarFiles.STAGED_DEX2OAT_APK_NAME);
         File rawOdex = new File(appContext.getNoBackupFilesDir(), DALVIK_RAW_ODEX_NAME);
         File rawVdex = new File(appContext.getNoBackupFilesDir(), DALVIK_RAW_VDEX_NAME);
         File patchedOdexFile = null;
@@ -1503,9 +1503,9 @@ final class SystemUiBarsController {
     }
 
     static String buildPinnedCheckSnippet(String targetApkPath) {
-        String dex = shellQuote(DalvikCachePluginPatcher.dalvikCacheDexPath(targetApkPath));
-        String vdex = shellQuote(DalvikCachePluginPatcher.dalvikCacheVdexPath(targetApkPath));
-        String marker = shellQuote(DalvikCachePluginPatcher.STAGED_DEX2OAT_APK_NAME);
+        String dex = shellQuote(PinnedBarFiles.dalvikCacheDexPath(targetApkPath));
+        String vdex = shellQuote(PinnedBarFiles.dalvikCacheVdexPath(targetApkPath));
+        String marker = shellQuote(PinnedBarFiles.STAGED_DEX2OAT_APK_NAME);
         return "DEX=" + dex + "; VDEX=" + vdex + "; "
                 + "if [ -f \"$DEX\" ] && [ -f \"$VDEX\" ] && head -c 16384 \"$DEX\" 2>/dev/null "
                 + "| tr -cd 'a-zA-Z0-9_./-\\n' | grep -F " + marker + " >/dev/null 2>&1; "
@@ -1579,8 +1579,8 @@ final class SystemUiBarsController {
 
     static String buildInstallDalvikCacheScript(String patchedOdexPath, String patchedVdexPath,
                                                 String targetApkPath, int sysUiUid) {
-        String dexDst = shellQuote(DalvikCachePluginPatcher.dalvikCacheDexPath(targetApkPath));
-        String vdexDst = shellQuote(DalvikCachePluginPatcher.dalvikCacheVdexPath(targetApkPath));
+        String dexDst = shellQuote(PinnedBarFiles.dalvikCacheDexPath(targetApkPath));
+        String vdexDst = shellQuote(PinnedBarFiles.dalvikCacheVdexPath(targetApkPath));
         String restartCmd = buildRestartSystemUiSnippet(sysUiUid);
         return "set -e; "
                 + "SRC_ODEX=" + shellQuote(patchedOdexPath) + "; "
@@ -1603,8 +1603,8 @@ final class SystemUiBarsController {
     }
 
     static String buildUnpinScript(String targetApkPath, boolean restartSystemUi, int sysUiUid) {
-        String dexDst = shellQuote(DalvikCachePluginPatcher.dalvikCacheDexPath(targetApkPath));
-        String vdexDst = shellQuote(DalvikCachePluginPatcher.dalvikCacheVdexPath(targetApkPath));
+        String dexDst = shellQuote(PinnedBarFiles.dalvikCacheDexPath(targetApkPath));
+        String vdexDst = shellQuote(PinnedBarFiles.dalvikCacheVdexPath(targetApkPath));
         String restartSnippet = restartSystemUi
                 ? "; " + buildCheckedRestartSystemUiSnippet(sysUiUid)
                 : "";

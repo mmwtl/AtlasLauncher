@@ -32,10 +32,10 @@ public class DalvikCachePluginPatcherTest {
     public void buildsCanonicalDalvikCachePaths() {
         assertEquals(
                 "/data/dalvik-cache/arm64/system@priv-app@oneOS_SystemUIPlugin@oneOS_SystemUIPlugin.apk@classes.dex",
-                DalvikCachePluginPatcher.dalvikCacheDexPath(SystemUiBarsController.TARGET_APK_PATH));
+                PinnedBarFiles.dalvikCacheDexPath(SystemUiBarsController.TARGET_APK_PATH));
         assertEquals(
                 "/data/dalvik-cache/arm64/system@priv-app@oneOS_SystemUIPlugin@oneOS_SystemUIPlugin.apk@classes.vdex",
-                DalvikCachePluginPatcher.dalvikCacheVdexPath(SystemUiBarsController.TARGET_APK_PATH));
+                PinnedBarFiles.dalvikCacheVdexPath(SystemUiBarsController.TARGET_APK_PATH));
     }
 
     @Test

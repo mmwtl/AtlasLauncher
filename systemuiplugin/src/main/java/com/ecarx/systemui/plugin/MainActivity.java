@@ -21,6 +21,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 
+import com.mmwtl.atlaslauncher.PinnedBarsRecovery;
+
 /**
  * Entry point loaded by OneOS {@code com.geely.GeelySystemUiBar} inside {@code com.android.systemui}
  * via {@code PathClassLoader}. All public static entry points catch {@link Throwable} so no failure
@@ -176,6 +178,7 @@ public class MainActivity extends Activity {
                     + " navBarHeightRes=" + SystemActions.getNavigationBarHeightPx(hostCtx) + "px");
             lastConfig = BarConfig.load(hostCtx);
             registerConfigListeners(hostCtx);
+            PinnedBarsRecovery.watch(hostCtx);
 
             if (navBarController != null) {
                 navBarController.detachAll();

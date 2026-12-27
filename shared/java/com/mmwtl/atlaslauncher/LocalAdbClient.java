@@ -75,6 +75,11 @@ final class LocalAdbClient {
     private int connectedPort;
     private int nextLocalId = 1;
 
+    /** Background recovery must never create keys or open an authorization dialog. */
+    LocalAdbClient() {
+        keyDir = null;
+    }
+
     LocalAdbClient(Context context) {
         this(new File(context.getApplicationContext().getNoBackupFilesDir(), "adb"));
     }
@@ -247,6 +252,7 @@ final class LocalAdbClient {
                     return;
                 }
                 if (reply.command == A_AUTH && reply.arg0 == AUTH_TOKEN) {
+                    if (keyDir == null) throw new IOException("ADB требует авторизацию");
                     KeyPair pair = loadOrCreateKeys();
                     if (!sentSignature) {
                         byte[] sig = signToken(pair.getPrivate(), reply.payload);

@@ -26,12 +26,9 @@ import java.util.zip.ZipOutputStream;
  * {@code mount --bind}.
  */
 final class DalvikCachePluginPatcher {
-    static final String DALVIK_CACHE_ARM64_DIR = "/data/dalvik-cache/arm64";
-    static final String STAGED_DEX2OAT_APK_NAME = "atlas_dalvik_stage.apk";
-
     private static final byte[] VDEX_MAGIC_021 = "vdex021\0".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] VDEX_DEX_SECTION_002 = "002\0".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] STAGED_MARKER_BYTES = STAGED_DEX2OAT_APK_NAME.getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] STAGED_MARKER_BYTES = PinnedBarFiles.STAGED_DEX2OAT_APK_NAME.getBytes(StandardCharsets.US_ASCII);
     private static final int LOCAL_PIN_SCAN_BYTES = 16 * 1024;
     private static final int VDEX_DEX_COUNT_OFFSET = 0x0c;
     private static final int VDEX_CHECKSUMS_OFFSET = 0x1c;
@@ -55,14 +52,6 @@ final class DalvikCachePluginPatcher {
         return index == 0 ? "classes.dex" : "classes" + (index + 1) + ".dex";
     }
 
-    static String dalvikCacheDexPath(String targetApkPath) {
-        return DALVIK_CACHE_ARM64_DIR + "/" + flattenPath(targetApkPath) + "@classes.dex";
-    }
-
-    static String dalvikCacheVdexPath(String targetApkPath) {
-        return DALVIK_CACHE_ARM64_DIR + "/" + flattenPath(targetApkPath) + "@classes.vdex";
-    }
-
     /**
      * Synchronously verifies from local filesystem reads (without ADB/Telnet or root) whether
      * Atlas's pinned {@code .dex}/{@code .vdex} files are present in {@code /data/dalvik-cache/arm64/}
@@ -74,8 +63,8 @@ final class DalvikCachePluginPatcher {
         try {
             return isPinnedFiles(
                     new File(targetApkPath),
-                    new File(dalvikCacheDexPath(targetApkPath)),
-                    new File(dalvikCacheVdexPath(targetApkPath)));
+                    new File(PinnedBarFiles.dalvikCacheDexPath(targetApkPath)),
+                    new File(PinnedBarFiles.dalvikCacheVdexPath(targetApkPath)));
         } catch (RuntimeException ignored) {
             return false;
         }
@@ -119,14 +108,6 @@ final class DalvikCachePluginPatcher {
             }
             return total == maxBytes ? buf : Arrays.copyOf(buf, total);
         }
-    }
-
-    private static String flattenPath(String path) {
-        if (path == null || path.isEmpty()) {
-            throw new IllegalArgumentException("Пустой путь APK");
-        }
-        String trimmed = path.startsWith("/") ? path.substring(1) : path;
-        return trimmed.replace('/', '@');
     }
 
     /**

@@ -65,6 +65,32 @@ public class LocalAdbClientTest {
     }
 
     @Test
+    public void recoveryClientClosesWithoutSendingAnAuthorizationKey() throws Exception {
+        try (ServerSocket server = new ServerSocket(0)) {
+            java.util.concurrent.FutureTask<Integer> reply = new java.util.concurrent.FutureTask<>(() -> {
+                try (Socket socket = server.accept()) {
+                    socket.setSoTimeout(3_000);
+                    DataInputStream input = new DataInputStream(socket.getInputStream());
+                    assertEquals(A_CNXN, LocalAdbClient.readPacket(input).command);
+                    LocalAdbClient.writePacket(socket.getOutputStream(), A_AUTH, 1, 0, new byte[20]);
+                    return input.read();
+                }
+            });
+            new Thread(reply).start();
+            LocalAdbClient client = new LocalAdbClient();
+            try {
+                client.exec("127.0.0.1", server.getLocalPort(), "id", 3_000);
+                org.junit.Assert.fail("Expected authorization rejection");
+            } catch (IOException expected) {
+                assertTrue(expected.getMessage().contains("авторизац"));
+            } finally {
+                client.close();
+            }
+            assertEquals(-1, reply.get().intValue());
+        }
+    }
+
+    @Test
     public void executesShellCommandOverMockAdbServerWithAuth() throws Exception {
         AtomicReference<Throwable> serverError = new AtomicReference<>();
         try (ServerSocket server = new ServerSocket(0)) {
