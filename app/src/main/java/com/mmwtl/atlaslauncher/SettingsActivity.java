@@ -2343,15 +2343,6 @@ public final class SettingsActivity extends ScaledActivity {
             }
         };
 
-        toggle(autostart, "Собирать лог запуска", LauncherTrace.LOG, false, () -> {
-            refreshAutostartHeader.run();
-            controller.configureTraceTags();
-        });
-        action(autostart, "Сохранить лог запуска", controller::saveLauncherTrace);
-        autostart.addView(hint("Включите до перезагрузки. Через 2 минуты сохраните лог в Download через "
-                + "локальный ADB или Telnet. Лог содержит список приложений, служб и системные события. "
-                + "После теста выключите сбор для восстановления уровней журнала."));
-
         TextView autoSubheading = Ui.heading(this, "Через лаунчер (mount --bind)", 16);
         LinearLayout.LayoutParams firstSubLp = new LinearLayout.LayoutParams(-1, -2);
         firstSubLp.topMargin = dp(6);
@@ -2407,6 +2398,15 @@ public final class SettingsActivity extends ScaledActivity {
         }));
 
         LinearLayout advanced = expandable(autostart, "Дополнительно");
+        toggle(advanced, "Собирать лог запуска", LauncherTrace.LOG, false, () -> {
+            refreshAutostartHeader.run();
+            controller.configureTraceTags();
+        });
+        action(advanced, "Сохранить лог запуска", controller::saveLauncherTrace);
+        advanced.addView(hint("Включите до перезагрузки. Через 2 минуты сохраните лог в Download через "
+                + "локальный ADB или Telnet. Лог содержит список приложений, служб и системные события. "
+                + "После теста выключите сбор для восстановления уровней журнала."));
+
         toggle(advanced, "Принудительно запускать Launcher3",
                 prefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false), on -> {
                     prefs.edit().putBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, on).apply();
