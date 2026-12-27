@@ -2318,7 +2318,7 @@ public final class SettingsActivity extends ScaledActivity {
             insetCard.addView(hint("Если прошивка не поддерживает отступ, док останется поверх приложений. "
                     + "Высота дока меняется сразу. Высоту окна верхней панели задаёт OneOS."));
         } else {
-            insetCard.addView(hint("Нижний бар зафиксирован. Новую высоту примените в разделе «Автозапуск»."));
+            insetCard.addView(hint("Нижний бар зафиксирован. Новую высоту примените в разделе «Автозапуск → Дополнительно»."));
         }
 
         Supplier<String> autostartSummary = () -> {
@@ -2328,7 +2328,7 @@ public final class SettingsActivity extends ScaledActivity {
             if (pinnedNow) parts.add("Прибиты со старта");
             else if (autoNow) parts.add("Через лаунчер");
             if (prefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false)) parts.add("Launcher3");
-            if (prefs.getBoolean(LauncherTrace.EMULATE, false)) parts.add("Binder");
+            if (SystemUiBarsConfig.emulateBinder(prefs, pinnedNow)) parts.add("Binder");
             if (prefs.getBoolean(LauncherTrace.LOG, false)) parts.add("Лог");
             if (fixedBottom > 0) parts.add("Отступ " + currentNavInsetPx + " px");
             return parts.isEmpty() ? "Выключено" : TextUtils.join(" · ", parts);
@@ -2344,17 +2344,20 @@ public final class SettingsActivity extends ScaledActivity {
             }
         };
 
-        toggle(autostart, "Принудительно запускать Launcher3",
-                prefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false), on -> {
-                    prefs.edit().putBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, on).apply();
+        boolean[] syncingBinder = {false};
+        Switch binderSwitch = toggle(autostart, "Эмулировать Binder Launcher3 и дока",
+                SystemUiBarsConfig.emulateBinder(prefs, controller.snapshot().pinned), on -> {
+                    if (syncingBinder[0]) return;
+                    prefs.edit().putBoolean(LauncherTrace.EMULATE, on).apply();
                     refreshAutostartHeader.run();
                 });
-        autostart.addView(hint("При загрузке ГУ открывать штатный лаунчер на экране в бардачке "
-                + "(дисплей № 2) независимо от режима баров и перехвата Home."));
-
-        toggle(autostart, "Эмулировать Binder Launcher3 и дока", LauncherTrace.EMULATE, false, refreshAutostartHeader);
-        autostart.addView(hint("Экспериментальная замена служб OneOS. Для проверки выключите принудительный "
-                + "запуск Launcher3. После смены режима перезагрузите ГУ."));
+        Runnable refreshBinder = () -> {
+            syncingBinder[0] = true;
+            binderSwitch.setChecked(SystemUiBarsConfig.emulateBinder(prefs, controller.snapshot().pinned));
+            syncingBinder[0] = false;
+        };
+        autostart.addView(hint("По умолчанию включено при автозапуске баров обоими способами. "
+                + "После смены режима перезагрузите ГУ."));
         toggle(autostart, "Собирать лог запуска", LauncherTrace.LOG, false, () -> {
             refreshAutostartHeader.run();
             controller.configureTraceTags();
@@ -2370,6 +2373,7 @@ public final class SettingsActivity extends ScaledActivity {
         autostart.addView(autoSubheading, firstSubLp);
         TextView autoHintView = hint("");
         Runnable refreshAutoHint = () -> {
+            refreshBinder.run();
             String disabledReason = prefs.getString(SystemUiBarsConfig.AUTO_DISABLED_REASON, "");
             if (disabledReason != null && !disabledReason.isEmpty()) {
                 autoHintView.setText("Автозапуск был отключён (" + disabledReason
@@ -2418,22 +2422,31 @@ public final class SettingsActivity extends ScaledActivity {
             refreshAutostartHeader.run();
         }));
 
+        LinearLayout advanced = expandable(autostart, "Дополнительно");
+        toggle(advanced, "Принудительно запускать Launcher3",
+                prefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false), on -> {
+                    prefs.edit().putBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, on).apply();
+                    refreshAutostartHeader.run();
+                });
+        advanced.addView(hint("При загрузке ГУ открывать штатный лаунчер на экране в бардачке "
+                + "(дисплей № 2) независимо от режима баров и перехвата Home."));
+
         View insetDivider = new View(this);
         insetDivider.setBackgroundColor(Ui.SURFACE_RAISED);
         LinearLayout.LayoutParams insetDivLp = new LinearLayout.LayoutParams(-1, dp(1));
         insetDivLp.topMargin = dp(18);
         insetDivLp.bottomMargin = dp(14);
-        autostart.addView(insetDivider, insetDivLp);
-        autostart.addView(Ui.heading(this, "Зафиксировать нижний бар (системный отступ)", 16));
-        autostart.addView(hint("Записывает высоту нижнего бара в системный отступ Android — приложения и клавиатура "
+        advanced.addView(insetDivider, insetDivLp);
+        advanced.addView(Ui.heading(this, "Зафиксировать нижний бар (системный отступ)", 16));
+        advanced.addView(hint("Записывает высоту нижнего бара в системный отступ Android — приложения и клавиатура "
                 + "всегда оставляют место под бар с самого старта, даже если бары Atlas выключены. "
                 + "Автоматический отступ при этом приостанавливается."));
-        autostart.addView(hint("Включение, изменение высоты и отмена перезапускают Android (около 15–20 секунд). "
+        advanced.addView(hint("Включение, изменение высоты и отмена перезапускают Android (около 15–20 секунд). "
                 + "Системные отступы сейчас: верх " + currentStatusInsetPx + " px, низ " + currentNavInsetPx + " px."));
-        Switch includeTop = toggle(autostart, "Также изменить верхний отступ", false, on -> {});
-        Button applyInsetBtn = action(autostart, "", null);
+        Switch includeTop = toggle(advanced, "Также изменить верхний отступ", false, on -> {});
+        Button applyInsetBtn = action(advanced, "", null);
         boolean checkInset = fixedBottom == 0 && currentNavInsetPx > 0;
-        Button rollbackInsetBtn = action(autostart, checkInset
+        Button rollbackInsetBtn = action(advanced, checkInset
                 ? "Проверить и очистить отступы OneOS" : "Вернуть штатные отступы OneOS", null);
         Runnable refreshInsetControls = () -> {
             int chosenBottom = SystemUiBarsConfig.getInt(prefs, SystemUiBarsConfig.BOTTOM_HEIGHT_DP);
@@ -2550,7 +2563,8 @@ public final class SettingsActivity extends ScaledActivity {
             SharedPreferences.Editor editor = prefs.edit();
             editor.remove(SystemUiBarsConfig.EDGE_TO_EDGE);
             for (String key : SystemUiBarsConfig.BOOL_KEYS) {
-                editor.putBoolean(key, SystemUiBarsConfig.defaultBool(key));
+                if (LauncherTrace.EMULATE.equals(key)) editor.remove(key);
+                else editor.putBoolean(key, SystemUiBarsConfig.defaultBool(key));
             }
             for (String key : SystemUiBarsConfig.STRING_KEYS) {
                 editor.remove(key);

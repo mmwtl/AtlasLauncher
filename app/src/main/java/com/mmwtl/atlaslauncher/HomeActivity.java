@@ -783,7 +783,7 @@ public final class HomeActivity extends Activity {
         scheduleBootTrace();
         SystemUiBarsController.get(this).configureTraceTags();
         holdWallpaperUntilBootCompleted();
-        boolean emulate = bootPrefs.getBoolean(LauncherTrace.EMULATE, false);
+        boolean emulate = SystemUiBarsConfig.emulateBinder(bootPrefs, SystemUiBarsController.get(this).snapshot().pinned);
         LauncherTrace.event("HOME create emulate=" + emulate + " forceLauncher3="
                 + bootPrefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false));
         if (emulate) {

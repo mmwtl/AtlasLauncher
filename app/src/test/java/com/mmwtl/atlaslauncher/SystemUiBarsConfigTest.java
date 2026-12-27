@@ -17,7 +17,22 @@ import java.util.Map;
 
 public class SystemUiBarsConfigTest {
     @Test
-    public void launcherExperimentsAreOptInAndExposedToSystemUi() {
+    public void binderFollowsBothStartupModesUnlessExplicitlySet() {
+        assertFalse(SystemUiBarsConfig.emulateBinder(prefs, false));
+        assertTrue(SystemUiBarsConfig.emulateBinder(prefs, true));
+        values.put(SystemUiBarsConfig.AUTO_ENABLE, true);
+        assertTrue(SystemUiBarsConfig.emulateBinder(prefs, false));
+        values.put(LauncherTrace.EMULATE, false);
+        assertFalse(SystemUiBarsConfig.emulateBinder(prefs, false));
+        values.clear();
+        values.put(LauncherTrace.EMULATE, false);
+        assertFalse(SystemUiBarsConfig.emulateBinder(prefs, true));
+        values.put(LauncherTrace.EMULATE, true);
+        assertTrue(SystemUiBarsConfig.emulateBinder(prefs, false));
+    }
+
+    @Test
+    public void launcherOptionsAreOffWithoutStartupAndExposedToSystemUi() {
         for (String key : new String[]{LauncherTrace.EMULATE, LauncherTrace.LOG}) {
             assertFalse(SystemUiBarsConfig.isEnabled(null, key));
             assertTrue(java.util.Arrays.asList(SystemUiBarsConfig.BOOL_KEYS).contains(key));

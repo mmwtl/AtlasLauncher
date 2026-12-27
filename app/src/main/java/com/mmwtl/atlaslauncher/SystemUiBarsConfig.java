@@ -467,12 +467,18 @@ final class SystemUiBarsConfig {
         return raw;
     }
 
+    static boolean emulateBinder(SharedPreferences prefs, boolean pinned) {
+        return prefs.getBoolean(LauncherTrace.EMULATE, pinned || prefs.getBoolean(AUTO_ENABLE, false));
+    }
+
     static Bundle toBundle(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE);
         migrateVehicleGroups(prefs);
         Bundle bundle = new Bundle(CURSOR_COLUMNS.length);
         for (String key : BOOL_KEYS) {
-            bundle.putBoolean(key, isEnabled(prefs, key));
+            bundle.putBoolean(key, LauncherTrace.EMULATE.equals(key)
+                    ? emulateBinder(prefs, SystemUiBarsController.get(context).snapshot().pinned)
+                    : isEnabled(prefs, key));
         }
         for (int i = 0; i < BarOptions.VEHICLE.length; i++) {
             if (!bundle.getBoolean(BarOptions.vehicle(BarOptions.group(i)))) {
