@@ -2318,19 +2318,12 @@ public final class SettingsActivity extends ScaledActivity {
             insetCard.addView(hint("Если прошивка не поддерживает отступ, док останется поверх приложений. "
                     + "Высота дока меняется сразу. Высоту окна верхней панели задаёт OneOS."));
         } else {
-            insetCard.addView(hint("Нижний бар зафиксирован. Новую высоту примените в разделе «Автозапуск → Дополнительно»."));
+            insetCard.addView(hint("Нижний бар зафиксирован. Новую высоту примените в разделе «Дополнительно»."));
         }
 
         Supplier<String> autostartSummary = () -> {
-            boolean pinnedNow = controller.snapshot().pinned;
-            boolean autoNow = prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false);
-            List<String> parts = new ArrayList<>();
-            if (pinnedNow) parts.add("Прибиты со старта");
-            else if (autoNow) parts.add("Через лаунчер");
-            if (prefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false)) parts.add("Launcher3");
-            if (prefs.getBoolean(LauncherTrace.LOG, false)) parts.add("Лог");
-            if (fixedBottom > 0) parts.add("Отступ " + currentNavInsetPx + " px");
-            return parts.isEmpty() ? "Выключено" : TextUtils.join(" · ", parts);
+            if (controller.snapshot().pinned) return "Прибиты со старта";
+            return prefs.getBoolean(SystemUiBarsConfig.AUTO_ENABLE, false) ? "Через лаунчер" : "Выключено";
         };
         LinearLayout autostart = barSection(content, "Автозапуск", autostartSummary);
         Runnable refreshAutostartHeader = () -> {
@@ -2394,11 +2387,41 @@ public final class SettingsActivity extends ScaledActivity {
             refreshAutostartHeader.run();
         }));
 
-        LinearLayout advanced = expandable(autostart, "Дополнительно");
-        toggle(advanced, "Собирать лог запуска", LauncherTrace.LOG, false, () -> {
-            refreshAutostartHeader.run();
-            controller.configureTraceTags();
+        LinearLayout topCard = barSection(content, "Верхний бар", () -> barSummary(true));
+        barTopSection = topCard;
+        addBarAppearance(expandable(topCard, "Оформление", () -> "Цвет, прозрачность, масштаб"), true, notify);
+        addZoneWidths(topCard, BarOrder.TOP_WIDTHS, notify);
+        topCard.addView(hint("Тяните плитку за значок или название. Нажатие меняет зону, шестерёнка открывает настройки элемента. «+» добавляет разделитель."));
+        LinearLayout topList = column();
+        barTopList = topList;
+        searchSkippedSubtrees.add(topList);
+        topCard.addView(topList);
+        renderReorderableBarList(topList, SystemUiBarsConfig.TOP_ORDER,
+                SystemUiBarsConfig.DEFAULT_TOP_ORDER, true, notify);
+        toggle(topCard, "Сохранять место скрытых элементов на главном экране", SystemUiBarsConfig.TOP_KEEP_SPACE, true, notify);
+
+        LinearLayout bottomCard = barSection(content, "Нижний бар", () -> barSummary(false));
+        barBottomSection = bottomCard;
+        addBarAppearance(expandable(bottomCard, "Оформление", () -> "Цвет, прозрачность, масштаб"), false, notify);
+        addBottomCollapse(expandable(bottomCard, "Сворачивание", this::bottomCollapseSummary), notify);
+        addZoneWidths(bottomCard, BarOrder.BOTTOM_WIDTHS, notify);
+        bottomCard.addView(hint("Тяните плитку за значок или название. Нажатие меняет зону, шестерёнка открывает настройки элемента. «+» добавляет разделитель."));
+        LinearLayout bottomList = column();
+        barBottomList = bottomList;
+        searchSkippedSubtrees.add(bottomList);
+        bottomCard.addView(bottomList);
+        refreshBarTargets = () -> renderReorderableBarList(bottomList, SystemUiBarsConfig.BOTTOM_ORDER,
+                SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER, false, notify);
+        refreshBarTargets.run();
+
+        LinearLayout advanced = barSection(content, "Дополнительно", () -> {
+            List<String> parts = new ArrayList<>();
+            if (prefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false)) parts.add("Launcher3");
+            if (prefs.getBoolean(LauncherTrace.LOG, false)) parts.add("Лог");
+            if (fixedBottom > 0) parts.add("Отступ " + currentNavInsetPx + " px");
+            return parts.isEmpty() ? "Диагностика и сброс" : TextUtils.join(" · ", parts);
         });
+        toggle(advanced, "Собирать лог запуска", LauncherTrace.LOG, false, controller::configureTraceTags);
         action(advanced, "Сохранить лог запуска", controller::saveLauncherTrace);
         advanced.addView(hint("Включите до перезагрузки. Через 2 минуты сохраните лог в Download через "
                 + "локальный ADB или Telnet. Лог содержит список приложений, служб и системные события. "
@@ -2407,7 +2430,6 @@ public final class SettingsActivity extends ScaledActivity {
         toggle(advanced, "Принудительно запускать Launcher3",
                 prefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false), on -> {
                     prefs.edit().putBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, on).apply();
-                    refreshAutostartHeader.run();
                 });
         advanced.addView(hint("При загрузке ГУ открывать штатный лаунчер на экране в бардачке "
                 + "(дисплей № 2) независимо от режима баров и перехвата Home."));
@@ -2512,35 +2534,7 @@ public final class SettingsActivity extends ScaledActivity {
         controller.addListener(barsListener);
         controller.refreshStatus();
 
-        LinearLayout topCard = barSection(content, "Верхний бар", () -> barSummary(true));
-        barTopSection = topCard;
-        addBarAppearance(expandable(topCard, "Оформление", () -> "Цвет, прозрачность, масштаб"), true, notify);
-        addZoneWidths(topCard, BarOrder.TOP_WIDTHS, notify);
-        topCard.addView(hint("Тяните плитку за значок или название. Нажатие меняет зону, шестерёнка открывает настройки элемента. «+» добавляет разделитель."));
-        LinearLayout topList = column();
-        barTopList = topList;
-        searchSkippedSubtrees.add(topList);
-        topCard.addView(topList);
-        renderReorderableBarList(topList, SystemUiBarsConfig.TOP_ORDER,
-                SystemUiBarsConfig.DEFAULT_TOP_ORDER, true, notify);
-        toggle(topCard, "Сохранять место скрытых элементов на главном экране", SystemUiBarsConfig.TOP_KEEP_SPACE, true, notify);
-
-        LinearLayout bottomCard = barSection(content, "Нижний бар", () -> barSummary(false));
-        barBottomSection = bottomCard;
-        addBarAppearance(expandable(bottomCard, "Оформление", () -> "Цвет, прозрачность, масштаб"), false, notify);
-        addBottomCollapse(expandable(bottomCard, "Сворачивание", this::bottomCollapseSummary), notify);
-        addZoneWidths(bottomCard, BarOrder.BOTTOM_WIDTHS, notify);
-        bottomCard.addView(hint("Тяните плитку за значок или название. Нажатие меняет зону, шестерёнка открывает настройки элемента. «+» добавляет разделитель."));
-        LinearLayout bottomList = column();
-        barBottomList = bottomList;
-        searchSkippedSubtrees.add(bottomList);
-        bottomCard.addView(bottomList);
-        refreshBarTargets = () -> renderReorderableBarList(bottomList, SystemUiBarsConfig.BOTTOM_ORDER,
-                SystemUiBarsConfig.DEFAULT_BOTTOM_ORDER, false, notify);
-        refreshBarTargets.run();
-
-        LinearLayout actionsCard = barSection(content, "Сброс", () -> "Обе панели");
-        action(actionsCard, "Сбросить настройки баров", () -> {
+        action(advanced, "Сбросить настройки баров", () -> {
             SharedPreferences.Editor editor = prefs.edit();
             editor.remove(SystemUiBarsConfig.EDGE_TO_EDGE);
             for (String key : SystemUiBarsConfig.BOOL_KEYS) {
