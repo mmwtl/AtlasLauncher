@@ -2328,7 +2328,6 @@ public final class SettingsActivity extends ScaledActivity {
             if (pinnedNow) parts.add("Прибиты со старта");
             else if (autoNow) parts.add("Через лаунчер");
             if (prefs.getBoolean(SystemUiBarsConfig.FORCE_LAUNCHER3, false)) parts.add("Launcher3");
-            if (SystemUiBarsConfig.emulateBinder(prefs, pinnedNow)) parts.add("Binder");
             if (prefs.getBoolean(LauncherTrace.LOG, false)) parts.add("Лог");
             if (fixedBottom > 0) parts.add("Отступ " + currentNavInsetPx + " px");
             return parts.isEmpty() ? "Выключено" : TextUtils.join(" · ", parts);
@@ -2344,20 +2343,6 @@ public final class SettingsActivity extends ScaledActivity {
             }
         };
 
-        boolean[] syncingBinder = {false};
-        Switch binderSwitch = toggle(autostart, "Эмулировать Binder Launcher3 и дока",
-                SystemUiBarsConfig.emulateBinder(prefs, controller.snapshot().pinned), on -> {
-                    if (syncingBinder[0]) return;
-                    prefs.edit().putBoolean(LauncherTrace.EMULATE, on).apply();
-                    refreshAutostartHeader.run();
-                });
-        Runnable refreshBinder = () -> {
-            syncingBinder[0] = true;
-            binderSwitch.setChecked(SystemUiBarsConfig.emulateBinder(prefs, controller.snapshot().pinned));
-            syncingBinder[0] = false;
-        };
-        autostart.addView(hint("По умолчанию включено при автозапуске баров обоими способами. "
-                + "После смены режима перезагрузите ГУ."));
         toggle(autostart, "Собирать лог запуска", LauncherTrace.LOG, false, () -> {
             refreshAutostartHeader.run();
             controller.configureTraceTags();
@@ -2373,7 +2358,6 @@ public final class SettingsActivity extends ScaledActivity {
         autostart.addView(autoSubheading, firstSubLp);
         TextView autoHintView = hint("");
         Runnable refreshAutoHint = () -> {
-            refreshBinder.run();
             String disabledReason = prefs.getString(SystemUiBarsConfig.AUTO_DISABLED_REASON, "");
             if (disabledReason != null && !disabledReason.isEmpty()) {
                 autoHintView.setText("Автозапуск был отключён (" + disabledReason

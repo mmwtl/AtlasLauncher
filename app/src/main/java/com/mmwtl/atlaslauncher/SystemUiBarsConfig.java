@@ -468,7 +468,7 @@ final class SystemUiBarsConfig {
     }
 
     static boolean emulateBinder(SharedPreferences prefs, boolean pinned) {
-        return prefs.getBoolean(LauncherTrace.EMULATE, pinned || prefs.getBoolean(AUTO_ENABLE, false));
+        return pinned || prefs.getBoolean(AUTO_ENABLE, false);
     }
 
     static Bundle toBundle(Context context) {
